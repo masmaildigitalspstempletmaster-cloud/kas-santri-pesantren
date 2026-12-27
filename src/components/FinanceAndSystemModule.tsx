@@ -13,6 +13,7 @@ import {
   History,
   ImagePlus,
   Lock,
+  LogOut,
   Palette,
   Printer,
   RefreshCw,
@@ -2069,13 +2070,17 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
   );
 };
 
-export const ProfilPage: React.FC<ModuleProps & {onSwitchRole?: (role: UserRole) => void}> = ({
+export const ProfilPage: React.FC<
+  ModuleProps & {onSwitchRole?: (role: UserRole) => void; onLogout?: () => void | Promise<void>}
+> = ({
   user,
   onSwitchRole,
+  onLogout,
   ambience,
   onChangeAmbience,
 }) => {
   const [switchingRole, setSwitchingRole] = useState<UserRole | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
   const handleSwitch = (r: UserRole) => {
     if (!onSwitchRole || r === user.role) return;
     setSwitchingRole(r);
@@ -2129,6 +2134,31 @@ export const ProfilPage: React.FC<ModuleProps & {onSwitchRole?: (role: UserRole)
                 </AsyncButton>
               ))}
             </div>
+          </div>
+        )}
+
+        {onLogout && (
+          <div className="pt-4 border-t border-[var(--border)] flex items-center justify-between gap-3 flex-wrap">
+            <div className="text-xs text-[var(--text-muted)]">
+              Akhiri sesi login Anda di tab browser ini dengan aman.
+            </div>
+            <AsyncButton
+              variant="danger"
+              size="sm"
+              loading={loggingOut}
+              loadingText="Keluar..."
+              onClick={async () => {
+                setLoggingOut(true);
+                try {
+                  await onLogout();
+                } finally {
+                  setLoggingOut(false);
+                }
+              }}
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Keluar dari Akun</span>
+            </AsyncButton>
           </div>
         )}
       </div>
