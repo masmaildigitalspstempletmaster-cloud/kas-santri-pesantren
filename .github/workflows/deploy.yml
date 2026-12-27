@@ -24,12 +24,11 @@ jobs:
       - name: Siapkan Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: "npm"
+         node-version: 22
 
       - name: Install dependensi
-        run: npm ci
-
+        run: npm install
+     
       - name: Build aplikasi
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
