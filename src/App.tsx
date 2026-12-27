@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowUpRight,
   Banknote,
@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Percent,
   Receipt,
+  RefreshCw,
   Settings,
   ShieldCheck,
   UserCheck,
@@ -30,6 +31,7 @@ import type {
   UserRole,
 } from './types';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
+import {loadStateFromSupabase, syncStateDiffToSupabase} from './lib/supabaseSync';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
@@ -142,6 +144,13 @@ function readUserAmbience(userId: string): AmbienceMode {
 const AppShell: React.FC = () => {
   const {notify} = useActionFeedback();
   const [state, setState] = useState<AppStateSnapshot>(loadInitialState);
+  const stateRef = useRef<AppStateSnapshot>(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [dataLoading, setDataLoading] = useState<boolean>(false);
+  const [syncing, setSyncing] = useState<boolean>(false);
 
   // Isolasi multi-tab: setiap tab menyimpan peran & halaman di sessionStorage sendiri
   const [role, setRole] = useState<UserRole>(() => {
@@ -347,6 +356,48 @@ const AppShell: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const hydrateFromSupabase = async (profile: UserProfile, showToast = false) => {
+    if (!isSupabaseConfigured || !supabase) return;
+    setDataLoading(true);
+    try {
+      let localOverrides: Partial<{
+        heroImageUrl: string;
+        heroImageGallery: AppStateSnapshot['settings']['heroImageGallery'];
+        heroRotationMode: AppStateSnapshot['settings']['heroRotationMode'];
+        quotes: AppStateSnapshot['quotes'];
+      }> = {};
+      try {
+        const raw = window.localStorage.getItem(PERSIST_HERO_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          localOverrides = {
+            ...(parsed.heroImageUrl ? {heroImageUrl: parsed.heroImageUrl} : {}),
+            ...(parsed.heroImageGallery ? {heroImageGallery: parsed.heroImageGallery} : {}),
+            ...(parsed.heroRotationMode ? {heroRotationMode: parsed.heroRotationMode} : {}),
+            ...(Array.isArray(parsed.quotes) ? {quotes: parsed.quotes} : {}),
+          };
+        }
+      } catch {
+        // ignore
+      }
+      const loaded = await loadStateFromSupabase(profile, localOverrides);
+      stateRef.current = loaded;
+      setState(loaded);
+      if (showToast) notify('Data berhasil dimuat ulang dari Supabase.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat data dari Supabase.', 'error');
+    } finally {
+      setDataLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isSupabaseConfigured && authProfile && !passwordRecovery && !authProfile.mustChangePassword) {
+      void hydrateFromSupabase(authProfile, false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authProfile?.id, passwordRecovery, authProfile?.mustChangePassword]);
+
   const handleLogout = async () => {
     if (isSupabaseConfigured && supabase) {
       try {
@@ -511,8 +562,44 @@ const AppShell: React.FC = () => {
     .join('');
 
   const handleUpdate = (updater: (prev: AppStateSnapshot) => AppStateSnapshot, message?: string) => {
-    setState((prev) => updater(prev));
-    if (message) notify(message, 'success');
+    const prevSnapshot = stateRef.current;
+    const nextSnapshot = updater(prevSnapshot);
+
+    if (!isSupabaseConfigured || !authProfile) {
+      stateRef.current = nextSnapshot;
+      setState(nextSnapshot);
+      if (message) notify(message, 'success');
+      return;
+    }
+
+    // Optimistic update sementara proses simpan ke Supabase berjalan berurutan (queued)
+    stateRef.current = nextSnapshot;
+    setState(nextSnapshot);
+    setSyncing(true);
+
+    syncQueueRef.current = syncQueueRef.current.then(async () => {
+      try {
+        const result = await syncStateDiffToSupabase(prevSnapshot, nextSnapshot, authProfile);
+        if (result.errors.length > 0) {
+          console.error('[Supabase sync errors]', result.errors);
+          notify(`Gagal menyimpan ke Supabase: ${result.errors[0]}`, 'error');
+          // Muat ulang dari database agar tampilan selalu sesuai data yang benar-benar tersimpan
+          await hydrateFromSupabase(authProfile, false);
+        } else {
+          // Terapkan ID UUID hasil normalisasi ke state lokal bila belum ada update susulan
+          if (stateRef.current === nextSnapshot) {
+            stateRef.current = result.normalizedNext;
+            setState(result.normalizedNext);
+          }
+          if (message) notify(message, 'success');
+        }
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Gagal menyimpan perubahan ke Supabase.', 'error');
+        await hydrateFromSupabase(authProfile, false);
+      } finally {
+        setSyncing(false);
+      }
+    });
   };
 
   const navigateTo = (target: NavPageId) => {
@@ -977,6 +1064,19 @@ const AppShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {isSupabaseConfigured && authProfile && (
+              <button
+                type="button"
+                onClick={() => void hydrateFromSupabase(authProfile, true)}
+                disabled={dataLoading || syncing}
+                aria-label="Sinkronkan data dari Supabase"
+                title={syncing ? 'Menyimpan ke Supabase...' : 'Muat ulang data dari Supabase'}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={`h-4 w-4 ${dataLoading || syncing ? 'animate-spin text-[var(--accent-primary)]' : ''}`} />
+              </button>
+            )}
+
             <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact />
 
             <PWAInstallButton compact />
@@ -1020,6 +1120,12 @@ const AppShell: React.FC = () => {
 
         {/* MAIN CONTENT dengan modern Page Transition Animation */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6">
+          {isSupabaseConfigured && dataLoading && (
+            <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-[var(--accent-primary)]/30 bg-[var(--accent-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--accent-primary)]">
+              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+              <span>Memuat data terbaru dari Supabase...</span>
+            </div>
+          )}
           <div key={page} className="animate-page-enter">
             {renderPage()}
           </div>
@@ -1145,7 +1251,20 @@ const AppShell: React.FC = () => {
             </div>
           ))}
 
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-2">
+            {isSupabaseConfigured && authProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuSheetOpen(false);
+                  void hydrateFromSupabase(authProfile, true);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${dataLoading || syncing ? 'animate-spin' : ''}`} />
+                <span>Sinkronkan Data</span>
+              </button>
+            )}
             <PWAInstallButton />
           </div>
 
