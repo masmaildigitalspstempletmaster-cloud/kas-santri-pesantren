@@ -1,0 +1,523 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   SPS MASTER TEMPLATE — APPEARANCE & AMBIENCE DESIGN SYSTEM
+   3 Mode Tampilan Global per Pengguna:
+   1. Light Mode  (.theme-light) — Terang bersih cream-peach / putih elegan
+   2. Dim Mode    (.theme-dim)   — Redup charcoal-plum lembut, nyaman lama
+   3. Dark Mode   (.theme-dark)  — Gelap premium plum-noir
+   Identitas warna utama (Coral #F27B66, Mint #38C985/#46DF8B, Plum) terjaga.
+   ========================================================================== */
+
+:root {
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* 1. LIGHT MODE */
+.theme-light {
+  --canvas: #FAF3EE;
+  --canvas-glow-1: rgba(242, 123, 102, 0.14);
+  --canvas-glow-2: rgba(169, 92, 150, 0.10);
+  --canvas-glow-3: rgba(56, 201, 133, 0.12);
+  --canvas-grad: linear-gradient(155deg, #FDF8F4 0%, #F7EDE6 52%, #F3E5DC 100%);
+
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #FFFFFF;
+  --surface-muted: #F5EBE4;
+  --surface-hover: #EEE0D6;
+  --row-hover: rgba(242, 123, 102, 0.08);
+  --border: rgba(88, 38, 72, 0.11);
+  --border-strong: rgba(242, 123, 102, 0.42);
+
+  --sidebar-bg: rgba(255, 252, 249, 0.96);
+  --sidebar-border: rgba(88, 38, 72, 0.10);
+
+  --text-primary: #2F152D;
+  --text-secondary: #5E3A5A;
+  --text-muted: #866381;
+  --text-on-hero: #FFF8F5;
+  --text-on-hero-muted: rgba(255, 232, 224, 0.85);
+
+  --hero-from: #592350;
+  --hero-via: #44183D;
+  --hero-to: #300F2B;
+
+  --accent-primary: #E86F5A;
+  --accent-primary-hover: #D85E49;
+  --accent-primary-soft: rgba(232, 111, 90, 0.14);
+  --accent-primary-text: #FFFFFF;
+
+  --accent-mint: #2CB876;
+  --accent-mint-soft: rgba(44, 184, 118, 0.14);
+  --accent-mint-text: #FFFFFF;
+
+  --accent-blue: #8E4E82;
+  --accent-blue-soft: rgba(142, 78, 130, 0.12);
+
+  --accent-plum: #6C2E62;
+  --accent-plum-soft: rgba(108, 46, 98, 0.11);
+
+  --accent-amber: #D9852B;
+  --accent-amber-soft: rgba(217, 133, 43, 0.14);
+
+  --accent-danger: #D64156;
+  --accent-danger-soft: rgba(214, 65, 86, 0.12);
+
+  --chart-1: #2CB876;
+  --chart-2: #E86F5A;
+  --chart-3: #9A518B;
+  --chart-4: #EA9840;
+  --pie-stroke: #FFFFFF;
+  --tooltip-bg: #2E132B;
+  --grid-line: rgba(88, 38, 72, 0.08);
+
+  --nav-bg: rgba(255, 252, 249, 0.94);
+  --nav-active-bg: #E86F5A;
+  --nav-active-text: #FFFFFF;
+  --sheet-bg: #FFF9F5;
+  --shadow-card: 0 8px 24px -12px rgba(72, 28, 56, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-card-hover: 0 18px 34px -12px rgba(72, 28, 56, 0.22), 0 0 0 1px rgba(232, 111, 90, 0.28);
+  --shadow-hero: 0 18px 40px -14px rgba(56, 18, 46, 0.34);
+  --shadow-row-hover: 0 6px 16px -8px rgba(72, 28, 56, 0.15);
+}
+
+/* 2. DIM MODE (Redup Charcoal-Plum — nyaman untuk penggunaan lama) */
+.theme-dim {
+  --canvas: #221E26;
+  --canvas-glow-1: rgba(242, 123, 102, 0.13);
+  --canvas-glow-2: rgba(168, 120, 168, 0.14);
+  --canvas-glow-3: rgba(70, 212, 146, 0.08);
+  --canvas-grad: linear-gradient(155deg, #25202A 0%, #201C25 52%, #1C1821 100%);
+
+  --surface: rgba(45, 39, 51, 0.92);
+  --surface-solid: #2E2834;
+  --surface-muted: rgba(58, 50, 66, 0.78);
+  --surface-hover: rgba(72, 62, 82, 0.90);
+  --row-hover: rgba(208, 152, 192, 0.12);
+  --border: rgba(230, 215, 236, 0.11);
+  --border-strong: rgba(242, 123, 102, 0.38);
+
+  --sidebar-bg: rgba(34, 29, 39, 0.96);
+  --sidebar-border: rgba(230, 215, 236, 0.10);
+
+  --text-primary: #F0EAF3;
+  --text-secondary: #C8B9CF;
+  --text-muted: #9886A1;
+  --text-on-hero: #FDF8FF;
+  --text-on-hero-muted: rgba(240, 228, 246, 0.80);
+
+  --hero-from: #532D52;
+  --hero-via: #3D223D;
+  --hero-to: #2B1A2D;
+
+  --accent-primary: #F28570;
+  --accent-primary-hover: #E6735D;
+  --accent-primary-soft: rgba(242, 133, 112, 0.17);
+  --accent-primary-text: #270C08;
+
+  --accent-mint: #53D695;
+  --accent-mint-soft: rgba(83, 214, 149, 0.15);
+  --accent-mint-text: #082717;
+
+  --accent-blue: #C994BD;
+  --accent-blue-soft: rgba(201, 148, 189, 0.15);
+
+  --accent-plum: #BA84B3;
+  --accent-plum-soft: rgba(186, 132, 179, 0.16);
+
+  --accent-amber: #F2B26B;
+  --accent-amber-soft: rgba(242, 178, 107, 0.15);
+
+  --accent-danger: #F47A8A;
+  --accent-danger-soft: rgba(244, 122, 138, 0.16);
+
+  --chart-1: #53D695;
+  --chart-2: #F28570;
+  --chart-3: #BA84B3;
+  --chart-4: #F2B26B;
+  --pie-stroke: #2E2834;
+  --tooltip-bg: #26202C;
+  --grid-line: rgba(230, 215, 236, 0.10);
+
+  --nav-bg: rgba(34, 29, 39, 0.94);
+  --nav-active-bg: #F28570;
+  --nav-active-text: #250B07;
+  --sheet-bg: #2C2632;
+  --shadow-card: 0 12px 28px -14px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 240, 255, 0.06);
+  --shadow-card-hover: 0 18px 34px -12px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(242, 133, 112, 0.30);
+  --shadow-hero: 0 18px 40px -14px rgba(0, 0, 0, 0.58);
+  --shadow-row-hover: 0 8px 18px -10px rgba(0, 0, 0, 0.45);
+}
+
+/* 3. DARK MODE (Gelap Plum / Berry Premium) */
+.theme-dark {
+  --canvas: #150914;
+  --canvas-glow-1: rgba(242, 123, 102, 0.18);
+  --canvas-glow-2: rgba(186, 104, 158, 0.20);
+  --canvas-glow-3: rgba(70, 223, 139, 0.09);
+  --canvas-grad: linear-gradient(155deg, #170A16 0%, #230F21 52%, #120711 100%);
+
+  --surface: rgba(39, 17, 36, 0.90);
+  --surface-solid: #281125;
+  --surface-muted: rgba(54, 24, 49, 0.74);
+  --surface-hover: rgba(74, 33, 67, 0.88);
+  --row-hover: rgba(196, 114, 165, 0.15);
+  --border: rgba(235, 178, 212, 0.13);
+  --border-strong: rgba(242, 123, 102, 0.42);
+
+  --sidebar-bg: rgba(26, 11, 24, 0.96);
+  --sidebar-border: rgba(235, 178, 212, 0.11);
+
+  --text-primary: #FDF2F8;
+  --text-secondary: #DEC3D4;
+  --text-muted: #A9839C;
+  --text-on-hero: #FFF7FB;
+  --text-on-hero-muted: rgba(253, 232, 244, 0.80);
+
+  --hero-from: #5A1E4E;
+  --hero-via: #3E1537;
+  --hero-to: #270C23;
+
+  --accent-primary: #F27B66;
+  --accent-primary-hover: #E56853;
+  --accent-primary-soft: rgba(242, 123, 102, 0.18);
+  --accent-primary-text: #2A0B07;
+
+  --accent-mint: #46DF8B;
+  --accent-mint-soft: rgba(70, 223, 139, 0.16);
+  --accent-mint-text: #062514;
+
+  --accent-blue: #E58FB8;
+  --accent-blue-soft: rgba(229, 143, 184, 0.18);
+
+  --accent-plum: #C97FB0;
+  --accent-plum-soft: rgba(201, 127, 176, 0.20);
+
+  --accent-amber: #F7B267;
+  --accent-amber-soft: rgba(247, 178, 103, 0.18);
+
+  --accent-danger: #FF6B7B;
+  --accent-danger-soft: rgba(255, 107, 123, 0.18);
+
+  --chart-1: #46DF8B;
+  --chart-2: #F27B66;
+  --chart-3: #D484B8;
+  --chart-4: #F7B267;
+  --pie-stroke: #281125;
+  --tooltip-bg: #220D1F;
+  --grid-line: rgba(222, 172, 204, 0.11);
+
+  --nav-bg: rgba(26, 11, 24, 0.92);
+  --nav-active-bg: #F27B66;
+  --nav-active-text: #280B07;
+  --sheet-bg: #240F21;
+  --shadow-card: 0 14px 34px -16px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 210, 236, 0.08);
+  --shadow-card-hover: 0 22px 42px -14px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(242, 123, 102, 0.34);
+  --shadow-hero: 0 20px 46px -16px rgba(10, 2, 9, 0.86), inset 0 1px 0 rgba(255, 214, 234, 0.16);
+  --shadow-row-hover: 0 8px 20px -10px rgba(0, 0, 0, 0.65);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--canvas);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 88% 8%, var(--canvas-glow-1), transparent 38%),
+      radial-gradient(circle at 12% 24%, var(--canvas-glow-2), transparent 42%),
+      radial-gradient(circle at 52% 96%, var(--canvas-glow-3), transparent 44%),
+      var(--canvas-grad);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    overflow-x: hidden;
+    transition: background-color 280ms ease, color 220ms ease;
+  }
+
+  select option {
+    background-color: var(--surface-solid);
+    color: var(--text-primary);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Smooth theme transition across key surfaces */
+  header, aside, nav, .bento-card, .input-pill {
+    transition-property: background-color, border-color, color, box-shadow, transform;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Interactive button hover & tactile click feedback (no shift on disabled) */
+  button:not(:disabled) {
+    transition:
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 180ms ease,
+      color 180ms ease,
+      border-color 180ms ease,
+      box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover {
+      transform: translateY(-2px);
+    }
+    button:not(:disabled):active {
+      transform: translateY(0px) scale(0.97);
+    }
+  }
+}
+
+/* Bento Cards: statis secara default; hanya kartu interaktif (.bento-card-hover) yang terangkat */
+.bento-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(14px);
+}
+
+.bento-card-hero {
+  background: linear-gradient(145deg, var(--hero-from) 0%, var(--hero-via) 55%, var(--hero-to) 100%);
+  color: var(--text-on-hero);
+  border: 1px solid var(--border-strong);
+  border-radius: 1.25rem;
+  box-shadow: var(--shadow-hero);
+}
+
+.bento-card-hover {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bento-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+.bento-card-hover:active {
+  transform: scale(0.985);
+}
+
+/* Interactive Table Rows & Clickable List Rows */
+.interactive-row {
+  position: relative;
+  cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .interactive-row:hover {
+    background-color: var(--row-hover);
+    transform: translateY(-1.5px);
+    box-shadow: var(--shadow-row-hover);
+    z-index: 2;
+  }
+}
+
+.interactive-row:active {
+  background-color: var(--surface-hover);
+  transform: scale(0.994);
+}
+
+/* Sidebar Navigation Tooltip when collapsed */
+.sidebar-tooltip {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-6px);
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group\/nav:hover .sidebar-tooltip {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.input-pill {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 0.875rem;
+  border: 1px solid var(--border);
+  background-color: var(--surface-muted);
+  color: var(--text-primary);
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+}
+
+.input-pill::placeholder {
+  color: var(--text-muted);
+}
+
+.input-pill:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  background-color: var(--surface-solid);
+  box-shadow: 0 0 0 3px var(--accent-primary-soft);
+}
+
+.theme-dark input[type="date"]::-webkit-calendar-picker-indicator,
+.theme-dim input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.88);
+  opacity: 0.8;
+}
+
+.theme-light input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.65;
+}
+
+/* Animations */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes quoteFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-page-enter {
+  animation: pageEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-quote-fade {
+  animation: quoteFade 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-rise {
+  animation: fadeRise 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop {
+  animation: backdropFade 180ms ease both;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .bento-card-hover:hover,
+  .interactive-row:hover,
+  button:hover {
+    transform: none !important;
+  }
+}
+
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .bento-card {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    border-color: #D4D4D8 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-thermal-58 {
+    width: 58mm !important;
+    font-size: 10px !important;
+    margin: 0 !important;
+    padding: 2mm !important;
+  }
+  .print-thermal-80 {
+    width: 80mm !important;
+    font-size: 11px !important;
+    margin: 0 !important;
+    padding: 3mm !important;
+  }
+}

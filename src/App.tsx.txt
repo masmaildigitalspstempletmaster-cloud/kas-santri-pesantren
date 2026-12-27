@@ -1,0 +1,804 @@
+import React, {useEffect, useMemo, useState} from 'react';
+import {
+  ArrowUpRight,
+  Banknote,
+  Bell,
+  CalendarRange,
+  CreditCard,
+  DatabaseBackup,
+  FileSpreadsheet,
+  History,
+  Layers,
+  LayoutDashboard,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Percent,
+  Receipt,
+  Settings,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import type {
+  AmbienceMode,
+  AppStateSnapshot,
+  NavPageId,
+  UserProfile,
+  UserRole,
+} from './types';
+import {isSupabaseConfigured} from './lib/supabase';
+import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
+import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
+import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
+import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
+import {BentoDashboard} from './components/BentoDashboard';
+import {KelasKamarPage, SantriPage, TahunAjaranPage} from './components/StudentsModule';
+import {
+  KeringananPage,
+  PembayaranPage,
+  RiwayatPembatalanPage,
+  TagihanPage,
+} from './components/BillingAndPaymentModule';
+import {
+  AuditPage,
+  BackupResetPage,
+  DepositPage,
+  KasSetoranPage,
+  LaporanPage,
+  NotifikasiPage,
+  PemasukanPengeluaranPage,
+  PengaturanPage,
+  PenggunaPage,
+  ProfilPage,
+  PusatPersetujuanPage,
+} from './components/FinanceAndSystemModule';
+
+interface MenuEntry {
+  id: NavPageId;
+  label: string;
+  group: 'Utama' | 'Santri' | 'Keuangan' | 'Kas' | 'Sistem';
+  icon: React.ReactNode;
+  roles: UserRole[];
+}
+
+const ALL_MENUS: MenuEntry[] = [
+  {id: 'dashboard', label: 'Dashboard', group: 'Utama', icon: <LayoutDashboard className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'santri', label: 'Data Santri', group: 'Santri', icon: <Users className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'kelas_kamar', label: 'Kelas & Kamar', group: 'Santri', icon: <Layers className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'tahun_ajaran', label: 'Tahun Ajaran', group: 'Santri', icon: <CalendarRange className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'tagihan', label: 'Tagihan', group: 'Keuangan', icon: <FileSpreadsheet className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'keringanan', label: 'Keringanan', group: 'Keuangan', icon: <Percent className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'pembayaran', label: 'Pembayaran', group: 'Keuangan', icon: <CreditCard className="h-[18px] w-[18px]" />, roles: ['admin', 'petugas']},
+  {id: 'riwayat_transaksi', label: 'Riwayat', group: 'Keuangan', icon: <Receipt className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'deposit', label: 'Deposit Santri', group: 'Keuangan', icon: <DepositAmanahIcon className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'pemasukan', label: 'Kas Lain & Biaya', group: 'Keuangan', icon: <ArrowUpRight className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
+  {id: 'kas_setoran', label: 'Kas & Setoran', group: 'Kas', icon: <Banknote className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'laporan', label: 'Laporan', group: 'Kas', icon: <FileSpreadsheet className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
+  {id: 'pusat_persetujuan', label: 'Persetujuan', group: 'Sistem', icon: <ShieldCheck className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'pemberitahuan', label: 'Pemberitahuan', group: 'Sistem', icon: <Bell className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'pengguna', label: 'Pengguna', group: 'Sistem', icon: <UserCheck className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'pengaturan', label: 'Pengaturan', group: 'Sistem', icon: <Settings className="h-[18px] w-[18px]" />, roles: ['admin', 'pimpinan', 'petugas']},
+  {id: 'backup_reset', label: 'Backup & Reset', group: 'Sistem', icon: <DatabaseBackup className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'audit', label: 'Riwayat Audit', group: 'Sistem', icon: <History className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
+  {id: 'profil', label: 'Profil', group: 'Sistem', icon: <UserCheck className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+];
+
+const TAB_STORAGE_PAGE = 'kassantri_tab_page';
+const TAB_STORAGE_ROLE = 'kassantri_tab_role';
+const SIDEBAR_STORAGE_KEY = 'kassantri_sidebar_collapsed';
+const PERSIST_HERO_KEY = 'kassantri_hero_config_v1';
+
+const AMBIENCE_META_COLOR: Record<AmbienceMode, string> = {
+  light: '#FAF3EE',
+  dim: '#221E26',
+  dark: '#150914',
+};
+
+function loadInitialState(): AppStateSnapshot {
+  const base = isSupabaseConfigured ? EMPTY_PRODUCTION_STATE : SANDBOX_PREVIEW_STATE;
+  try {
+    const raw = window.localStorage.getItem(PERSIST_HERO_KEY);
+    if (!raw) return base;
+    const saved = JSON.parse(raw) as Partial<{
+      institutionName: string;
+      institutionCode: string;
+      heroImageUrl: string;
+      heroImageGallery: AppStateSnapshot['settings']['heroImageGallery'];
+      heroRotationMode: AppStateSnapshot['settings']['heroRotationMode'];
+      quotes: AppStateSnapshot['quotes'];
+    }>;
+    return {
+      ...base,
+      settings: {
+        ...base.settings,
+        ...(saved.institutionName ? {institutionName: saved.institutionName} : {}),
+        ...(saved.institutionCode ? {institutionCode: saved.institutionCode} : {}),
+        ...(saved.heroImageUrl ? {heroImageUrl: saved.heroImageUrl} : {}),
+        ...(saved.heroImageGallery ? {heroImageGallery: saved.heroImageGallery} : {}),
+        ...(saved.heroRotationMode ? {heroRotationMode: saved.heroRotationMode} : {}),
+      },
+      ...(Array.isArray(saved.quotes) ? {quotes: saved.quotes} : {}),
+    };
+  } catch {
+    return base;
+  }
+}
+
+function readUserAmbience(userId: string): AmbienceMode {
+  try {
+    const saved = window.localStorage.getItem(`kassantri_ambience_${userId}`) as AmbienceMode | null;
+    if (saved === 'light' || saved === 'dim' || saved === 'dark') return saved;
+  } catch {
+    // ignore
+  }
+  return 'dark';
+}
+
+const AppShell: React.FC = () => {
+  const {notify} = useActionFeedback();
+  const [state, setState] = useState<AppStateSnapshot>(loadInitialState);
+
+  // Isolasi multi-tab: setiap tab menyimpan peran & halaman di sessionStorage sendiri
+  const [role, setRole] = useState<UserRole>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(TAB_STORAGE_ROLE) as UserRole | null;
+      return saved && ['pimpinan', 'admin', 'petugas'].includes(saved) ? saved : 'admin';
+    } catch {
+      return 'admin';
+    }
+  });
+
+  const [page, setPage] = useState<NavPageId>(() => {
+    try {
+      return (window.sessionStorage.getItem(TAB_STORAGE_PAGE) as NavPageId) || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const [tabletExpanded, setTabletExpanded] = useState(false);
+  const [menuSheetOpen, setMenuSheetOpen] = useState(false);
+  const [navTooltip, setNavTooltip] = useState<{label: string; top: number; left: number} | null>(null);
+
+  const activeUser: UserProfile = useMemo(() => {
+    const found = state.users.find((u) => u.role === role);
+    if (found) return found;
+    return {
+      id: `preview-${role}`,
+      username: role,
+      fullName: role === 'admin' ? 'Admin Utama' : role === 'pimpinan' ? 'Pimpinan Pesantren' : 'Petugas Kas',
+      email: `${role}@pesantren.id`,
+      role,
+      mustChangePassword: false,
+      isActive: true,
+    };
+  }, [state.users, role]);
+
+  // Preferensi Appearance & Ambience disimpan INDIVIDUAL per pengguna
+  const [ambience, setAmbience] = useState<AmbienceMode>(() => readUserAmbience(activeUser.id));
+
+  useEffect(() => {
+    setAmbience(readUserAmbience(activeUser.id));
+  }, [activeUser.id]);
+
+  const handleChangeAmbience = (next: AmbienceMode) => {
+    setAmbience(next);
+    try {
+      window.localStorage.setItem(`kassantri_ambience_${activeUser.id}`, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.remove('theme-light', 'theme-dim', 'theme-dark', 'theme-dark-plum', 'theme-soft-lavender', 'theme-cream-peach', 'dark');
+    html.classList.add(`theme-${ambience}`);
+    if (ambience === 'dark' || ambience === 'dim') html.classList.add('dark');
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', AMBIENCE_META_COLOR[ambience]);
+  }, [ambience]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_PAGE, page);
+    } catch {
+      // ignore
+    }
+  }, [page]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_ROLE, role);
+    } catch {
+      // ignore
+    }
+  }, [role]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [sidebarCollapsed]);
+
+  // Persist pengaturan identitas, foto hero banner, galeri, rotasi, dan kutipan secara nyata
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        PERSIST_HERO_KEY,
+        JSON.stringify({
+          institutionName: state.settings.institutionName,
+          institutionCode: state.settings.institutionCode,
+          heroImageUrl: state.settings.heroImageUrl,
+          heroImageGallery: state.settings.heroImageGallery,
+          heroRotationMode: state.settings.heroRotationMode,
+          quotes: state.quotes,
+        })
+      );
+    } catch {
+      // Jika storage penuh (mis. gambar sangat besar), jangan gagalkan aplikasi
+    }
+  }, [
+    state.settings.institutionName,
+    state.settings.institutionCode,
+    state.settings.heroImageUrl,
+    state.settings.heroImageGallery,
+    state.settings.heroRotationMode,
+    state.quotes,
+  ]);
+
+  const allowedMenus = useMemo(() => ALL_MENUS.filter((m) => m.roles.includes(role)), [role]);
+
+  // Mobile (< 768px): Bottom Navigation ringkas (4 menu utama + Menu)
+  const mobileBottomTabs = useMemo(() => {
+    const ids: NavPageId[] =
+      role === 'petugas'
+        ? ['dashboard', 'santri', 'pembayaran', 'kas_setoran']
+        : ['dashboard', 'santri', 'tagihan', 'kas_setoran'];
+    return ids.map((id) => allowedMenus.find((m) => m.id === id)).filter(Boolean) as MenuEntry[];
+  }, [allowedMenus, role]);
+
+  const groupedMenus = useMemo(() => {
+    const groups = new Map<string, MenuEntry[]>();
+    for (const m of allowedMenus.filter((x) => x.id !== 'profil')) {
+      groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
+    }
+    return Array.from(groups.entries());
+  }, [allowedMenus]);
+
+  const currentMenu = allowedMenus.find((m) => m.id === page) ?? allowedMenus[0];
+  const unreadCount = state.notifications.filter((n) => (!n.roleTarget || n.roleTarget === role) && !n.isRead).length;
+  const activeYearName = state.academicYears.find((y) => y.isActive)?.name ?? '2026/2027';
+
+  const userInitials = activeUser.fullName
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('');
+
+  const handleUpdate = (updater: (prev: AppStateSnapshot) => AppStateSnapshot, message?: string) => {
+    setState((prev) => updater(prev));
+    if (message) notify(message, 'success');
+  };
+
+  const navigateTo = (target: NavPageId) => {
+    if (!allowedMenus.some((m) => m.id === target)) {
+      setPage('dashboard');
+      return;
+    }
+    setPage(target);
+    setMenuSheetOpen(false);
+    setTabletExpanded(false);
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  };
+
+  const renderPage = () => {
+    switch (page) {
+      case 'dashboard':
+        return <BentoDashboard state={state} user={activeUser} onNavigate={navigateTo} />;
+      case 'santri':
+        return <SantriPage state={state} user={activeUser} onUpdate={handleUpdate} onNavigate={navigateTo} />;
+      case 'kelas_kamar':
+        return <KelasKamarPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'tahun_ajaran':
+        return <TahunAjaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'tagihan':
+        return <TagihanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'keringanan':
+        return <KeringananPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'pembayaran':
+        return <PembayaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'riwayat_transaksi':
+      case 'pembatalan':
+        return <RiwayatPembatalanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'deposit':
+        return <DepositPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'pemasukan':
+      case 'pengeluaran':
+        return <PemasukanPengeluaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'kas_setoran':
+      case 'pencocokan_kas':
+        return <KasSetoranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'laporan':
+        return <LaporanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'pusat_persetujuan':
+        return <PusatPersetujuanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'backup_reset':
+        return <BackupResetPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'pengguna':
+        return <PenggunaPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'pengaturan':
+        return (
+          <PengaturanPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            ambience={ambience}
+            onChangeAmbience={handleChangeAmbience}
+          />
+        );
+      case 'pemberitahuan':
+        return <NotifikasiPage state={state} user={activeUser} onUpdate={handleUpdate} onNavigate={navigateTo} />;
+      case 'audit':
+        return <AuditPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+      case 'profil':
+        return (
+          <ProfilPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            ambience={ambience}
+            onChangeAmbience={handleChangeAmbience}
+            onSwitchRole={(nextRole) => {
+              setRole(nextRole);
+              setPage('dashboard');
+              notify(`Beralih ke peran ${nextRole}.`, 'info');
+            }}
+          />
+        );
+      default:
+        return <BentoDashboard state={state} user={activeUser} onNavigate={navigateTo} />;
+    }
+  };
+
+  /* Helper renderer item sidebar (dipakai bersama Desktop & Tablet) */
+  const renderSidebarNav = (isCompact: boolean) => (
+    <nav
+      aria-label="Navigasi samping"
+      onScroll={() => isCompact && setNavTooltip(null)}
+      className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-3 space-y-4"
+    >
+      {groupedMenus.map(([group, entries]) => (
+        <div key={group} className="space-y-1">
+          {!isCompact && (
+            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              {group}
+            </div>
+          )}
+          {entries.map((entry) => {
+            const active = page === entry.id;
+            return (
+              <div key={entry.id} className="relative">
+                <button
+                  type="button"
+                  onClick={() => navigateTo(entry.id)}
+                  onMouseEnter={(e) => {
+                    if (!isCompact) return;
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setNavTooltip({label: entry.label, top: r.top + r.height / 2, left: r.right + 12});
+                  }}
+                  onMouseLeave={() => isCompact && setNavTooltip(null)}
+                  onBlur={() => isCompact && setNavTooltip(null)}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={entry.label}
+                  className={`relative w-full flex items-center rounded-xl text-[13px] font-medium cursor-pointer transition-all ${
+                    isCompact ? 'justify-center h-11 px-0' : 'gap-3 h-10 px-3'
+                  } ${
+                    active
+                      ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-semibold'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {/* Active sliding vertical indicator */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full bg-[var(--accent-primary)] transition-all duration-200 ${
+                      active ? 'h-6 w-1 opacity-100' : 'h-2 w-0.5 opacity-0'
+                    }`}
+                  />
+                  <span className="shrink-0">{entry.icon}</span>
+                  {!isCompact && <span className="truncate">{entry.label}</span>}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen flex">
+      {/* ==================================================================
+          1. DESKTOP SIDEBAR PERMANEN (≥ lg / 1024px) — Expanded / Collapsed
+          ================================================================== */}
+      <aside
+        className={`hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:h-screen shrink-0 border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] backdrop-blur-xl transition-[width] duration-250 ease-out z-30 no-print ${
+          sidebarCollapsed ? 'w-[78px]' : 'w-[254px]'
+        }`}
+      >
+        {/* Brand */}
+        <div
+          className={`flex items-center h-16 border-b border-[var(--sidebar-border)] shrink-0 ${
+            sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => navigateTo('dashboard')}
+            className="flex items-center gap-2.5 cursor-pointer min-w-0"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-mint)] text-[var(--accent-primary-text)] shadow-sm">
+              <Banknote className="h-5 w-5" />
+            </span>
+            {!sidebarCollapsed && (
+              <div className="text-left min-w-0 leading-tight">
+                <div className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
+                  {state.settings.appName}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                  {state.settings.institutionCode} · TA {activeYearName}
+                </div>
+              </div>
+            )}
+          </button>
+        </div>
+
+        {/* Menu List */}
+        {renderSidebarNav(sidebarCollapsed)}
+
+        {/* Collapse Toggle + User Mini Card */}
+        <div className="border-t border-[var(--sidebar-border)] p-2.5 space-y-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Perkecil sidebar'}
+            className={`w-full flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer h-9 ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between px-3'
+            }`}
+          >
+            {!sidebarCollapsed && <span>Perkecil Sidebar</span>}
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('profil')}
+            className={`w-full flex items-center rounded-xl hover:bg-[var(--surface-hover)] cursor-pointer p-1.5 ${
+              sidebarCollapsed ? 'justify-center' : 'gap-2.5'
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-mint)] text-[11px] font-bold text-[var(--accent-mint-text)]">
+              {userInitials}
+            </span>
+            {!sidebarCollapsed && (
+              <div className="text-left min-w-0 leading-tight">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                  {activeUser.fullName}
+                </div>
+                <div className="text-[10px] capitalize text-[var(--text-muted)] truncate">{role}</div>
+              </div>
+            )}
+          </button>
+        </div>
+      </aside>
+
+      {/* ==================================================================
+          2. TABLET COMPACT RAIL SIDEBAR (md: 768px – 1023px)
+          ================================================================== */}
+      <aside className="hidden md:flex lg:hidden md:flex-col md:sticky md:top-0 md:h-screen w-[76px] shrink-0 border-r border-[var(--sidebar-border)] bg-[var(--sidebar-bg)] backdrop-blur-xl z-30 no-print">
+        <div className="flex h-16 items-center justify-center border-b border-[var(--sidebar-border)] shrink-0">
+          <button
+            type="button"
+            onClick={() => setTabletExpanded(true)}
+            aria-label="Perluas navigasi tablet"
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-mint)] text-[var(--accent-primary-text)] shadow-sm cursor-pointer"
+          >
+            <Banknote className="h-5 w-5" />
+          </button>
+        </div>
+        {renderSidebarNav(true)}
+        <div className="border-t border-[var(--sidebar-border)] p-2 flex flex-col items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTabletExpanded(true)}
+            aria-label="Buka label menu"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+      </aside>
+
+      {/* Tablet Expandable Drawer Overlay */}
+      {tabletExpanded && (
+        <div className="fixed inset-0 z-50 hidden md:flex lg:hidden no-print">
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-xs animate-backdrop" onClick={() => setTabletExpanded(false)} />
+          <aside className="relative z-10 w-[264px] h-full flex flex-col border-r border-[var(--sidebar-border)] bg-[var(--sheet-bg)] shadow-2xl animate-fade-rise">
+            <div className="flex h-16 items-center justify-between px-4 border-b border-[var(--sidebar-border)]">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-primary-text)]">
+                  <Banknote className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="font-display text-sm font-bold text-[var(--text-primary)]">{state.settings.appName}</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">TA {activeYearName}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTabletExpanded(false)}
+                aria-label="Tutup navigasi tablet"
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-muted)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
+            {renderSidebarNav(false)}
+          </aside>
+        </div>
+      )}
+
+      {/* ==================================================================
+          3. KOLOM KANAN (HEADER + KONTEN UTAMA)
+          ================================================================== */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* MOBILE HEADER (< 768px) */}
+        <header className="sticky top-0 z-20 md:hidden border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md no-print">
+          <div className="flex h-14 items-center justify-between px-4">
+            <button
+              type="button"
+              onClick={() => setMenuSheetOpen(true)}
+              aria-label="Buka menu"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('dashboard')}
+              className="flex items-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-mint)] text-[var(--accent-primary-text)]">
+                <Banknote className="h-4 w-4" />
+              </span>
+              <span className="font-display text-base font-bold tracking-tight text-[var(--text-primary)]">
+                {state.settings.appName}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('pemberitahuan')}
+              aria-label="Pemberitahuan"
+              className="relative flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--accent-danger)]" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        {/* TABLET & DESKTOP TOP BAR (≥ 768px) */}
+        <header className="hidden md:flex sticky top-0 z-20 h-16 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md px-5 lg:px-6 no-print">
+          <div className="min-w-0">
+            <h2 className="font-display text-base lg:text-lg font-bold text-[var(--text-primary)] truncate">
+              {currentMenu?.label ?? 'Dashboard'}
+            </h2>
+            <p className="text-[11px] text-[var(--text-muted)] truncate hidden xl:block">
+              {state.settings.institutionName} · Tahun Ajaran {activeYearName}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact />
+
+            <PWAInstallButton compact />
+
+            <button
+              type="button"
+              onClick={() => navigateTo('pemberitahuan')}
+              aria-label="Pemberitahuan"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent-danger)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('profil')}
+              className="flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] pl-1 pr-3 py-1 hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent-mint)] text-[11px] font-bold text-[var(--accent-mint-text)]">
+                {userInitials}
+              </span>
+              <span className="text-xs font-semibold text-[var(--text-primary)] hidden sm:inline whitespace-nowrap">
+                {activeUser.fullName.split(' ')[0]}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* MAIN CONTENT dengan modern Page Transition Animation */}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6">
+          <div key={page} className="animate-page-enter">
+            {renderPage()}
+          </div>
+        </main>
+
+        {/* FOOTER DESKTOP & TABLET */}
+        <footer className="hidden md:block border-t border-[var(--border)] py-3.5 text-center text-xs text-[var(--text-muted)] no-print">
+          {state.settings.institutionName} · Tahun Ajaran {activeYearName} ·{' '}
+          {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Pratinjau Lokal (SQL produksi siap dipasang)'}
+        </footer>
+      </div>
+
+      {/* ==================================================================
+          4. MOBILE BOTTOM NAVIGATION (< 768px ONLY — dihilangkan di Desktop & Tablet)
+          ================================================================== */}
+      <nav
+        aria-label="Navigasi bawah mobile"
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden border-t border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md pb-safe no-print"
+      >
+        <div className="grid grid-cols-5 items-center h-16 px-1">
+          {mobileBottomTabs.map((t) => {
+            const active = page === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => navigateTo(t.id)}
+                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] cursor-pointer ${
+                  active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-11 items-center justify-center rounded-full transition-all duration-200 ${
+                    active ? 'bg-[var(--accent-primary-soft)] scale-105' : ''
+                  }`}
+                >
+                  {t.icon}
+                </span>
+                <span className="text-[10px] font-medium leading-none truncate max-w-full">{t.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMenuSheetOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 min-h-[44px] cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <span className="flex h-7 w-11 items-center justify-center rounded-full">
+              <Menu className="h-4 w-4" />
+            </span>
+            <span className="text-[10px] font-medium leading-none">Menu</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* BOTTOM SHEET MENU LENGKAP (Mobile) */}
+      <BottomSheet
+        open={menuSheetOpen}
+        onClose={() => setMenuSheetOpen(false)}
+        title="Menu Aplikasi"
+        subtitle={`${activeUser.fullName} · Peran ${role} · Tahun Ajaran ${activeYearName}`}
+      >
+        <div className="space-y-5">
+          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">Appearance &amp; Ambience</div>
+            <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact={false} />
+          </div>
+
+          {!isSupabaseConfigured && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+              <div className="text-xs font-medium text-[var(--text-secondary)]">
+                Simulasi Peran (Tab ini terisolasi via sessionStorage)
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(['pimpinan', 'admin', 'petugas'] as UserRole[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setRole(r);
+                      setPage('dashboard');
+                      setMenuSheetOpen(false);
+                      notify(`Beralih ke peran ${r}.`, 'info');
+                    }}
+                    className={`rounded-xl py-2 text-xs font-semibold capitalize cursor-pointer ${
+                      role === r
+                        ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
+                        : 'bg-[var(--surface-solid)] border border-[var(--border)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {groupedMenus.map(([group, entries]) => (
+            <div key={group} className="space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1">
+                {group}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {entries.map((entry) => {
+                  const active = page === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => navigateTo(entry.id)}
+                      className={`flex items-center gap-2.5 rounded-2xl p-3 text-left text-xs font-medium cursor-pointer border min-h-[48px] ${
+                        active
+                          ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-transparent shadow-sm'
+                          : 'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <span className="shrink-0">{entry.icon}</span>
+                      <span className="truncate">{entry.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          <div className="flex justify-center">
+            <PWAInstallButton />
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* Floating Tooltip untuk Sidebar Collapsed (tidak terpotong scroll) */}
+      {navTooltip && (
+        <div
+          role="tooltip"
+          style={{top: navTooltip.top, left: navTooltip.left}}
+          className="fixed -translate-y-1/2 z-[60] pointer-events-none whitespace-nowrap rounded-lg border border-[var(--border-strong)] bg-[var(--sheet-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xl animate-fade-rise no-print"
+        >
+          {navTooltip.label}
+        </div>
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ActionFeedbackProvider>
+      <AppShell />
+    </ActionFeedbackProvider>
+  );
+}
