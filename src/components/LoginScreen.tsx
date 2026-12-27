@@ -464,8 +464,14 @@ export const AuthErrorScreen: React.FC<AuthErrorScreenProps> = ({
       </div>
 
       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-        Jika pesan menyebutkan tabel <code className="font-mono">user_profiles</code> tidak ditemukan, pastikan isi file{' '}
-        <code className="font-mono">supabase/schema.sql</code> sudah dijalankan di <strong>Supabase SQL Editor</strong>.
+        {message.toLowerCase().includes('permission denied')
+          ? 'Jalankan perintah GRANT untuk role authenticated di Supabase SQL Editor agar pengguna yang sudah login diizinkan membaca tabel (tetap dibatasi oleh RLS).'
+          : (
+            <>
+              Jika pesan menyebutkan tabel <code className="font-mono">user_profiles</code> tidak ditemukan, pastikan isi file{' '}
+              <code className="font-mono">supabase/schema.sql</code> sudah dijalankan di <strong>Supabase SQL Editor</strong>.
+            </>
+          )}
       </p>
 
       <div className="flex flex-wrap gap-2.5 pt-1">
@@ -498,6 +504,8 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
 }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -569,29 +577,55 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
             <label htmlFor="new-pw" className="block text-xs font-semibold text-[var(--text-secondary)]">
               Password Baru (min. 8 karakter)
             </label>
-            <input
-              id="new-pw"
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                id="new-pw"
+                type={showNewPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimal 8 karakter"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] pl-10 pr-11 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((v) => !v)}
+                aria-label={showNewPassword ? 'Sembunyikan password baru' : 'Lihat password baru'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-1"
+              >
+                {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
           <div className="space-y-1.5">
             <label htmlFor="confirm-pw" className="block text-xs font-semibold text-[var(--text-secondary)]">
               Ulangi Password Baru
             </label>
-            <input
-              id="confirm-pw"
-              type="password"
-              required
-              minLength={8}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-            />
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                id="confirm-pw"
+                type={showConfirmPassword ? 'text' : 'password'}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Ketik ulang password baru"
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] pl-10 pr-11 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={showConfirmPassword ? 'Sembunyikan konfirmasi password' : 'Lihat konfirmasi password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-1"
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2 pt-1">
