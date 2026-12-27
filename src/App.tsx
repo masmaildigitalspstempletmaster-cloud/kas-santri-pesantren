@@ -34,7 +34,7 @@ import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState
 import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
-import {ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
+import {AuthErrorScreen, ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
 import {BentoDashboard} from './components/BentoDashboard';
 import {KelasKamarPage, SantriPage, TahunAjaranPage} from './components/StudentsModule';
 import {
@@ -180,6 +180,13 @@ const AppShell: React.FC = () => {
   const [authProfile, setAuthProfile] = useState<UserProfile | null>(null);
   const [profileMissing, setProfileMissing] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() => {
+    try {
+      return window.location.hash.includes('type=recovery');
+    } catch {
+      return false;
+    }
+  });
 
   // Status login mode pratinjau lokal (hanya saat Supabase belum dikonfigurasi)
   const [previewLoggedIn, setPreviewLoggedIn] = useState<boolean>(() => {
@@ -193,12 +200,23 @@ const AppShell: React.FC = () => {
 
   const loadUserProfile = async (uid: string, emailFallback: string) => {
     if (!supabase) return;
+    setAuthError(null);
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      setAuthError('Waktu koneksi ke Supabase habis (timeout 12 detik). Periksa koneksi internet atau status proyek Supabase Anda.');
+      setAuthProfile(null);
+    }, 12000);
+
     try {
       const {data, error} = await supabase
         .from('user_profiles')
-        .select('id, username, full_name, email, phone, role, is_first_admin, must_change_password, is_active, last_login_at')
+        .select('id, username, full_name, email, phone, role, is_first_admin, must_change_password, is_active')
         .eq('id', uid)
         .maybeSingle();
+
+      window.clearTimeout(timeoutId);
+      if (timedOut) return;
 
       if (error) {
         setAuthError(`Gagal memuat profil akun: ${error.message}`);
@@ -239,6 +257,8 @@ const AppShell: React.FC = () => {
       setProfileMissing(false);
       setAuthError(null);
     } catch (err) {
+      window.clearTimeout(timeoutId);
+      if (timedOut) return;
       setAuthError(err instanceof Error ? err.message : 'Gagal membaca profil pengguna.');
       setAuthProfile(null);
     }
@@ -252,6 +272,13 @@ const AppShell: React.FC = () => {
     }
 
     let mounted = true;
+    const isRecoveryHash = (() => {
+      try {
+        return window.location.hash.includes('type=recovery');
+      } catch {
+        return false;
+      }
+    })();
 
     const initSession = async () => {
       try {
@@ -261,12 +288,20 @@ const AppShell: React.FC = () => {
         if (sessionUser) {
           setAuthUserId(sessionUser.id);
           setAuthEmail(sessionUser.email ?? '');
-          await loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+          if (isRecoveryHash) {
+            setPasswordRecovery(true);
+          } else {
+            await loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+          }
         } else {
           setAuthUserId(null);
           setAuthEmail('');
           setAuthProfile(null);
           setProfileMissing(false);
+        }
+      } catch (err) {
+        if (mounted) {
+          setAuthError(err instanceof Error ? err.message : 'Gagal memeriksa sesi login.');
         }
       } finally {
         if (mounted) setAuthLoading(false);
@@ -275,20 +310,33 @@ const AppShell: React.FC = () => {
 
     initSession();
 
-    const {data: authSub} = client.auth.onAuthStateChange((_event, session) => {
+    const {data: authSub} = client.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       const sessionUser = session?.user;
+      if (event === 'PASSWORD_RECOVERY' && sessionUser) {
+        setAuthUserId(sessionUser.id);
+        setAuthEmail(sessionUser.email ?? '');
+        setPasswordRecovery(true);
+        setAuthError(null);
+        setAuthLoading(false);
+        return;
+      }
       if (sessionUser) {
         setAuthUserId(sessionUser.id);
         setAuthEmail(sessionUser.email ?? '');
-        window.setTimeout(() => {
-          if (mounted) void loadUserProfile(sessionUser.id, sessionUser.email ?? '');
-        }, 0);
+        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          window.setTimeout(() => {
+            if (mounted && !window.location.hash.includes('type=recovery')) {
+              void loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+            }
+          }, 0);
+        }
       } else {
         setAuthUserId(null);
         setAuthEmail('');
         setAuthProfile(null);
         setProfileMissing(false);
+        setPasswordRecovery(false);
       }
     });
 
@@ -311,6 +359,9 @@ const AppShell: React.FC = () => {
       window.sessionStorage.removeItem(TAB_STORAGE_PAGE);
       window.sessionStorage.removeItem(TAB_STORAGE_ROLE);
       window.sessionStorage.removeItem(PREVIEW_AUTH_KEY);
+      if (window.location.hash.includes('type=recovery')) {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
     } catch {
       // ignore
     }
@@ -319,6 +370,7 @@ const AppShell: React.FC = () => {
     setAuthProfile(null);
     setProfileMissing(false);
     setAuthError(null);
+    setPasswordRecovery(false);
     setPreviewLoggedIn(false);
     setMenuSheetOpen(false);
     setTabletExpanded(false);
@@ -628,11 +680,38 @@ const AppShell: React.FC = () => {
     );
   }
 
+  if (isSupabaseConfigured && authUserId && passwordRecovery) {
+    return (
+      <ChangePasswordScreen
+        userId={authUserId}
+        userEmail={authEmail}
+        isRecoveryMode
+        onSuccess={() => {
+          setPasswordRecovery(false);
+          notify('Password baru berhasil disimpan. Memuat profil akun...', 'success');
+          void loadUserProfile(authUserId, authEmail);
+        }}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
   if (isSupabaseConfigured && authUserId && profileMissing) {
     return (
       <MissingProfileScreen
         userId={authUserId}
         email={authEmail}
+        onRetry={() => void loadUserProfile(authUserId, authEmail)}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  if (isSupabaseConfigured && authUserId && !authProfile && authError) {
+    return (
+      <AuthErrorScreen
+        email={authEmail}
+        message={authError}
         onRetry={() => void loadUserProfile(authUserId, authEmail)}
         onLogout={() => void handleLogout()}
       />
