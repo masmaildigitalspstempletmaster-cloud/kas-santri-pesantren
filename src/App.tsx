@@ -10,6 +10,8 @@ import {
   History,
   Layers,
   LayoutDashboard,
+  Loader2,
+  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -27,11 +29,12 @@ import type {
   UserProfile,
   UserRole,
 } from './types';
-import {isSupabaseConfigured} from './lib/supabase';
+import {isSupabaseConfigured, supabase} from './lib/supabase';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
+import {ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
 import {BentoDashboard} from './components/BentoDashboard';
 import {KelasKamarPage, SantriPage, TahunAjaranPage} from './components/StudentsModule';
 import {
@@ -86,6 +89,7 @@ const ALL_MENUS: MenuEntry[] = [
 
 const TAB_STORAGE_PAGE = 'kassantri_tab_page';
 const TAB_STORAGE_ROLE = 'kassantri_tab_role';
+const PREVIEW_AUTH_KEY = 'kassantri_preview_logged_in';
 const SIDEBAR_STORAGE_KEY = 'kassantri_sidebar_collapsed';
 const PERSIST_HERO_KEY = 'kassantri_hero_config_v1';
 
@@ -169,7 +173,174 @@ const AppShell: React.FC = () => {
   const [menuSheetOpen, setMenuSheetOpen] = useState(false);
   const [navTooltip, setNavTooltip] = useState<{label: string; top: number; left: number} | null>(null);
 
+  // Status autentikasi nyata Supabase (terisolasi per tab melalui sessionStorage)
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState<string>('');
+  const [authProfile, setAuthProfile] = useState<UserProfile | null>(null);
+  const [profileMissing, setProfileMissing] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Status login mode pratinjau lokal (hanya saat Supabase belum dikonfigurasi)
+  const [previewLoggedIn, setPreviewLoggedIn] = useState<boolean>(() => {
+    if (isSupabaseConfigured) return false;
+    try {
+      return window.sessionStorage.getItem(PREVIEW_AUTH_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const loadUserProfile = async (uid: string, emailFallback: string) => {
+    if (!supabase) return;
+    try {
+      const {data, error} = await supabase
+        .from('user_profiles')
+        .select('id, username, full_name, email, phone, role, is_first_admin, must_change_password, is_active, last_login_at')
+        .eq('id', uid)
+        .maybeSingle();
+
+      if (error) {
+        setAuthError(`Gagal memuat profil akun: ${error.message}`);
+        setAuthProfile(null);
+        setProfileMissing(false);
+        return;
+      }
+
+      if (!data) {
+        setAuthProfile(null);
+        setProfileMissing(true);
+        return;
+      }
+
+      if (!data.is_active) {
+        setAuthError('Akun Anda sedang dinonaktifkan oleh Admin. Silakan hubungi pengurus.');
+        await supabase.auth.signOut();
+        setAuthUserId(null);
+        setAuthEmail('');
+        setAuthProfile(null);
+        setProfileMissing(false);
+        return;
+      }
+
+      const mappedRole = data.role as UserRole;
+      setAuthProfile({
+        id: data.id,
+        username: data.username,
+        fullName: data.full_name,
+        email: data.email || emailFallback,
+        phone: data.phone ?? undefined,
+        role: mappedRole,
+        isFirstAdmin: Boolean(data.is_first_admin),
+        mustChangePassword: Boolean(data.must_change_password),
+        isActive: Boolean(data.is_active),
+      });
+      setRole(mappedRole);
+      setProfileMissing(false);
+      setAuthError(null);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Gagal membaca profil pengguna.');
+      setAuthProfile(null);
+    }
+  };
+
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    const initSession = async () => {
+      try {
+        const {data} = await client.auth.getSession();
+        if (!mounted) return;
+        const sessionUser = data.session?.user;
+        if (sessionUser) {
+          setAuthUserId(sessionUser.id);
+          setAuthEmail(sessionUser.email ?? '');
+          await loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+        } else {
+          setAuthUserId(null);
+          setAuthEmail('');
+          setAuthProfile(null);
+          setProfileMissing(false);
+        }
+      } finally {
+        if (mounted) setAuthLoading(false);
+      }
+    };
+
+    initSession();
+
+    const {data: authSub} = client.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      const sessionUser = session?.user;
+      if (sessionUser) {
+        setAuthUserId(sessionUser.id);
+        setAuthEmail(sessionUser.email ?? '');
+        window.setTimeout(() => {
+          if (mounted) void loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+        }, 0);
+      } else {
+        setAuthUserId(null);
+        setAuthEmail('');
+        setAuthProfile(null);
+        setProfileMissing(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      authSub.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Tetap bersihkan state lokal meskipun jaringan sedang offline
+      }
+    }
+    try {
+      window.sessionStorage.removeItem(TAB_STORAGE_PAGE);
+      window.sessionStorage.removeItem(TAB_STORAGE_ROLE);
+      window.sessionStorage.removeItem(PREVIEW_AUTH_KEY);
+    } catch {
+      // ignore
+    }
+    setAuthUserId(null);
+    setAuthEmail('');
+    setAuthProfile(null);
+    setProfileMissing(false);
+    setAuthError(null);
+    setPreviewLoggedIn(false);
+    setMenuSheetOpen(false);
+    setTabletExpanded(false);
+    setPage('dashboard');
+    notify('Anda telah keluar dari akun.', 'info');
+  };
+
+  const handlePreviewLogin = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setPage('dashboard');
+    setPreviewLoggedIn(true);
+    try {
+      window.sessionStorage.setItem(PREVIEW_AUTH_KEY, '1');
+      window.sessionStorage.setItem(TAB_STORAGE_ROLE, nextRole);
+    } catch {
+      // ignore
+    }
+    notify(`Masuk ke mode pratinjau sebagai ${nextRole}.`, 'success');
+  };
+
   const activeUser: UserProfile = useMemo(() => {
+    if (isSupabaseConfigured && authProfile) return authProfile;
     const found = state.users.find((u) => u.role === role);
     if (found) return found;
     return {
@@ -181,7 +352,7 @@ const AppShell: React.FC = () => {
       mustChangePassword: false,
       isActive: true,
     };
-  }, [state.users, role]);
+  }, [authProfile, state.users, role]);
 
   // Preferensi Appearance & Ambience disimpan INDIVIDUAL per pengguna
   const [ambience, setAmbience] = useState<AmbienceMode>(() => readUserAmbience(activeUser.id));
@@ -360,11 +531,16 @@ const AppShell: React.FC = () => {
             onUpdate={handleUpdate}
             ambience={ambience}
             onChangeAmbience={handleChangeAmbience}
-            onSwitchRole={(nextRole) => {
-              setRole(nextRole);
-              setPage('dashboard');
-              notify(`Beralih ke peran ${nextRole}.`, 'info');
-            }}
+            onLogout={handleLogout}
+            onSwitchRole={
+              !isSupabaseConfigured
+                ? (nextRole) => {
+                    setRole(nextRole);
+                    setPage('dashboard');
+                    notify(`Beralih ke peran ${nextRole}.`, 'info');
+                  }
+                : undefined
+            }
           />
         );
       default:
@@ -427,6 +603,76 @@ const AppShell: React.FC = () => {
       ))}
     </nav>
   );
+
+  // ==================================================================
+  // AUTH GATE — wajib login sebelum mengakses dashboard
+  // ==================================================================
+  if (isSupabaseConfigured && authLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+        <p className="text-xs font-medium">Memeriksa sesi login Anda...</p>
+      </div>
+    );
+  }
+
+  if (isSupabaseConfigured && !authUserId) {
+    return (
+      <LoginScreen
+        appName={state.settings.appName}
+        institutionName={state.settings.institutionName}
+        ambience={ambience}
+        onChangeAmbience={handleChangeAmbience}
+        initialError={authError}
+      />
+    );
+  }
+
+  if (isSupabaseConfigured && authUserId && profileMissing) {
+    return (
+      <MissingProfileScreen
+        userId={authUserId}
+        email={authEmail}
+        onRetry={() => void loadUserProfile(authUserId, authEmail)}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  if (isSupabaseConfigured && authUserId && !authProfile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+        <p className="text-xs font-medium">Memuat profil dan hak akses...</p>
+      </div>
+    );
+  }
+
+  if (isSupabaseConfigured && authUserId && authProfile?.mustChangePassword) {
+    return (
+      <ChangePasswordScreen
+        userId={authUserId}
+        userEmail={authEmail}
+        onSuccess={() => {
+          setAuthProfile((prev) => (prev ? {...prev, mustChangePassword: false} : prev));
+          notify('Password baru berhasil disimpan.', 'success');
+        }}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  if (!isSupabaseConfigured && !previewLoggedIn) {
+    return (
+      <LoginScreen
+        appName={state.settings.appName}
+        institutionName={state.settings.institutionName}
+        ambience={ambience}
+        onChangeAmbience={handleChangeAmbience}
+        onPreviewLogin={handlePreviewLogin}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex">
@@ -501,6 +747,24 @@ const AppShell: React.FC = () => {
               </div>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            onMouseEnter={(e) => {
+              if (!sidebarCollapsed) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              setNavTooltip({label: 'Keluar', top: r.top + r.height / 2, left: r.right + 12});
+            }}
+            onMouseLeave={() => sidebarCollapsed && setNavTooltip(null)}
+            aria-label="Keluar"
+            className={`w-full flex items-center rounded-xl border border-[var(--accent-danger)]/25 bg-[var(--accent-danger)]/8 text-xs font-semibold text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 cursor-pointer h-9 transition-colors ${
+              sidebarCollapsed ? 'justify-center' : 'justify-center gap-2 px-3'
+            }`}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {!sidebarCollapsed && <span>Keluar</span>}
+          </button>
         </div>
       </aside>
 
@@ -527,6 +791,15 @@ const AppShell: React.FC = () => {
             className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] cursor-pointer"
           >
             <PanelLeftOpen className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            aria-label="Keluar"
+            title="Keluar"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-danger)]/25 bg-[var(--accent-danger)]/8 text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
       </aside>
@@ -556,6 +829,16 @@ const AppShell: React.FC = () => {
               </button>
             </div>
             {renderSidebarNav(false)}
+            <div className="border-t border-[var(--sidebar-border)] p-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-[var(--accent-danger)]/25 bg-[var(--accent-danger)]/8 text-xs font-semibold text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 cursor-pointer h-10"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Keluar dari Akun</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -642,6 +925,16 @@ const AppShell: React.FC = () => {
               <span className="text-xs font-semibold text-[var(--text-primary)] hidden sm:inline whitespace-nowrap">
                 {activeUser.fullName.split(' ')[0]}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="Keluar"
+              title="Keluar dari akun"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--accent-danger)]/25 bg-[var(--accent-danger)]/8 text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/15 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </header>
@@ -776,6 +1069,15 @@ const AppShell: React.FC = () => {
           <div className="flex justify-center">
             <PWAInstallButton />
           </div>
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full flex items-center justify-center gap-2 rounded-2xl border border-[var(--accent-danger)]/30 bg-[var(--accent-danger)]/10 text-sm font-semibold text-[var(--accent-danger)] hover:bg-[var(--accent-danger)]/20 cursor-pointer min-h-[48px]"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>Keluar dari Akun</span>
+          </button>
         </div>
       </BottomSheet>
 
