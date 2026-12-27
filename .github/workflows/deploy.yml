@@ -24,10 +24,10 @@ jobs:
       - name: Siapkan Node.js
         uses: actions/setup-node@v4
         with:
-         node-version: 22
+          node-version: 22
 
       - name: Install dependensi
-        run: npm install
+        run: npm install --legacy-peer-deps
      
       - name: Build aplikasi
         env:
