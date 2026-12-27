@@ -429,9 +429,62 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
   );
 };
 
+interface AuthErrorScreenProps {
+  email: string;
+  message: string;
+  onRetry: () => void;
+  onLogout: () => void;
+}
+
+export const AuthErrorScreen: React.FC<AuthErrorScreenProps> = ({
+  email,
+  message,
+  onRetry,
+  onLogout,
+}) => (
+  <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--bg-canvas)]">
+    <div className="w-full max-w-lg rounded-[1.75rem] border border-[var(--accent-danger)]/40 bg-[var(--sheet-bg)] p-6 sm:p-8 shadow-2xl space-y-5">
+      <div className="flex items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-danger)]/15 text-[var(--accent-danger)]">
+          <AlertCircle className="h-5 w-5" />
+        </span>
+        <div className="space-y-1 min-w-0">
+          <h1 className="font-display text-lg font-bold text-[var(--text-primary)]">
+            Gagal Memuat Profil Akun
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            Sesi login untuk <strong className="font-mono break-all">{email || 'akun ini'}</strong> aktif, tetapi
+            aplikasi belum berhasil membaca data profil dari Supabase.
+          </p>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-[var(--accent-danger)]/30 bg-[var(--accent-danger)]/8 p-4 text-xs text-[var(--accent-danger)] leading-relaxed break-words">
+        {message}
+      </div>
+
+      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+        Jika pesan menyebutkan tabel <code className="font-mono">user_profiles</code> tidak ditemukan, pastikan isi file{' '}
+        <code className="font-mono">supabase/schema.sql</code> sudah dijalankan di <strong>Supabase SQL Editor</strong>.
+      </p>
+
+      <div className="flex flex-wrap gap-2.5 pt-1">
+        <AsyncButton variant="primary" onClick={onRetry} className="flex-1 justify-center">
+          Coba Lagi
+        </AsyncButton>
+        <AsyncButton variant="ghost" onClick={onLogout} className="flex-1 justify-center">
+          <LogOut className="h-4 w-4" />
+          <span>Keluar</span>
+        </AsyncButton>
+      </div>
+    </div>
+  </div>
+);
+
 interface ChangePasswordScreenProps {
   userId: string;
   userEmail: string;
+  isRecoveryMode?: boolean;
   onSuccess: () => void;
   onLogout: () => void;
 }
@@ -439,6 +492,7 @@ interface ChangePasswordScreenProps {
 export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
   userId,
   userEmail,
+  isRecoveryMode = false,
   onSuccess,
   onLogout,
 }) => {
@@ -467,7 +521,16 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
         setError(pwErr.message);
         return;
       }
-      await supabase.from('user_profiles').update({must_change_password: false}).eq('id', userId);
+      try {
+        await supabase.from('user_profiles').update({must_change_password: false}).eq('id', userId);
+      } catch {
+        // Jangan gagalkan reset password bila baris profil belum tersedia
+      }
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      } catch {
+        // ignore
+      }
       onSuccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui password.');
@@ -484,11 +547,13 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
             <KeyRound className="h-6 w-6" />
           </span>
           <h1 className="font-display text-xl font-bold text-[var(--text-primary)]">
-            Wajib Ganti Password
+            {isRecoveryMode ? 'Atur Password Baru' : 'Wajib Ganti Password'}
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
-            Demi keamanan, buat password baru untuk akun <strong className="font-mono">{userEmail}</strong> sebelum
-            melanjutkan.
+            {isRecoveryMode
+              ? 'Tautan reset berhasil diverifikasi. Buat password baru untuk akun '
+              : 'Demi keamanan, buat password baru untuk akun '}
+            <strong className="font-mono">{userEmail}</strong> sebelum melanjutkan.
           </p>
         </div>
 
