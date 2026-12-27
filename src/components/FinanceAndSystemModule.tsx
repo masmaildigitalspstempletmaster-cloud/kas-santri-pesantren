@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   DatabaseBackup,
   Download,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   Filter,
   History,
@@ -49,6 +51,8 @@ import {
   isBillOverdue,
   makeId,
 } from '../lib/format';
+import {isSupabaseConfigured} from '../lib/supabase';
+import {createSupabaseAuthMember} from '../lib/supabaseSync';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard} from './MotionUI';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
@@ -1519,33 +1523,89 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
    7. PENGGUNA, PENGATURAN (3 TEMA + MOTIVASI), NOTIFIKASI, AUDIT, PROFIL
    ========================================================================== */
 export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+  const {notify} = useActionFeedback();
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>('petugas');
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
 
-  const addUser = (e: React.FormEvent) => {
+  const addUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (user.role !== 'admin' || !name.trim() || !username.trim()) return;
-    onUpdate((prev) => ({
-      ...prev,
-      users: [
-        ...prev.users,
-        {
-          id: makeId('usr'),
+
+    const cleanEmail = email.trim().toLowerCase() || `${username.trim().toLowerCase()}@pesantren.id`;
+    if (isSupabaseConfigured) {
+      if (!email.trim()) {
+        setFormError('Email asli wajib diisi agar pengguna dapat login & mereset password.');
+        return;
+      }
+      if (password.length < 8) {
+        setFormError('Password sementara minimal 8 karakter.');
+        return;
+      }
+      setCreating(true);
+      try {
+        const {profile, needsEmailConfirmation} = await createSupabaseAuthMember({
+          email: cleanEmail,
+          password,
           fullName: name.trim(),
           username: username.trim().toLowerCase(),
-          email: email.trim() || `${username.trim()}@pesantren.id`,
           role,
-          mustChangePassword: true,
-          isActive: true,
-        },
-      ],
-    }), 'Pengguna ditambahkan dengan status wajib ganti password saat login pertama.');
+          actorId: user.id,
+        });
+        onUpdate(
+          (prev) => ({
+            ...prev,
+            users: prev.users.some((u) => u.id === profile.id)
+              ? prev.users
+              : [...prev.users, profile],
+          }),
+          needsEmailConfirmation
+            ? 'Akun tersimpan di Supabase! Minta pengguna memverifikasi emailnya sebelum login pertama.'
+            : 'Akun anggota berhasil dibuat dan tersimpan permanen di Supabase.'
+        );
+        setName('');
+        setUsername('');
+        setEmail('');
+        setPassword('');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal membuat akun baru.';
+        setFormError(msg);
+        notify(msg, 'error');
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
+
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        users: [
+          ...prev.users,
+          {
+            id: makeId('usr'),
+            fullName: name.trim(),
+            username: username.trim().toLowerCase(),
+            email: cleanEmail,
+            role,
+            mustChangePassword: true,
+            isActive: true,
+          },
+        ],
+      }),
+      'Pengguna ditambahkan dengan status wajib ganti password saat login pertama.'
+    );
     setName('');
     setUsername('');
     setEmail('');
+    setPassword('');
   };
 
   return (
@@ -1561,18 +1621,61 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
         ]}
       />
       {user.role === 'admin' && (
-        <form onSubmit={addUser} className="bento-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-          <Field label="Nama Lengkap"><input value={name} onChange={(e) => setName(e.target.value)} className="input-pill" required /></Field>
-          <Field label="Username"><input value={username} onChange={(e) => setUsername(e.target.value)} className="input-pill font-mono" required /></Field>
-          <Field label="Email"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-pill" /></Field>
-          <Field label="Peran">
-            <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="input-pill">
-              <option value="petugas">Petugas</option>
-              <option value="admin">Admin</option>
-              <option value="pimpinan">Pimpinan</option>
-            </select>
-          </Field>
-          <MagneticButton type="submit">Tambah Akun</MagneticButton>
+        <form onSubmit={addUser} className="bento-card p-5 space-y-3">
+          {formError && (
+            <div className="rounded-xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-3.5 py-2.5 text-xs text-[var(--accent-danger)]">
+              {formError}
+            </div>
+          )}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSupabaseConfigured ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 items-end`}>
+            <Field label="Nama Lengkap">
+              <input value={name} onChange={(e) => setName(e.target.value)} className="input-pill" required />
+            </Field>
+            <Field label="Username">
+              <input value={username} onChange={(e) => setUsername(e.target.value)} className="input-pill font-mono" required />
+            </Field>
+            <Field label={isSupabaseConfigured ? 'Email Login (Wajib)' : 'Email'}>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-pill" required={isSupabaseConfigured} />
+            </Field>
+            {isSupabaseConfigured && (
+              <Field label="Password Sementara">
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={8}
+                    placeholder="Min. 8 karakter"
+                    className="input-pill pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-1"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </Field>
+            )}
+            <Field label="Peran">
+              <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="input-pill">
+                <option value="petugas">Petugas</option>
+                <option value="admin">Admin</option>
+                <option value="pimpinan">Pimpinan</option>
+              </select>
+            </Field>
+            <AsyncButton type="submit" loading={creating} loadingText="Membuat akun..." variant="primary" className="justify-center h-[42px]">
+              Tambah Akun
+            </AsyncButton>
+          </div>
+          {isSupabaseConfigured && (
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Akun baru langsung didaftarkan ke Supabase Authentication &amp; tabel <code className="font-mono">user_profiles</code> tanpa mengeluarkan sesi Admin Anda.
+            </p>
+          )}
         </form>
       )}
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
@@ -1598,15 +1701,38 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
             }
             className="interactive-row p-4 flex items-center justify-between gap-3 text-xs"
           >
-            <div>
-              <div className="font-semibold text-[var(--text-primary)]">{u.fullName}</div>
-              <div className="font-mono text-[var(--text-muted)]">{u.username} · {u.email}</div>
+            <div className="min-w-0">
+              <div className="font-semibold text-[var(--text-primary)] truncate">{u.fullName}</div>
+              <div className="font-mono text-[var(--text-muted)] truncate">{u.username} · {u.email}</div>
             </div>
-            <div className="text-right">
-              <div className="capitalize font-semibold text-[var(--accent-plum)]">
-                {u.role} {u.isFirstAdmin ? '· Utama (Dilindungi)' : ''}
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="text-right">
+                <div className="capitalize font-semibold text-[var(--accent-plum)]">
+                  {u.role} {u.isFirstAdmin ? '· Utama (Dilindungi)' : ''}
+                </div>
+                {u.mustChangePassword && <div className="text-[var(--accent-amber)]">Wajib ganti password</div>}
+                {!u.isActive && <div className="text-[var(--accent-danger)] font-semibold">Nonaktif</div>}
               </div>
-              {u.mustChangePassword && <div className="text-[var(--accent-amber)]">Wajib ganti password</div>}
+              {user.role === 'admin' && !u.isFirstAdmin && u.id !== user.id && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUpdate(
+                      (prev) => ({
+                        ...prev,
+                        users: prev.users.map((item) =>
+                          item.id === u.id ? {...item, isActive: !item.isActive} : item
+                        ),
+                      }),
+                      u.isActive ? `Akun ${u.fullName} dinonaktifkan.` : `Akun ${u.fullName} diaktifkan kembali.`
+                    );
+                  }}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                </button>
+              )}
             </div>
           </div>
         ))}
