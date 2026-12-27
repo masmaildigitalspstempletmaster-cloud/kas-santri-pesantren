@@ -3,7 +3,7 @@ import {ChevronLeft, ChevronRight, ImagePlus, Quote, Shuffle} from 'lucide-react
 import type {HeroRotationMode, MotivationQuote, UserRole} from '../types';
 import {supabase, isSupabaseConfigured} from '../lib/supabase';
 
-export const DEFAULT_HERO_BG = '/src/assets/images/pesantren_hero_bg_1798382703384.jpg';
+export const DEFAULT_HERO_BG = `${import.meta.env.BASE_URL}src/assets/images/pesantren_hero_bg_1798382703384.jpg`;
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
