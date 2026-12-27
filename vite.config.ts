@@ -7,7 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
-    '/kang-santri-pesantren/',
+    base: '/kas-santri-pesantren/',
     plugins: [
       react(),
       tailwindcss(),
