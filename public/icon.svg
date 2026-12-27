@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6B2D5C" />
+      <stop offset="100%" stop-color="#291226" />
+    </linearGradient>
+    <linearGradient id="leafMint" x1="160" y1="120" x2="360" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#48E5A8" />
+      <stop offset="100%" stop-color="#1E9E76" />
+    </linearGradient>
+    <linearGradient id="leafCoral" x1="180" y1="180" x2="380" y2="370" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9A8B" />
+      <stop offset="100%" stop-color="#EB5E55" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <path
+    d="M256 122C256 122 152 178 152 292C152 349.438 198.562 396 256 396C265 396 274 394.8 282 392.6C240 364 218 318 228 260C235 218 256 122 256 122Z"
+    fill="url(#leafMint)"
+  />
+  <path
+    d="M256 164C256 164 360 206 360 296C360 351.228 315.228 396 260 396C248 396 237 393.8 226 389.8C270 360 292 314 282 262C274 222 256 164 256 164Z"
+    fill="url(#leafCoral)"
+  />
+  <circle cx="256" cy="272" r="22" fill="#FFF7F4" fill-opacity="0.92" />
+</svg>
