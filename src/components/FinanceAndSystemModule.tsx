@@ -53,7 +53,7 @@ import {
 } from '../lib/format';
 import {isSupabaseConfigured} from '../lib/supabase';
 import {createSupabaseAuthMember} from '../lib/supabaseSync';
-import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard} from './MotionUI';
+import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
@@ -369,26 +369,15 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
         ]}
       />
 
-      <div className="inline-flex rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)]">
-        <button
-          type="button"
-          onClick={() => setTab('pengeluaran')}
-          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium cursor-pointer ${
-            tab === 'pengeluaran' ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]' : 'text-[var(--text-secondary)]'
-          }`}
-        >
-          <ArrowUpRight className="h-3.5 w-3.5" /> Pengeluaran
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('pemasukan')}
-          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium cursor-pointer ${
-            tab === 'pemasukan' ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]' : 'text-[var(--text-secondary)]'
-          }`}
-        >
-          <ArrowDownLeft className="h-3.5 w-3.5" /> Pemasukan Lain
-        </button>
-      </div>
+      <SegmentedControl
+        ariaLabel="Pilih jenis catatan kas"
+        value={tab}
+        onChange={setTab}
+        options={[
+          {id: 'pengeluaran', label: 'Pengeluaran', icon: <ArrowUpRight className="h-3.5 w-3.5" />},
+          {id: 'pemasukan', label: 'Pemasukan Lain', icon: <ArrowDownLeft className="h-3.5 w-3.5" />},
+        ]}
+      />
 
       {isAdmin && (
         <form onSubmit={handleAdd} className="bento-card p-5 space-y-3">
@@ -1714,24 +1703,46 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
                 {!u.isActive && <div className="text-[var(--accent-danger)] font-semibold">Nonaktif</div>}
               </div>
               {user.role === 'admin' && !u.isFirstAdmin && u.id !== user.id && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onUpdate(
-                      (prev) => ({
-                        ...prev,
-                        users: prev.users.map((item) =>
-                          item.id === u.id ? {...item, isActive: !item.isActive} : item
-                        ),
-                      }),
-                      u.isActive ? `Akun ${u.fullName} dinonaktifkan.` : `Akun ${u.fullName} diaktifkan kembali.`
-                    );
-                  }}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
-                >
-                  {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                </button>
+                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  <select
+                    aria-label={`Ubah peran ${u.fullName}`}
+                    value={u.role}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      onUpdate(
+                        (prev) => ({
+                          ...prev,
+                          users: prev.users.map((item) =>
+                            item.id === u.id ? {...item, role: nextRole} : item
+                          ),
+                        }),
+                        `Peran ${u.fullName} diubah menjadi ${nextRole}.`
+                      );
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2 py-1 text-[11px] font-medium capitalize text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value="petugas">Petugas</option>
+                    <option value="admin">Admin</option>
+                    <option value="pimpinan">Pimpinan</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdate(
+                        (prev) => ({
+                          ...prev,
+                          users: prev.users.map((item) =>
+                            item.id === u.id ? {...item, isActive: !item.isActive} : item
+                          ),
+                        }),
+                        u.isActive ? `Akun ${u.fullName} dinonaktifkan.` : `Akun ${u.fullName} diaktifkan kembali.`
+                      );
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
+                  >
+                    {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                  </button>
+                </div>
               )}
             </div>
           </div>
