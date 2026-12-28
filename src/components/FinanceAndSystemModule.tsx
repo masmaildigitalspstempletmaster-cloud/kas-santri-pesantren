@@ -143,9 +143,23 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         title="Deposit Santri"
         description="Deposit adalah hak/kredit santri (bukan pendapatan dan bukan kas bebas). Terbentuk otomatis dari kelebihan bayar akibat penurunan nominal."
         stats={[
-          {label: 'Total Saldo Deposit', value: formatIDR(totalDeposit), tone: 'mint'},
-          {label: 'Santri Memiliki Deposit', value: withDeposit.length, tone: 'plum'},
-          {label: 'Jumlah Mutasi', value: state.depositLedger.length},
+          {
+            label: 'Total Saldo Deposit',
+            value: formatIDR(totalDeposit),
+            tone: 'mint',
+            icon: <DepositAmanahIcon className="h-4 w-4" />,
+          },
+          {
+            label: 'Santri Memiliki Deposit',
+            value: withDeposit.length,
+            tone: 'plum',
+            icon: <Users className="h-4 w-4" />,
+          },
+          {
+            label: 'Jumlah Mutasi',
+            value: state.depositLedger.length,
+            icon: <History className="h-4 w-4" />,
+          },
         ]}
       />
 
@@ -360,11 +374,13 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
             label: 'Total Pemasukan Lain',
             value: formatIDR(state.otherIncome.reduce((s, i) => s + i.amount, 0)),
             tone: 'mint',
+            icon: <ArrowDownLeft className="h-4 w-4" />,
           },
           {
             label: 'Total Pengeluaran Sah',
             value: formatIDR(state.expenses.filter((e) => e.status === 'sah').reduce((s, e) => s + e.amount, 0)),
             tone: 'coral',
+            icon: <ArrowUpRight className="h-4 w-4" />,
           },
         ]}
       />
@@ -613,9 +629,19 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             label: 'Total Saldo Kas',
             value: formatIDR(visibleAccounts.reduce((s, a) => s + a.currentBalance, 0)),
             tone: 'mint',
+            icon: <Wallet className="h-4 w-4" />,
           },
-          {label: 'Setoran Menunggu', value: state.handovers.filter((h) => h.status === 'menunggu').length, tone: 'amber'},
-          {label: 'Pencocokan Tercatat', value: state.reconciliations.length},
+          {
+            label: 'Setoran Menunggu',
+            value: state.handovers.filter((h) => h.status === 'menunggu').length,
+            tone: 'amber',
+            icon: <RefreshCw className="h-4 w-4" />,
+          },
+          {
+            label: 'Pencocokan Tercatat',
+            value: state.reconciliations.length,
+            icon: <Scale className="h-4 w-4" />,
+          },
         ]}
       />
 
@@ -1025,10 +1051,14 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
           title="Laporan & Ekspor PDF / Excel"
           description="Saring laporan berdasarkan periode tanggal awal & akhir, jenis transaksi/pemasukan, nama santri, dan petugas transaksi. Saldo deposit dipisahkan dari pendapatan."
           stats={[
-            {label: 'Jenis Laporan', value: reportLabel, tone: 'plum'},
-            {label: 'Baris Terfilter', value: rows.length, tone: 'coral'},
-            {label: 'Total Nominal', value: formatIDR(totalNominal), tone: 'mint'},
-            {label: 'Deposit Terpisah', value: formatIDR(state.students.reduce((s, x) => s + x.depositBalance, 0))},
+            {label: 'Jenis Laporan', value: reportLabel, tone: 'plum', icon: <FileSpreadsheet className="h-4 w-4" />},
+            {label: 'Baris Terfilter', value: rows.length, tone: 'coral', icon: <Filter className="h-4 w-4" />},
+            {label: 'Total Nominal', value: formatIDR(totalNominal), tone: 'mint', icon: <Banknote className="h-4 w-4" />},
+            {
+              label: 'Deposit Terpisah',
+              value: formatIDR(state.students.reduce((s, x) => s + x.depositBalance, 0)),
+              icon: <DepositAmanahIcon className="h-4 w-4" />,
+            },
           ]}
           action={
             <>
@@ -1286,9 +1316,19 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
         title="Pusat Persetujuan"
         description="Kelola pengajuan pembatalan transaksi, konfirmasi setoran, dan proses persetujuan reset aplikasi."
         stats={[
-          {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral'},
-          {label: 'Setoran Menunggu', value: state.handovers.filter((h) => h.status === 'menunggu').length, tone: 'amber'},
-          {label: 'Permintaan Reset Aktif', value: state.resetRequests.filter((r) => r.status !== 'selesai').length, tone: 'plum'},
+          {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral', icon: <ShieldAlert className="h-4 w-4" />},
+          {
+            label: 'Setoran Menunggu',
+            value: state.handovers.filter((h) => h.status === 'menunggu').length,
+            tone: 'amber',
+            icon: <RefreshCw className="h-4 w-4" />,
+          },
+          {
+            label: 'Permintaan Reset Aktif',
+            value: state.resetRequests.filter((r) => r.status !== 'selesai').length,
+            tone: 'plum',
+            icon: <RotateCcw className="h-4 w-4" />,
+          },
         ]}
       />
 
@@ -1426,8 +1466,8 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
         title="Backup, Arsip & Reset Aplikasi"
         description="Reset adalah pengarsipan baca-saja (bukan hapus permanen). Wajib backup terverifikasi, persetujuan 1 Pimpinan + 2 Petugas berbeda dalam 24 jam, dan eksekusi akhir Admin."
         stats={[
-          {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint'},
-          {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum'},
+          {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
+          {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
         ]}
         action={
           user.role === 'admin' && (
@@ -1512,7 +1552,7 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
    7. PENGGUNA, PENGATURAN (3 TEMA + MOTIVASI), NOTIFIKASI, AUDIT, PROFIL
    ========================================================================== */
 export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
-  const {notify} = useActionFeedback();
+  const {notify, beginSaving, endSaving} = useActionFeedback();
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -1539,6 +1579,7 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
         return;
       }
       setCreating(true);
+      beginSaving('Menambahkan anggota baru...');
       try {
         const {profile, needsEmailConfirmation} = await createSupabaseAuthMember({
           email: cleanEmail,
@@ -1569,6 +1610,7 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
         notify(msg, 'error');
       } finally {
         setCreating(false);
+        endSaving();
       }
       return;
     }
@@ -1604,9 +1646,19 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
         title="Pengguna dan Hak Akses"
         description="Seluruh akun wajib mengganti password saat login pertama. Akun Admin pertama dilindungi permanen."
         stats={[
-          {label: 'Total Pengguna', value: state.users.length},
-          {label: 'Admin', value: state.users.filter((u) => u.role === 'admin').length, tone: 'plum'},
-          {label: 'Petugas', value: state.users.filter((u) => u.role === 'petugas').length, tone: 'mint'},
+          {label: 'Total Pengguna', value: state.users.length, icon: <Users className="h-4 w-4" />},
+          {
+            label: 'Admin',
+            value: state.users.filter((u) => u.role === 'admin').length,
+            tone: 'plum',
+            icon: <ShieldCheck className="h-4 w-4" />,
+          },
+          {
+            label: 'Petugas',
+            value: state.users.filter((u) => u.role === 'petugas').length,
+            tone: 'mint',
+            icon: <UserCheck className="h-4 w-4" />,
+          },
         ]}
       />
       {user.role === 'admin' && (
@@ -2158,7 +2210,7 @@ export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate})
   const list = state.notifications.filter((n) => !n.roleTarget || n.roleTarget === user.role);
   return (
     <div className="space-y-4">
-      <PageInfoCard icon={<Bell className="h-6 w-6" />} title="Pemberitahuan" description="Pengingat jatuh tempo, persetujuan, dan setoran di dalam aplikasi." stats={[{label: 'Total', value: list.length}]} />
+      <PageInfoCard icon={<Bell className="h-6 w-6" />} title="Pemberitahuan" description="Pengingat jatuh tempo, persetujuan, dan setoran di dalam aplikasi." stats={[{label: 'Total', value: list.length, icon: <Bell className="h-4 w-4" />}]} />
       <div className="bento-card divide-y divide-[var(--border)]">
         {list.length === 0 ? (
           <p className="p-8 text-center text-xs text-[var(--text-muted)]">Tidak ada pemberitahuan baru.</p>
@@ -2180,7 +2232,7 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
   return (
     <div className="space-y-4">
-      <PageInfoCard icon={<History className="h-6 w-6" />} title="Riwayat Aktivitas & Audit" description="Jejak permanen seluruh perubahan finansial, santri, setoran, dan reset." stats={[{label: 'Catatan Audit', value: state.auditLogs.length}]} />
+      <PageInfoCard icon={<History className="h-6 w-6" />} title="Riwayat Aktivitas & Audit" description="Jejak permanen seluruh perubahan finansial, santri, setoran, dan reset." stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]} />
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {state.auditLogs.map((l) => (
           <div
