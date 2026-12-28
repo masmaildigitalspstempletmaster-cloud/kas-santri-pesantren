@@ -21,6 +21,8 @@ interface ActionFeedbackContextValue {
       overlay?: boolean;
     }
   ) => Promise<{ok: boolean; data?: T; error?: string}>;
+  beginSaving: (label?: string) => void;
+  endSaving: () => void;
   overlayMessage: string | null;
   busy: boolean;
 }
@@ -31,6 +33,7 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [overlayMessage, setOverlayMessage] = useState<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
+  const [savingCount, setSavingCount] = useState(0);
   const counterRef = useRef(0);
 
   const notify = useCallback((message: string, tone: ToastTone = 'success') => {
@@ -38,7 +41,20 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
     setToasts((prev) => [...prev.slice(-2), {id, message, tone}]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, tone === 'error' ? 4500 : 3200);
+    }, tone === 'error' ? 4800 : 3400);
+  }, []);
+
+  const beginSaving = useCallback((label = 'Menyimpan perubahan...') => {
+    setSavingCount((c) => c + 1);
+    setOverlayMessage(label);
+  }, []);
+
+  const endSaving = useCallback(() => {
+    setSavingCount((c) => {
+      const next = Math.max(0, c - 1);
+      if (next === 0) setOverlayMessage(null);
+      return next;
+    });
   }, []);
 
   const runAction = useCallback(
@@ -52,7 +68,7 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
       }
     ): Promise<{ok: boolean; data?: T; error?: string}> => {
       setPendingCount((c) => c + 1);
-      if (opts?.overlay) setOverlayMessage(label);
+      if (opts?.overlay) beginSaving(label);
       try {
         const result = await Promise.resolve(fn());
         if (opts?.successMessage) notify(opts.successMessage, 'success');
@@ -65,30 +81,57 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
         return {ok: false, error: msg};
       } finally {
         setPendingCount((c) => Math.max(0, c - 1));
-        if (opts?.overlay) setOverlayMessage(null);
+        if (opts?.overlay) endSaving();
       }
     },
-    [notify]
+    [notify, beginSaving, endSaving]
   );
+
+  const activeOverlay = savingCount > 0 ? overlayMessage || 'Menyimpan perubahan...' : overlayMessage;
 
   return (
     <ActionFeedbackContext.Provider
-      value={{notify, runAction, overlayMessage, busy: pendingCount > 0}}
+      value={{
+        notify,
+        runAction,
+        beginSaving,
+        endSaving,
+        overlayMessage: activeOverlay,
+        busy: pendingCount > 0 || savingCount > 0,
+      }}
     >
       {children}
 
-      {/* Global Loading Overlay (hanya aktif untuk operasi panjang seperti upload / verifikasi) */}
-      {overlayMessage && (
+      {/* Global Translucent Blurred Saving / Processing Overlay */}
+      {activeOverlay && (
         <div
           role="status"
-          aria-live="polite"
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 backdrop-blur-sm animate-backdrop no-print"
+          aria-live="assertive"
+          aria-busy="true"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--bg-canvas)]/55 backdrop-blur-md animate-backdrop no-print"
         >
-          <div className="bento-card px-6 py-5 flex items-center gap-3.5 max-w-sm mx-4 shadow-2xl">
-            <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-primary)] shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">{overlayMessage}</div>
-              <div className="text-[11px] text-[var(--text-muted)]">Mohon tunggu sebentar...</div>
+          <div className="page-glass-hero px-6 py-5 flex flex-col items-center text-center gap-3 max-w-xs w-[86vw] shadow-2xl border border-[var(--border-strong)]">
+            <div className="relative flex h-12 w-12 items-center justify-center">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 rounded-2xl opacity-35 blur-sm"
+                style={{background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-mint))'}}
+              />
+              <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] border border-[var(--glass-tile-border)]">
+                <Loader2 className="h-6 w-6 animate-spin" />
+              </div>
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="font-display text-sm font-bold text-[var(--text-primary)]">{activeOverlay}</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Mohon tunggu hingga data selesai tersimpan...
+              </div>
+            </div>
+            <div className="h-1.5 w-40 overflow-hidden rounded-full bg-[var(--surface-muted)] border border-[var(--border)]">
+              <div
+                className="h-full w-1/2 rounded-full animate-loader-shimmer"
+                style={{background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-mint))'}}
+              />
             </div>
           </div>
         </div>
@@ -142,6 +185,8 @@ export function useActionFeedback(): ActionFeedbackContextValue {
           return {ok: false, error: err instanceof Error ? err.message : 'Gagal'};
         }
       },
+      beginSaving: () => {},
+      endSaving: () => {},
       overlayMessage: null,
       busy: false,
     };
