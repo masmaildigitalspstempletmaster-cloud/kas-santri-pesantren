@@ -2,8 +2,22 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {ChevronLeft, ChevronRight, ImagePlus, Quote, Shuffle} from 'lucide-react';
 import type {HeroRotationMode, MotivationQuote, UserRole} from '../types';
 import {supabase, isSupabaseConfigured} from '../lib/supabase';
+import defaultHeroBgAsset from '../assets/images/pesantren_hero_bg_1798382703384.jpg';
 
-export const DEFAULT_HERO_BG = `${import.meta.env.BASE_URL}src/assets/images/pesantren_hero_bg_1798382703384.jpg`;
+export const DEFAULT_HERO_BG = defaultHeroBgAsset;
+
+/**
+ * Mengatasi URL foto hero lama yang masih mengarah ke path mentah `/src/assets/...`
+ * agar tetap tampil tajam di localhost maupun GitHub Pages production build.
+ */
+export function resolveHeroBgUrl(url?: string): string {
+  const trimmed = url?.trim();
+  if (!trimmed) return DEFAULT_HERO_BG;
+  if (trimmed.includes('pesantren_hero_bg_1798382703384.jpg')) {
+    return DEFAULT_HERO_BG;
+  }
+  return trimmed;
+}
 
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -93,9 +107,27 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
         ? activeQuotes
         : [
             {
-              id: 'default-quote',
+              id: 'default-quote-1',
               quoteText: 'Amanah dalam mencatat, berkah dalam melayani setiap langkah pendidikan santri.',
               author: institutionName,
+              isActive: true,
+            },
+            {
+              id: 'default-quote-2',
+              quoteText: 'Ketelitian hari ini memudahkan pertanggungjawaban dan menenangkan hati di akhir bulan.',
+              author: 'Bendahara Amanah',
+              isActive: true,
+            },
+            {
+              id: 'default-quote-3',
+              quoteText: 'Ilmu yang bermanfaat lahir dari niat tulus, adab yang mulia, dan pengelolaan yang jujur.',
+              author: 'Mutiara Pesantren',
+              isActive: true,
+            },
+            {
+              id: 'default-quote-4',
+              quoteText: 'Pelayanan yang ramah dan transparan menumbuhkan kepercayaan wali santri.',
+              author: 'Khidmah Lembaga',
               isActive: true,
             },
           ],
@@ -124,7 +156,7 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
   }, [fallbackList.length, rotationMode]);
 
   const current = fallbackList[idx % fallbackList.length];
-  const bgSrc = imageUrl?.trim() || DEFAULT_HERO_BG;
+  const bgSrc = resolveHeroBgUrl(imageUrl);
 
   const stepQuote = (dir: -1 | 1) => {
     setIdx((cur) => (cur + dir + fallbackList.length) % fallbackList.length);
