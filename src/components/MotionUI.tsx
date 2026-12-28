@@ -1,6 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Download, Moon, Palette, Quote, Sun, WifiOff, X} from 'lucide-react';
+import {Banknote, Download, Moon, Palette, Quote, Sun, WifiOff, X} from 'lucide-react';
 import type {ThemeMode} from '../types';
 
 /* --------------------------------------------------------------------------
@@ -17,6 +17,44 @@ export function usePrefersReducedMotion(): boolean {
   }, []);
   return reduced;
 }
+
+/* --------------------------------------------------------------------------
+   1B. AnimatedStatValue — Hitung perlahan dari 0 sampai nilai sebenarnya
+   -------------------------------------------------------------------------- */
+export const AnimatedStatValue: React.FC<{
+  value: number;
+  formatter?: (val: number) => string;
+  durationMs?: number;
+}> = ({value, formatter, durationMs = 780}) => {
+  const reduced = usePrefersReducedMotion();
+  const [display, setDisplay] = useState<number>(reduced ? value : 0);
+
+  useEffect(() => {
+    if (reduced || !Number.isFinite(value)) {
+      setDisplay(value);
+      return;
+    }
+    let rafId = 0;
+    const start = performance.now();
+    const target = Math.max(0, value);
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
+      // Ease-out cubic for smooth landing
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(target * eased));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setDisplay(target);
+      }
+    };
+    setDisplay(0);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value, durationMs, reduced]);
+
+  return <>{formatter ? formatter(display) : display.toLocaleString('id-ID')}</>;
+};
 
 /* --------------------------------------------------------------------------
    2. MagneticButton — Tarikan magnetik halus pada tombol utama (desktop)
@@ -161,6 +199,8 @@ interface BottomSheetProps {
   subtitle?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  fixedHeightClass?: string;
+  bodyClassName?: string;
 }
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
@@ -170,6 +210,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   subtitle,
   children,
   maxWidthClass = 'max-w-2xl',
+  fixedHeightClass = '',
+  bodyClassName,
 }) => {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
@@ -229,12 +271,14 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         onClick={onClose}
       />
       <div
-        className={`relative z-10 flex w-full ${maxWidthClass} max-h-[82dvh] lg:max-h-[86vh] flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border-strong)] bg-[var(--sheet-bg)] shadow-2xl ${
+        className={`relative z-10 flex w-full ${maxWidthClass} ${
+          fixedHeightClass || 'max-h-[82dvh] lg:max-h-[86vh]'
+        } flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border-strong)] bg-[var(--sheet-bg)] shadow-2xl overflow-hidden ${
           closing ? 'animate-sheet-down' : 'animate-sheet-up'
         }`}
       >
         {/* Drag Handle (HP & Tablet) */}
-        <div className="flex justify-center pt-3 pb-1 lg:hidden">
+        <div className="flex justify-center pt-3 pb-1 lg:hidden shrink-0">
           <div className="h-1.5 w-11 rounded-full bg-[var(--border-strong)]" />
         </div>
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4 shrink-0">
@@ -255,7 +299,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 lg:px-6 lg:py-5 pb-safe">
+        <div
+          className={
+            bodyClassName ??
+            'flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 lg:px-6 lg:py-5 pb-safe'
+          }
+        >
           {display.children}
         </div>
       </div>
@@ -325,20 +374,22 @@ export function SegmentedControl<T extends string>({
 
   const sizeClass =
     size === 'sm'
-      ? 'px-3 py-1.5 text-xs min-h-[34px]'
+      ? fullWidthOnMobile
+        ? 'px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs min-h-[34px]'
+        : 'px-3 py-1.5 text-xs min-h-[34px]'
       : 'px-3.5 sm:px-4 py-2 text-xs sm:text-[13px] min-h-[38px]';
 
   return (
     <div
-      className={`overflow-x-auto no-scrollbar ${
-        fullWidthOnMobile ? 'w-full sm:w-auto' : 'max-w-full'
-      } ${className}`}
+      className={`${
+        fullWidthOnMobile ? 'w-full sm:w-auto overflow-hidden sm:overflow-x-auto' : 'overflow-x-auto max-w-full'
+      } no-scrollbar ${className}`}
     >
       <div
         ref={trackRef}
         role="tablist"
         aria-label={ariaLabel}
-        className="seg-control-track min-w-max"
+        className={`seg-control-track ${fullWidthOnMobile ? 'flex w-full sm:inline-flex sm:w-auto' : 'min-w-max'}`}
       >
         <div
           aria-hidden="true"
@@ -362,13 +413,19 @@ export function SegmentedControl<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(opt.id)}
-              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${sizeClass} ${
+              className={`relative z-10 inline-flex items-center justify-center rounded-full font-medium whitespace-nowrap cursor-pointer transition-colors duration-200 ${
+                fullWidthOnMobile ? 'flex-1 sm:flex-none gap-1 sm:gap-1.5 min-w-0' : 'shrink-0 gap-1.5'
+              } ${sizeClass} ${
                 active
                   ? 'text-[var(--nav-active-text)] font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {opt.icon}
+              {opt.icon && (
+                <span className={fullWidthOnMobile ? 'hidden min-[430px]:inline-flex shrink-0' : 'inline-flex shrink-0'}>
+                  {opt.icon}
+                </span>
+              )}
               <span>{opt.label}</span>
               {opt.badge !== undefined && (
                 <span
@@ -392,7 +449,7 @@ export function SegmentedControl<T extends string>({
    -------------------------------------------------------------------------- */
 export interface PageStat {
   label: string;
-  value: string | number;
+  value: string | number | React.ReactNode;
   sublabel?: string;
   tone?: 'default' | 'mint' | 'coral' | 'plum' | 'amber' | 'danger';
   icon?: React.ReactNode;
@@ -455,27 +512,58 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
       </div>
 
       {stats.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5">
-          {stats.map((st, idx) => (
-            <div key={idx} className="glass-stat-tile px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[var(--text-muted)]">
-                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${toneDot[st.tone ?? 'default']}`} />
-                <span className="truncate">{st.label}</span>
-              </div>
+        <div
+          className={`mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-2 ${
+            stats.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+          } gap-2.5 sm:gap-3 lg:gap-3.5`}
+        >
+          {stats.map((st, idx) => {
+            const toneSoftBg: Record<string, string> = {
+              default: 'bg-[var(--surface-muted)]',
+              mint: 'bg-[var(--accent-mint-soft)]',
+              coral: 'bg-[var(--accent-primary-soft)]',
+              plum: 'bg-[var(--accent-plum-soft)]',
+              amber: 'bg-[var(--accent-amber-soft)]',
+              danger: 'bg-[var(--accent-danger-soft)]',
+            };
+            const spanOddLast =
+              stats.length % 2 === 1 && idx === stats.length - 1 ? 'col-span-2 lg:col-span-1' : '';
+            return (
               <div
-                className={`mt-1 font-mono text-sm sm:text-base lg:text-xl font-bold tabular-nums tracking-tight truncate ${
-                  toneColor[st.tone ?? 'default']
-                }`}
+                key={idx}
+                className={`glass-stat-tile px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0 flex items-start justify-between gap-2 ${spanOddLast}`}
               >
-                {st.value}
-              </div>
-              {st.sublabel && (
-                <div className="mt-0.5 text-[10px] sm:text-[11px] text-[var(--text-muted)] truncate">
-                  {st.sublabel}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[var(--text-muted)]">
+                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${toneDot[st.tone ?? 'default']}`} />
+                    <span className="leading-tight sm:truncate">{st.label}</span>
+                  </div>
+                  <div
+                    className={`mt-1 font-mono text-sm sm:text-base lg:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap ${
+                      toneColor[st.tone ?? 'default']
+                    }`}
+                  >
+                    {st.value}
+                  </div>
+                  {st.sublabel && (
+                    <div className="mt-0.5 text-[10px] sm:text-[11px] text-[var(--text-muted)] truncate">
+                      {st.sublabel}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
+                {st.icon && (
+                  <span
+                    className={`flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-tile-border)] ${
+                      toneSoftBg[st.tone ?? 'default']
+                    } ${toneColor[st.tone ?? 'default']}`}
+                    aria-hidden="true"
+                  >
+                    {st.icon}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -722,4 +810,52 @@ export const DepositAmanahIcon: React.FC<{className?: string}> = ({className = '
     <path d="M12 2v1.2" />
   </svg>
 );
+
+/* --------------------------------------------------------------------------
+   10. BrandLoadingScreen — Animasi loading halaman serasi tema plum-coral-mint
+   -------------------------------------------------------------------------- */
+export const BrandLoadingScreen: React.FC<{
+  label?: string;
+  brandName?: string;
+}> = ({label = 'Menyiapkan PembayaranSantriDigital...', brandName = 'PembayaranSantriDigital'}) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className="min-h-screen flex flex-col items-center justify-center px-6 bg-[var(--bg-canvas)] text-[var(--text-primary)] relative overflow-hidden"
+  >
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-24 -left-24 h-72 w-72 rounded-full opacity-25 blur-3xl"
+      style={{background: 'radial-gradient(circle, var(--accent-primary) 0%, transparent 70%)'}}
+    />
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full opacity-25 blur-3xl"
+      style={{background: 'radial-gradient(circle, var(--accent-mint) 0%, transparent 70%)'}}
+    />
+    <div className="relative z-10 flex flex-col items-center text-center max-w-xs">
+      <div className="relative mb-5 animate-loader-float">
+        <div
+          aria-hidden="true"
+          className="absolute -inset-2 rounded-[1.6rem] opacity-40 blur-md"
+          style={{background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-mint))'}}
+        />
+        <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-mint)] text-[var(--accent-primary-text)] shadow-xl">
+          <Banknote className="h-8 w-8" />
+        </div>
+      </div>
+      <div className="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--text-primary)]">
+        {brandName}
+      </div>
+      <p className="mt-1.5 text-xs text-[var(--text-muted)] leading-relaxed">{label}</p>
+      <div className="mt-5 h-1.5 w-48 overflow-hidden rounded-full bg-[var(--surface-muted)] border border-[var(--border)]">
+        <div
+          className="h-full w-1/2 rounded-full animate-loader-shimmer"
+          style={{background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-mint))'}}
+        />
+      </div>
+    </div>
+  </div>
+);
+
 
