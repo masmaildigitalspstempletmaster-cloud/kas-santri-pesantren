@@ -1025,9 +1025,33 @@ BEGIN
   END IF;
 
   -- Catat pergerakan kas sesuai metode (transfer TIDAK masuk kas tunai Petugas!)
-  IF v_total_cash > 0 AND p_cash_account_id IS NOT NULL THEN
-    SELECT * INTO v_acc FROM public.cash_accounts WHERE id = p_cash_account_id FOR UPDATE;
-    IF FOUND THEN
+  IF v_total_cash > 0 THEN
+    IF p_cash_account_id IS NOT NULL THEN
+      SELECT * INTO v_acc FROM public.cash_accounts WHERE id = p_cash_account_id FOR UPDATE;
+    ELSIF p_method = 'transfer' THEN
+      SELECT * INTO v_acc FROM public.cash_accounts
+      WHERE bucket_type = 'bank_pesantren' AND is_active = true
+      ORDER BY created_at ASC LIMIT 1 FOR UPDATE;
+    ELSE
+      SELECT * INTO v_acc FROM public.cash_accounts
+      WHERE owner_user_id = auth.uid()
+        AND bucket_type IN ('tunai_petugas', 'tunai_admin')
+        AND is_active = true
+      ORDER BY created_at ASC LIMIT 1 FOR UPDATE;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.cash_accounts (bucket_type, owner_user_id, label, opening_balance, current_balance)
+        VALUES (
+          CASE WHEN v_role = 'admin' THEN 'tunai_admin'::public.cash_bucket_type ELSE 'tunai_petugas'::public.cash_bucket_type END,
+          auth.uid(),
+          CASE WHEN v_role = 'admin' THEN 'Kas Tunai Admin' ELSE 'Kas Tunai Petugas' END,
+          0,
+          0
+        ) RETURNING * INTO v_acc;
+      END IF;
+    END IF;
+
+    IF v_acc.id IS NOT NULL THEN
       IF p_method = 'transfer' AND v_acc.bucket_type <> 'bank_pesantren' THEN
         RAISE EXCEPTION 'Pembayaran transfer wajib diarahkan ke rekening bank pesantren, bukan kas tunai.';
       END IF;
@@ -1412,7 +1436,96 @@ CREATE POLICY "private_update_admin_only" ON storage.objects FOR UPDATE TO authe
   USING (bucket_id = 'santri-private' AND public.is_admin());
 
 -- ============================================================================
--- 13. KUERI VERIFIKASI SETELAH EKSEKUSI
+-- 13. HAK AKSES (GRANTS) UNTUK ROLE AUTHENTICATED (tetap dibatasi penuh oleh RLS)
+-- ============================================================================
+-- Catatan: Role `anon` sengaja TIDAK diberi akses ke tabel data pesantren.
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO authenticated;
+
+-- ============================================================================
+-- 13B. KEBIJAKAN RLS TAMBAHAN AGAR SELURUH FORM APLIKASI TERSIMPAN PERMANEN
+-- ============================================================================
+-- Tetap menjaga RBAC (Petugas tidak bisa ubah santri/biaya/pengaturan; audit & arsip append-only).
+DROP POLICY IF EXISTS "admin_insert_bills" ON public.bills;
+CREATE POLICY "admin_insert_bills" ON public.bills FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_insert_nominal_changes" ON public.bill_nominal_changes;
+CREATE POLICY "admin_insert_nominal_changes" ON public.bill_nominal_changes FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_payments_auth" ON public.payments;
+CREATE POLICY "insert_payments_auth" ON public.payments FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin() OR (public.is_petugas() AND cashier_id = auth.uid()));
+DROP POLICY IF EXISTS "admin_update_payments" ON public.payments;
+CREATE POLICY "admin_update_payments" ON public.payments FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_allocations_auth" ON public.payment_allocations;
+CREATE POLICY "insert_allocations_auth" ON public.payment_allocations FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "upsert_deposit_accounts_auth" ON public.student_deposit_accounts;
+CREATE POLICY "upsert_deposit_accounts_auth" ON public.student_deposit_accounts FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+DROP POLICY IF EXISTS "update_deposit_accounts_auth" ON public.student_deposit_accounts;
+CREATE POLICY "update_deposit_accounts_auth" ON public.student_deposit_accounts FOR UPDATE TO authenticated
+  USING (public.current_user_role() IN ('admin', 'petugas'))
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "insert_deposit_ledger_auth" ON public.student_deposit_ledger;
+CREATE POLICY "insert_deposit_ledger_auth" ON public.student_deposit_ledger FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "admin_manage_cash_accounts" ON public.cash_accounts;
+CREATE POLICY "admin_manage_cash_accounts" ON public.cash_accounts FOR ALL TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_insert_expenses" ON public.expenses;
+CREATE POLICY "admin_insert_expenses" ON public.expenses FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+DROP POLICY IF EXISTS "admin_update_expenses" ON public.expenses;
+CREATE POLICY "admin_update_expenses" ON public.expenses FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_insert_expense_history" ON public.expense_audit_history;
+CREATE POLICY "admin_insert_expense_history" ON public.expense_audit_history FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_notifications_auth" ON public.notifications;
+CREATE POLICY "insert_notifications_auth" ON public.notifications FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IS NOT NULL);
+DROP POLICY IF EXISTS "update_notifications_auth" ON public.notifications;
+CREATE POLICY "update_notifications_auth" ON public.notifications FOR UPDATE TO authenticated
+  USING (user_id = auth.uid() OR role_target = public.current_user_role() OR public.is_admin());
+
+DROP POLICY IF EXISTS "insert_audit_logs_auth" ON public.audit_logs;
+CREATE POLICY "insert_audit_logs_auth" ON public.audit_logs FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IS NOT NULL);
+
+DROP POLICY IF EXISTS "admin_update_reset_requests" ON public.reset_requests;
+CREATE POLICY "admin_update_reset_requests" ON public.reset_requests FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_reset_approvals_auth" ON public.reset_approvals;
+CREATE POLICY "insert_reset_approvals_auth" ON public.reset_approvals FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('pimpinan', 'petugas') AND approver_id = auth.uid());
+
+DROP POLICY IF EXISTS "admin_insert_archives" ON public.historical_archives;
+CREATE POLICY "admin_insert_archives" ON public.historical_archives FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+-- ============================================================================
+-- 14. KUERI VERIFIKASI SETELAH EKSEKUSI
 -- ============================================================================
 -- Jalankan baris berikut secara terpisah untuk memeriksa jumlah tabel & RLS:
 -- SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;
