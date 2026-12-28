@@ -31,7 +31,8 @@ import type {
   UserRole,
 } from './types';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
-import {loadStateFromSupabase, syncStateDiffToSupabase} from './lib/supabaseSync';
+import {loadStateFromSupabase, recordPaymentViaRpc, syncStateDiffToSupabase} from './lib/supabaseSync';
+import {shouldKeepExistingProfileOnBackgroundError} from './lib/paymentHelpers';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
@@ -44,6 +45,7 @@ import {
   PembayaranPage,
   RiwayatPembatalanPage,
   TagihanPage,
+  type RecordPaymentInput,
 } from './components/BillingAndPaymentModule';
 import {
   AuditPage,
@@ -207,36 +209,73 @@ const AppShell: React.FC = () => {
     }
   });
 
-  const loadUserProfile = async (uid: string, emailFallback: string) => {
+  const authProfileRef = useRef<UserProfile | null>(null);
+  useEffect(() => {
+    authProfileRef.current = authProfile;
+  }, [authProfile]);
+  const profileReqIdRef = useRef(0);
+
+  const loadUserProfile = async (uid: string, emailFallback: string, isBackgroundRefresh = false) => {
     if (!supabase) return;
-    setAuthError(null);
+    const reqId = ++profileReqIdRef.current;
+    const keepExisting = shouldKeepExistingProfileOnBackgroundError(
+      authProfileRef.current,
+      uid,
+      isBackgroundRefresh
+    );
+
+    if (!keepExisting) {
+      setAuthError(null);
+    }
+
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
+      if (profileReqIdRef.current !== reqId) return;
       timedOut = true;
-      setAuthError('Waktu koneksi ke Supabase habis (timeout 12 detik). Periksa koneksi internet atau status proyek Supabase Anda.');
-      setAuthProfile(null);
+      if (!keepExisting) {
+        setAuthError('Waktu koneksi ke Supabase habis (timeout 12 detik). Periksa koneksi internet atau status proyek Supabase Anda.');
+        setAuthProfile(null);
+      }
     }, 12000);
 
     try {
-      const {data, error} = await supabase
-        .from('user_profiles')
-        .select('id, username, full_name, email, phone, role, is_first_admin, must_change_password, is_active')
-        .eq('id', uid)
-        .maybeSingle();
+      const fetchRow = () =>
+        supabase!
+          .from('user_profiles')
+          .select('id, username, full_name, email, phone, role, is_first_admin, must_change_password, is_active')
+          .eq('id', uid)
+          .maybeSingle();
+
+      let {data, error} = await fetchRow();
+
+      // Retry sekali jika hasil kosong/error sementara akibat token sesi baru direfresh (sering terjadi di Chrome HP)
+      if ((!data || error) && !timedOut && profileReqIdRef.current === reqId) {
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
+        if (!timedOut && profileReqIdRef.current === reqId) {
+          await supabase.auth.getSession();
+          const retry = await fetchRow();
+          data = retry.data;
+          error = retry.error;
+        }
+      }
 
       window.clearTimeout(timeoutId);
-      if (timedOut) return;
+      if (timedOut || profileReqIdRef.current !== reqId) return;
 
       if (error) {
-        setAuthError(`Gagal memuat profil akun: ${error.message}`);
-        setAuthProfile(null);
-        setProfileMissing(false);
+        if (!keepExisting) {
+          setAuthError(`Gagal memuat profil akun: ${error.message}`);
+          setAuthProfile(null);
+          setProfileMissing(false);
+        }
         return;
       }
 
       if (!data) {
-        setAuthProfile(null);
-        setProfileMissing(true);
+        if (!keepExisting) {
+          setAuthProfile(null);
+          setProfileMissing(true);
+        }
         return;
       }
 
@@ -267,9 +306,11 @@ const AppShell: React.FC = () => {
       setAuthError(null);
     } catch (err) {
       window.clearTimeout(timeoutId);
-      if (timedOut) return;
-      setAuthError(err instanceof Error ? err.message : 'Gagal membaca profil pengguna.');
-      setAuthProfile(null);
+      if (timedOut || profileReqIdRef.current !== reqId) return;
+      if (!keepExisting) {
+        setAuthError(err instanceof Error ? err.message : 'Gagal membaca profil pengguna.');
+        setAuthProfile(null);
+      }
     }
   };
 
@@ -334,9 +375,10 @@ const AppShell: React.FC = () => {
         setAuthUserId(sessionUser.id);
         setAuthEmail(sessionUser.email ?? '');
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          const isSameActiveUser = authProfileRef.current?.id === sessionUser.id;
           window.setTimeout(() => {
             if (mounted && !window.location.hash.includes('type=recovery')) {
-              void loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+              void loadUserProfile(sessionUser.id, sessionUser.email ?? '', isSameActiveUser);
             }
           }, 0);
         }
@@ -613,6 +655,25 @@ const AppShell: React.FC = () => {
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
+  const handleRecordPayment = async (input: RecordPaymentInput) => {
+    if (!authProfile) {
+      throw new Error('Sesi pengguna tidak aktif. Silakan masuk ulang.');
+    }
+    setSyncing(true);
+    try {
+      const savedPayment = await recordPaymentViaRpc({
+        ...input,
+        cashier: authProfile,
+        cashAccounts: stateRef.current.cashAccounts,
+      });
+      // Muat ulang dari Supabase agar status tagihan, riwayat, deposit & saldo kas 100% sinkron
+      await hydrateFromSupabase(authProfile, false);
+      return savedPayment;
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const renderPage = () => {
     switch (page) {
       case 'dashboard':
@@ -628,7 +689,14 @@ const AppShell: React.FC = () => {
       case 'keringanan':
         return <KeringananPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'pembayaran':
-        return <PembayaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+        return (
+          <PembayaranPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            onRecordPayment={isSupabaseConfigured && authProfile ? handleRecordPayment : undefined}
+          />
+        );
       case 'riwayat_transaksi':
       case 'pembatalan':
         return <RiwayatPembatalanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
