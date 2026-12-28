@@ -1,16 +1,20 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {
   Archive,
   CalendarRange,
+  Camera,
   Check,
   Edit3,
   Eye,
   GraduationCap,
   Layers,
+  Loader2,
   Plus,
   QrCode,
+  RotateCcw,
   Search,
+  Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -30,7 +34,71 @@ import {
   isBillOverdue,
   makeId,
 } from '../lib/format';
+import {isSupabaseConfigured, supabase} from '../lib/supabase';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard} from './MotionUI';
+
+const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/**
+ * Unggah foto profil santri:
+ * - Validasi JPG/PNG/WEBP ≤ 3 MB.
+ * - Jika Supabase terhubung: simpan ke bucket Storage `santri-private/santri-photos/...`
+ *   lalu kembalikan signed URL (otomatis fallback ke JPEG terkompresi jika bucket belum siap).
+ */
+async function uploadStudentPhotoFile(file: File): Promise<string> {
+  if (!STUDENT_PHOTO_TYPES.includes(file.type)) {
+    throw new Error('Format foto harus JPG, PNG, atau WEBP.');
+  }
+  if (file.size > STUDENT_PHOTO_MAX_BYTES) {
+    throw new Error('Ukuran foto santri maksimal 3 MB.');
+  }
+
+  const compressToDataUrl = () =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca berkas foto.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Berkas bukan gambar yang valid.'));
+        img.onload = () => {
+          const maxSide = 480;
+          const scale = Math.max(img.width, img.height) > maxSide ? maxSide / Math.max(img.width, img.height) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Gagal memproses gambar di browser.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+
+  if (isSupabaseConfigured && supabase) {
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `santri-photos/santri-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const {error} = await supabase.storage.from('santri-private').upload(path, file, {
+      upsert: true,
+      contentType: file.type,
+    });
+    if (!error) {
+      const {data} = await supabase.storage.from('santri-private').createSignedUrl(path, 60 * 60 * 24 * 365);
+      if (data?.signedUrl) {
+        return data.signedUrl;
+      }
+    }
+    // Jika bucket Storage belum dikonfigurasi/permission error, fallback aman ke data URL terkompresi
+    return compressToDataUrl();
+  }
+
+  return compressToDataUrl();
+}
 
 interface ModuleProps {
   state: AppStateSnapshot;
@@ -61,7 +129,10 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
   const [formEntryYear, setFormEntryYear] = useState(String(new Date().getFullYear()));
   const [formGuardian, setFormGuardian] = useState('');
   const [formPhone, setFormPhone] = useState('');
+  const [formPhotoUrl, setFormPhotoUrl] = useState('');
+  const [photoUploading, setPhotoUploading] = useState(false);
   const [formError, setFormError] = useState('');
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
   const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
@@ -87,6 +158,9 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
   const activeCount = state.students.filter((s) => s.status === 'aktif').length;
   const archivedCount = state.students.length - activeCount;
 
+  const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
+  const activeRooms = useMemo(() => state.rooms.filter((r) => r.isActive), [state.rooms]);
+
   const openAddForm = () => {
     if (!isAdmin) return;
     setEditing(null);
@@ -95,11 +169,12 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
     setFormName('');
     setFormGender('L');
     setFormAddress('');
-    setFormClassId(state.classes[0]?.id ?? '');
-    setFormRoomId(state.rooms[0]?.id ?? '');
+    setFormClassId(activeClasses[0]?.id ?? '');
+    setFormRoomId(activeRooms[0]?.id ?? '');
     setFormEntryYear(String(new Date().getFullYear()));
     setFormGuardian('');
     setFormPhone('');
+    setFormPhotoUrl('');
     setFormError('');
     setFormOpen(true);
   };
@@ -117,8 +192,25 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
     setFormEntryYear(String(s.entryYear));
     setFormGuardian(s.guardianName);
     setFormPhone(s.guardianPhone);
+    setFormPhotoUrl(s.photoUrl ?? '');
     setFormError('');
     setFormOpen(true);
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError('');
+    setPhotoUploading(true);
+    try {
+      const url = await uploadStudentPhotoFile(file);
+      setFormPhotoUrl(url);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal mengunggah foto santri.');
+    } finally {
+      setPhotoUploading(false);
+      if (photoInputRef.current) photoInputRef.current.value = '';
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -162,6 +254,7 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
                   entryYear: Number(formEntryYear) || new Date().getFullYear(),
                   guardianName: formGuardian.trim(),
                   guardianPhone: formPhone.trim(),
+                  photoUrl: formPhotoUrl || undefined,
                 }
               : s
           ),
@@ -186,6 +279,7 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
         nis: nisFinal,
         fullName: formName.trim(),
         gender: formGender,
+        photoUrl: formPhotoUrl || undefined,
         qrToken: makeId('qr'),
         address: formAddress.trim(),
         classId: formClassId,
@@ -366,13 +460,21 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
                   >
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] font-display text-xs font-bold text-[var(--accent-plum)]">
-                          {s.fullName
-                            .split(' ')
-                            .slice(0, 2)
-                            .map((w) => w[0])
-                            .join('')}
-                        </div>
+                        {s.photoUrl ? (
+                          <img
+                            src={s.photoUrl}
+                            alt={s.fullName}
+                            className="h-10 w-10 shrink-0 rounded-2xl object-cover border border-[var(--border)]"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] font-display text-xs font-bold text-[var(--accent-plum)]">
+                            {s.fullName
+                              .split(' ')
+                              .slice(0, 2)
+                              .map((w) => w[0])
+                              .join('')}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="font-medium text-[var(--text-primary)] truncate">
                             {s.fullName}
@@ -466,8 +568,15 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
             {detailTab === 'profil' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
-                  <div className="rounded-2xl bg-white p-2.5 shadow-sm">
-                    <QRCodeSVG value={`SANTRI:${selected.qrToken}`} size={92} />
+                  {selected.photoUrl ? (
+                    <img
+                      src={selected.photoUrl}
+                      alt={selected.fullName}
+                      className="h-24 w-24 shrink-0 rounded-2xl object-cover border border-[var(--border-strong)] shadow-sm"
+                    />
+                  ) : null}
+                  <div className="rounded-2xl bg-white p-2.5 shadow-sm shrink-0">
+                    <QRCodeSVG value={`SANTRI:${selected.qrToken}`} size={86} />
                   </div>
                   <div className="text-center sm:text-left min-w-0">
                     <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
@@ -649,6 +758,54 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
               {formError}
             </div>
           )}
+
+          {/* Upload Foto Santri */}
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+            {formPhotoUrl ? (
+              <img
+                src={formPhotoUrl}
+                alt="Pratinjau foto santri"
+                className="h-16 w-16 shrink-0 rounded-2xl object-cover border border-[var(--border-strong)]"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-solid)] text-[var(--text-muted)]">
+                <Camera className="h-6 w-6" />
+              </div>
+            )}
+            <div className="flex-1 min-w-[180px] space-y-1.5">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">Foto Santri (Opsional)</div>
+              <p className="text-[11px] text-[var(--text-muted)]">Format JPG, PNG, atau WEBP (maks. 3 MB).</p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={photoUploading}
+                  onClick={() => photoInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-primary-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-primary)] hover:brightness-95 cursor-pointer disabled:opacity-50"
+                >
+                  {photoUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
+                  {photoUploading ? 'Mengunggah...' : formPhotoUrl ? 'Ganti Foto' : 'Upload Foto'}
+                </button>
+                {formPhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setFormPhotoUrl('')}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-danger-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="NIK (Wajib, Unik)">
               <input value={formNik} onChange={(e) => setFormNik(e.target.value)} className="input-pill font-mono" required />
@@ -667,16 +824,46 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
             </Field>
             <Field label="Kelas">
               <select value={formClassId} onChange={(e) => setFormClassId(e.target.value)} className="input-pill">
-                {state.classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
+                {(() => {
+                  const currentInactive = editing && formClassId
+                    ? state.classes.find((c) => c.id === formClassId && !c.isActive)
+                    : undefined;
+                  if (activeClasses.length === 0 && !currentInactive) {
+                    return <option value="">Belum ada kelas aktif</option>;
+                  }
+                  return (
+                    <>
+                      {currentInactive && (
+                        <option value={currentInactive.id}>{currentInactive.name} (Dihapus dari pilihan)</option>
+                      )}
+                      {activeClasses.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </>
+                  );
+                })()}
               </select>
             </Field>
             <Field label="Kamar">
               <select value={formRoomId} onChange={(e) => setFormRoomId(e.target.value)} className="input-pill">
-                {state.rooms.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
+                {(() => {
+                  const currentInactive = editing && formRoomId
+                    ? state.rooms.find((r) => r.id === formRoomId && !r.isActive)
+                    : undefined;
+                  if (activeRooms.length === 0 && !currentInactive) {
+                    return <option value="">Belum ada kamar aktif</option>;
+                  }
+                  return (
+                    <>
+                      {currentInactive && (
+                        <option value={currentInactive.id}>{currentInactive.name} (Dihapus dari pilihan)</option>
+                      )}
+                      {activeRooms.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name}</option>
+                      ))}
+                    </>
+                  );
+                })()}
               </select>
             </Field>
             <Field label="Tahun Masuk">
@@ -696,7 +883,9 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
           </div>
           <div className="pt-2 flex justify-end gap-2">
             <MagneticButton type="button" variant="ghost" onClick={() => setFormOpen(false)}>Batal</MagneticButton>
-            <MagneticButton type="submit" variant="primary">Simpan Data Santri</MagneticButton>
+            <MagneticButton type="submit" variant="primary" disabled={photoUploading}>
+              {photoUploading ? 'Tunggu Foto...' : 'Simpan Data Santri'}
+            </MagneticButton>
           </div>
         </form>
       </BottomSheet>
@@ -711,8 +900,25 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   const isAdmin = user.role === 'admin';
   const [newClass, setNewClass] = useState('');
   const [newRoom, setNewRoom] = useState('');
-  const [fromCls, setFromCls] = useState(state.classes[0]?.id ?? '');
-  const [toCls, setToCls] = useState(state.classes[1]?.id ?? '');
+  const [showArchivedClasses, setShowArchivedClasses] = useState(false);
+  const [showArchivedRooms, setShowArchivedRooms] = useState(false);
+
+  const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
+  const archivedClasses = useMemo(() => state.classes.filter((c) => !c.isActive), [state.classes]);
+  const activeRooms = useMemo(() => state.rooms.filter((r) => r.isActive), [state.rooms]);
+  const archivedRooms = useMemo(() => state.rooms.filter((r) => !r.isActive), [state.rooms]);
+
+  const [fromCls, setFromCls] = useState(activeClasses[0]?.id ?? '');
+  const [toCls, setToCls] = useState(activeClasses[1]?.id ?? activeClasses[0]?.id ?? '');
+
+  useEffect(() => {
+    if ((!fromCls || !activeClasses.some((c) => c.id === fromCls)) && activeClasses[0]) {
+      setFromCls(activeClasses[0].id);
+    }
+    if ((!toCls || !activeClasses.some((c) => c.id === toCls)) && activeClasses.length > 0) {
+      setToCls((activeClasses[1] ?? activeClasses[0]).id);
+    }
+  }, [activeClasses, fromCls, toCls]);
 
   const addClass = () => {
     if (!isAdmin || !newClass.trim()) return;
@@ -736,6 +942,62 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       ],
     }), 'Kamar baru ditambahkan.');
     setNewRoom('');
+  };
+
+  const toggleClassActive = (clsId: string, clsName: string, nextActive: boolean) => {
+    if (!isAdmin) return;
+    const assignedCount = state.students.filter((s) => s.classId === clsId).length;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        classes: prev.classes.map((c) => (c.id === clsId ? {...c, isActive: nextActive} : c)),
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: nextActive ? 'PULIHKAN_KELAS' : 'HAPUS_KELAS',
+            entityTable: 'classes',
+            summary: nextActive
+              ? `Memulihkan kelas "${clsName}" ke pilihan formulir santri baru`
+              : `Menghapus kelas "${clsName}" dari pilihan formulir santri baru (${assignedCount} data santri lama tetap aman)`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      nextActive
+        ? `Kelas "${clsName}" dipulihkan.`
+        : `Kelas "${clsName}" dihapus dari pilihan santri baru. Data santri yang sudah ada tetap aman.`
+    );
+  };
+
+  const toggleRoomActive = (rmId: string, rmName: string, nextActive: boolean) => {
+    if (!isAdmin) return;
+    const assignedCount = state.students.filter((s) => s.roomId === rmId).length;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        rooms: prev.rooms.map((r) => (r.id === rmId ? {...r, isActive: nextActive} : r)),
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: nextActive ? 'PULIHKAN_KAMAR' : 'HAPUS_KAMAR',
+            entityTable: 'rooms',
+            summary: nextActive
+              ? `Memulihkan kamar "${rmName}" ke pilihan formulir santri baru`
+              : `Menghapus kamar "${rmName}" dari pilihan formulir santri baru (${assignedCount} data santri lama tetap aman)`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      nextActive
+        ? `Kamar "${rmName}" dipulihkan.`
+        : `Kamar "${rmName}" dihapus dari pilihan santri baru. Data santri yang sudah ada tetap aman.`
+    );
   };
 
   const promoteClass = () => {
@@ -768,17 +1030,20 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       <PageInfoCard
         icon={<Layers className="h-6 w-6" />}
         title="Kelas dan Kamar"
-        description="Perubahan kelas/kamar hanya memengaruhi penugasan tagihan baru; tagihan lama tetap pada sasaran awal."
+        description="Menghapus kelas/kamar hanya menyembunyikannya dari pilihan formulir santri baru; data santri & tagihan yang sudah ada tetap aman."
         stats={[
-          {label: 'Total Kelas', value: state.classes.length},
-          {label: 'Total Kamar', value: state.rooms.length},
+          {label: 'Kelas Aktif', value: activeClasses.length},
+          {label: 'Kamar Aktif', value: activeRooms.length},
           {label: 'Santri Aktif', value: state.students.filter((s) => s.status === 'aktif').length, tone: 'mint'},
         ]}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bento-card p-5 space-y-4">
-          <h2 className="font-display text-base font-bold">Daftar Kelas</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold">Daftar Kelas</h2>
+            <span className="font-mono text-xs text-[var(--text-muted)]">{activeClasses.length} aktif</span>
+          </div>
           {isAdmin && (
             <div className="flex gap-2">
               <input value={newClass} onChange={(e) => setNewClass(e.target.value)} placeholder="Nama kelas baru..." className="input-pill flex-1" />
@@ -786,19 +1051,68 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             </div>
           )}
           <div className="divide-y divide-[var(--border)]">
-            {state.classes.map((c) => (
-              <div key={c.id} className="py-2.5 flex items-center justify-between text-sm">
-                <span className="font-medium">{c.name}</span>
-                <span className="font-mono text-xs text-[var(--text-muted)]">
-                  {state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri
-                </span>
-              </div>
-            ))}
+            {activeClasses.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[var(--text-muted)]">Belum ada kelas aktif.</p>
+            ) : (
+              activeClasses.map((c) => (
+                <div key={c.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{c.name}</div>
+                    <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri aktif
+                    </div>
+                  </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => toggleClassActive(c.id, c.name, false)}
+                      title="Hapus dari pilihan santri baru (data santri lama tetap aman)"
+                      aria-label={`Hapus kelas ${c.name}`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:brightness-95 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
           </div>
+          {isAdmin && archivedClasses.length > 0 && (
+            <div className="pt-2 border-t border-[var(--border)] space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowArchivedClasses((v) => !v)}
+                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {showArchivedClasses ? 'Sembunyikan' : 'Lihat'} kelas yang dihapus ({archivedClasses.length})
+              </button>
+              {showArchivedClasses && (
+                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface-muted)] px-3">
+                  {archivedClasses.map((c) => (
+                    <div key={c.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[var(--text-muted)] line-through truncate">
+                        {c.name} ({state.students.filter((s) => s.classId === c.id).length} santri lama)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleClassActive(c.id, c.name, true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-mint-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-mint)] cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Pulihkan
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="bento-card p-5 space-y-4">
-          <h2 className="font-display text-base font-bold">Daftar Kamar</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold">Daftar Kamar</h2>
+            <span className="font-mono text-xs text-[var(--text-muted)]">{activeRooms.length} aktif</span>
+          </div>
           {isAdmin && (
             <div className="flex gap-2">
               <input value={newRoom} onChange={(e) => setNewRoom(e.target.value)} placeholder="Nama kamar baru..." className="input-pill flex-1" />
@@ -806,15 +1120,61 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             </div>
           )}
           <div className="divide-y divide-[var(--border)]">
-            {state.rooms.map((r) => (
-              <div key={r.id} className="py-2.5 flex items-center justify-between text-sm">
-                <span className="font-medium">{r.name}</span>
-                <span className="font-mono text-xs text-[var(--text-muted)]">
-                  {state.students.filter((s) => s.roomId === r.id && s.status === 'aktif').length} santri
-                </span>
-              </div>
-            ))}
+            {activeRooms.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[var(--text-muted)]">Belum ada kamar aktif.</p>
+            ) : (
+              activeRooms.map((r) => (
+                <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{r.name}</div>
+                    <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                      {state.students.filter((s) => s.roomId === r.id && s.status === 'aktif').length} santri aktif
+                    </div>
+                  </div>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => toggleRoomActive(r.id, r.name, false)}
+                      title="Hapus dari pilihan santri baru (data santri lama tetap aman)"
+                      aria-label={`Hapus kamar ${r.name}`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:brightness-95 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
           </div>
+          {isAdmin && archivedRooms.length > 0 && (
+            <div className="pt-2 border-t border-[var(--border)] space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowArchivedRooms((v) => !v)}
+                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                {showArchivedRooms ? 'Sembunyikan' : 'Lihat'} kamar yang dihapus ({archivedRooms.length})
+              </button>
+              {showArchivedRooms && (
+                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface-muted)] px-3">
+                  {archivedRooms.map((r) => (
+                    <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[var(--text-muted)] line-through truncate">
+                        {r.name} ({state.students.filter((s) => s.roomId === r.id).length} santri lama)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleRoomActive(r.id, r.name, true)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-mint-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-mint)] cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Pulihkan
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -829,12 +1189,14 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
           </p>
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
             <select value={fromCls} onChange={(e) => setFromCls(e.target.value)} className="input-pill flex-1">
-              {state.classes.map((c) => <option key={c.id} value={c.id}>Dari: {c.name}</option>)}
+              {activeClasses.map((c) => <option key={c.id} value={c.id}>Dari: {c.name}</option>)}
             </select>
             <select value={toCls} onChange={(e) => setToCls(e.target.value)} className="input-pill flex-1">
-              {state.classes.map((c) => <option key={c.id} value={c.id}>Ke: {c.name}</option>)}
+              {activeClasses.map((c) => <option key={c.id} value={c.id}>Ke: {c.name}</option>)}
             </select>
-            <MagneticButton size="sm" variant="primary" onClick={promoteClass}>Proses Pindah</MagneticButton>
+            <MagneticButton size="sm" variant="primary" disabled={activeClasses.length < 2 || fromCls === toCls} onClick={promoteClass}>
+              Proses Pindah
+            </MagneticButton>
           </div>
         </div>
       )}
