@@ -35,12 +35,19 @@ import {loadStateFromSupabase, recordPaymentViaRpc, syncStateDiffToSupabase} fro
 import {
   isSessionNearExpiry,
   readCachedTabProfile,
+  resolveAppBrandName,
   shouldKeepExistingProfileOnBackgroundError,
   shouldSkipDuplicateProfileFetch,
   writeCachedTabProfile,
 } from './lib/paymentHelpers';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
-import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
+import {
+  BottomSheet,
+  BrandLoadingScreen,
+  DepositAmanahIcon,
+  OfflineIndicator,
+  PWAInstallButton,
+} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
 import {AuthErrorScreen, ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
@@ -150,7 +157,7 @@ function readUserAmbience(userId: string): AmbienceMode {
 }
 
 const AppShell: React.FC = () => {
-  const {notify} = useActionFeedback();
+  const {notify, beginSaving, endSaving} = useActionFeedback();
   const [state, setState] = useState<AppStateSnapshot>(loadInitialState);
   const stateRef = useRef<AppStateSnapshot>(state);
   useEffect(() => {
@@ -159,6 +166,8 @@ const AppShell: React.FC = () => {
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [preselectedPaymentStudentId, setPreselectedPaymentStudentId] = useState<string | null>(null);
+  const appBrandName = resolveAppBrandName(state.settings.appName);
 
   // Isolasi multi-tab: setiap tab menyimpan peran & halaman di sessionStorage sendiri
   const [role, setRole] = useState<UserRole>(() => {
@@ -705,6 +714,7 @@ const AppShell: React.FC = () => {
     stateRef.current = nextSnapshot;
     setState(nextSnapshot);
     setSyncing(true);
+    beginSaving('Menyimpan perubahan...');
 
     syncQueueRef.current = syncQueueRef.current.then(async () => {
       try {
@@ -727,6 +737,7 @@ const AppShell: React.FC = () => {
         await hydrateFromSupabase(authProfile, false);
       } finally {
         setSyncing(false);
+        endSaving();
       }
     });
   };
@@ -742,11 +753,17 @@ const AppShell: React.FC = () => {
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
+  const navigateToPaymentForStudent = (studentId: string) => {
+    setPreselectedPaymentStudentId(studentId);
+    navigateTo('pembayaran');
+  };
+
   const handleRecordPayment = async (input: RecordPaymentInput) => {
     if (!authProfile) {
       throw new Error('Sesi pengguna tidak aktif. Silakan masuk ulang.');
     }
     setSyncing(true);
+    beginSaving('Menyimpan transaksi pembayaran...');
     try {
       const savedPayment = await recordPaymentViaRpc({
         ...input,
@@ -758,6 +775,7 @@ const AppShell: React.FC = () => {
       return savedPayment;
     } finally {
       setSyncing(false);
+      endSaving();
     }
   };
 
@@ -766,7 +784,15 @@ const AppShell: React.FC = () => {
       case 'dashboard':
         return <BentoDashboard state={state} user={activeUser} onNavigate={navigateTo} />;
       case 'santri':
-        return <SantriPage state={state} user={activeUser} onUpdate={handleUpdate} onNavigate={navigateTo} />;
+        return (
+          <SantriPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            onNavigate={navigateTo}
+            onPayStudent={navigateToPaymentForStudent}
+          />
+        );
       case 'kelas_kamar':
         return <KelasKamarPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'tahun_ajaran':
@@ -782,6 +808,9 @@ const AppShell: React.FC = () => {
             user={activeUser}
             onUpdate={handleUpdate}
             onRecordPayment={isSupabaseConfigured && authProfile ? handleRecordPayment : undefined}
+            preselectedStudentId={preselectedPaymentStudentId}
+            onConsumePreselectedStudent={() => setPreselectedPaymentStudentId(null)}
+            onPayStudent={navigateToPaymentForStudent}
           />
         );
       case 'riwayat_transaksi':
@@ -902,18 +931,13 @@ const AppShell: React.FC = () => {
   // AUTH GATE — wajib login sebelum mengakses dashboard
   // ==================================================================
   if (isSupabaseConfigured && authLoading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
-        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
-        <p className="text-xs font-medium">Memeriksa sesi login Anda...</p>
-      </div>
-    );
+    return <BrandLoadingScreen brandName={appBrandName} label="Memeriksa sesi login Anda..." />;
   }
 
   if (isSupabaseConfigured && !authUserId) {
     return (
       <LoginScreen
-        appName={state.settings.appName}
+        appName={appBrandName}
         institutionName={state.settings.institutionName}
         ambience={ambience}
         onChangeAmbience={handleChangeAmbience}
@@ -939,12 +963,7 @@ const AppShell: React.FC = () => {
   }
 
   if (isSupabaseConfigured && authUserId && !authProfile && profileLoading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
-        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
-        <p className="text-xs font-medium">Memverifikasi profil dan hak akses...</p>
-      </div>
-    );
+    return <BrandLoadingScreen brandName={appBrandName} label="Memverifikasi profil dan hak akses..." />;
   }
 
   if (isSupabaseConfigured && authUserId && !authProfile && profileMissing) {
@@ -970,12 +989,7 @@ const AppShell: React.FC = () => {
   }
 
   if (isSupabaseConfigured && authUserId && !authProfile) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
-        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
-        <p className="text-xs font-medium">Memuat profil dan hak akses...</p>
-      </div>
-    );
+    return <BrandLoadingScreen brandName={appBrandName} label="Memuat profil dan hak akses..." />;
   }
 
   if (isSupabaseConfigured && authUserId && authProfile?.mustChangePassword) {
@@ -995,7 +1009,7 @@ const AppShell: React.FC = () => {
   if (!isSupabaseConfigured && !previewLoggedIn) {
     return (
       <LoginScreen
-        appName={state.settings.appName}
+        appName={appBrandName}
         institutionName={state.settings.institutionName}
         ambience={ambience}
         onChangeAmbience={handleChangeAmbience}
@@ -1031,7 +1045,7 @@ const AppShell: React.FC = () => {
             {!sidebarCollapsed && (
               <div className="text-left min-w-0 leading-tight">
                 <div className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
-                  {state.settings.appName}
+                  {appBrandName}
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate">
                   {state.settings.institutionCode} · TA {activeYearName}
@@ -1145,7 +1159,7 @@ const AppShell: React.FC = () => {
                   <Banknote className="h-5 w-5" />
                 </span>
                 <div>
-                  <div className="font-display text-sm font-bold text-[var(--text-primary)]">{state.settings.appName}</div>
+                  <div className="font-display text-sm font-bold text-[var(--text-primary)]">{appBrandName}</div>
                   <div className="text-[10px] text-[var(--text-muted)]">TA {activeYearName}</div>
                 </div>
               </div>
@@ -1198,7 +1212,7 @@ const AppShell: React.FC = () => {
                 <Banknote className="h-4 w-4" />
               </span>
               <span className="font-display text-base font-bold tracking-tight text-[var(--text-primary)]">
-                {state.settings.appName}
+                {appBrandName}
               </span>
             </button>
 
