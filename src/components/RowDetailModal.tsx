@@ -52,7 +52,7 @@ export const RowDetailModal: React.FC<{
     maxWidthClass="max-w-xl"
   >
     {detail && (
-      <div className="space-y-4">
+      <div className="space-y-4 animate-fade-rise">
         {(detail.highlightValue || detail.badge) && (
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
