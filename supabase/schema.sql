@@ -1525,6 +1525,63 @@ CREATE POLICY "admin_insert_archives" ON public.historical_archives FOR INSERT T
   WITH CHECK (public.is_admin());
 
 -- ============================================================================
+-- 13C. TRIGGER OTOMATIS PROFIL ANGGOTA BARU (TANPA PERLU SQL PER ANGGOTA)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+  v_raw_username text;
+  v_username text;
+  v_full_name text;
+BEGIN
+  v_raw_username := lower(regexp_replace(
+    COALESCE(
+      NULLIF(trim(NEW.raw_user_meta_data->>'username'), ''),
+      split_part(COALESCE(NEW.email, ''), '@', 1),
+      'user'
+    ),
+    '[^a-z0-9._-]', '', 'g'
+  ));
+  IF v_raw_username = '' THEN
+    v_raw_username := 'user';
+  END IF;
+
+  v_username := left(v_raw_username, 24);
+  IF EXISTS (SELECT 1 FROM public.user_profiles WHERE username = v_username AND id <> NEW.id) THEN
+    v_username := left(v_raw_username, 17) || '.' || substr(NEW.id::text, 1, 6);
+  END IF;
+
+  v_full_name := COALESCE(
+    NULLIF(trim(NEW.raw_user_meta_data->>'full_name'), ''),
+    initcap(replace(replace(split_part(COALESCE(NEW.email, 'Pengguna Baru'), '@', 1), '.', ' '), '_', ' '))
+  );
+
+  INSERT INTO public.user_profiles (
+    id, username, full_name, email, role, is_first_admin, must_change_password, is_active
+  ) VALUES (
+    NEW.id,
+    v_username,
+    v_full_name,
+    COALESCE(NEW.email, v_username || '@pesantren.id'),
+    'petugas'::public.user_role,
+    false,
+    true,
+    true
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_on_auth_user_created ON auth.users;
+CREATE TRIGGER trg_on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- ============================================================================
 -- 14. KUERI VERIFIKASI SETELAH EKSEKUSI
 -- ============================================================================
 -- Jalankan baris berikut secara terpisah untuk memeriksa jumlah tabel & RLS:
