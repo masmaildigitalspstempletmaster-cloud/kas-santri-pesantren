@@ -31,7 +31,76 @@ import type {
 } from '../types';
 import {isSupabaseConfigured, supabase} from './supabase';
 import {EMPTY_PRODUCTION_STATE} from '../data/initialState';
-import {buildRpcPaymentPayload, canSyncAdminTableDirectly, selectTargetCashAccountId} from './paymentHelpers';
+import {
+  buildRpcPaymentPayload,
+  canSyncAdminTableDirectly,
+  resolveAppBrandName,
+  selectTargetCashAccountId,
+  type RpcEstimatedBillInput,
+} from './paymentHelpers';
+
+const PROOF_MAX_BYTES = 4 * 1024 * 1024;
+const PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/**
+ * Unggah foto bukti pembayaran transfer:
+ * - Validasi JPG/PNG/WEBP ≤ 4 MB.
+ * - Jika Supabase terhubung: simpan ke bucket `santri-private/receipts/...`
+ *   dengan fallback aman ke data URL terkompresi apabila bucket belum siap.
+ */
+export async function uploadTransferProofFile(file: File, studentId: string): Promise<string> {
+  if (!PROOF_TYPES.includes(file.type)) {
+    throw new Error('Format bukti transfer harus JPG, PNG, atau WEBP.');
+  }
+  if (file.size > PROOF_MAX_BYTES) {
+    throw new Error('Ukuran file bukti transfer maksimal 4 MB.');
+  }
+
+  const compressToDataUrl = () =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca berkas bukti transfer.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Berkas bukan gambar yang valid.'));
+        img.onload = () => {
+          const maxSide = 960;
+          const scale = Math.max(img.width, img.height) > maxSide ? maxSide / Math.max(img.width, img.height) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Gagal memproses gambar di browser.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+
+  if (isSupabaseConfigured && supabase) {
+    const safeStudent = studentId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'santri';
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `receipts/${safeStudent}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const {error} = await supabase.storage.from('santri-private').upload(path, file, {
+      upsert: true,
+      contentType: file.type,
+    });
+    if (!error) {
+      const {data} = await supabase.storage.from('santri-private').createSignedUrl(path, 60 * 60 * 24 * 365);
+      if (data?.signedUrl) {
+        return data.signedUrl;
+      }
+    }
+    return compressToDataUrl();
+  }
+
+  return compressToDataUrl();
+}
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -210,6 +279,8 @@ export async function recordPaymentViaRpc(params: {
   idempotencyKey: string;
   transferConfirmed: boolean;
   transferReference?: string;
+  transferProofUrl?: string;
+  estimatedBills?: RpcEstimatedBillInput[];
   notes?: string;
   cashAccounts: CashAccount[];
 }): Promise<Payment> {
@@ -232,6 +303,8 @@ export async function recordPaymentViaRpc(params: {
     idempotencyKey: params.idempotencyKey,
     transferConfirmed: params.transferConfirmed,
     transferReference: params.transferReference,
+    transferProofUrl: params.transferProofUrl,
+    estimatedBills: params.estimatedBills,
     cashAccountId,
     notes: params.notes,
   });
@@ -245,6 +318,7 @@ export async function recordPaymentViaRpc(params: {
     throw new Error('Server tidak mengembalikan bukti transaksi pembayaran.');
   }
 
+  const notesStr = row.notes ? String(row.notes) : undefined;
   return {
     id: String(row.id),
     receiptNo: String(row.receipt_no || ''),
@@ -258,9 +332,15 @@ export async function recordPaymentViaRpc(params: {
     depositUsed: Number(row.deposit_used ?? params.depositApplied),
     transferConfirmed: Boolean(row.transfer_confirmed),
     transferReference: row.transfer_reference ? String(row.transfer_reference) : undefined,
+    transferProofUrl: row.transfer_proof_url
+      ? String(row.transfer_proof_url)
+      : params.transferProofUrl || undefined,
+    hasEstimatedMonthly:
+      Boolean(params.estimatedBills && params.estimatedBills.length > 0) ||
+      Boolean(notesStr && notesStr.includes('[ESTIMASI]')),
     idempotencyKey: String(row.idempotency_key || params.idempotencyKey),
     status: (row.status as Payment['status']) || 'sah',
-    notes: row.notes ? String(row.notes) : undefined,
+    notes: notesStr,
     paidAt: String(row.paid_at || row.created_at || new Date().toISOString()),
     allocations: params.allocations,
   };
@@ -423,7 +503,7 @@ export async function loadStateFromSupabase(
     ...EMPTY_PRODUCTION_STATE.settings,
     ...(sRow
       ? {
-          appName: String(sRow.app_name || 'Sistem Pembayaran Santri'),
+          appName: resolveAppBrandName(sRow.app_name ? String(sRow.app_name) : null),
           institutionName: String(sRow.institution_name || 'Nama Pesantren Anda'),
           institutionCode: String(sRow.institution_code || 'PPS').trim().toUpperCase(),
           address: String(sRow.address || ''),
@@ -643,6 +723,8 @@ export async function loadStateFromSupabase(
       depositUsed: Number(p.deposit_used ?? 0),
       transferConfirmed: Boolean(p.transfer_confirmed),
       transferReference: p.transfer_reference ? String(p.transfer_reference) : undefined,
+      transferProofUrl: p.transfer_proof_url ? String(p.transfer_proof_url) : undefined,
+      hasEstimatedMonthly: Boolean(p.notes && String(p.notes).includes('[ESTIMASI]')),
       idempotencyKey: String(p.idempotency_key || p.id),
       status: (p.status as Payment['status']) || 'sah',
       notes: p.notes ? String(p.notes) : undefined,
