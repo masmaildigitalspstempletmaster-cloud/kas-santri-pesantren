@@ -6,6 +6,17 @@ export interface RpcPaymentAllocationInput {
   amount_deposit: number;
 }
 
+export const DEFAULT_APP_BRAND = 'PembayaranSantriDigital';
+
+export interface RpcEstimatedBillInput {
+  temp_id: string;
+  monthly_rule_id: string;
+  title: string;
+  period_month: string;
+  amount: number;
+  due_date: string;
+}
+
 export interface RpcPaymentPayload {
   p_student_id: string;
   p_method: PaymentMethod;
@@ -15,6 +26,22 @@ export interface RpcPaymentPayload {
   p_transfer_reference: string | null;
   p_cash_account_id: string | null;
   p_notes: string | null;
+  p_transfer_proof_url: string | null;
+  p_estimated_bills: RpcEstimatedBillInput[];
+}
+
+/**
+ * Menormalkan nama brand aplikasi agar judul putih di header/sidebar selalu seragam
+ * (`PembayaranSantriDigital`) meskipun database lama masih menyimpan "KasSantri".
+ */
+export function resolveAppBrandName(raw?: string | null): string {
+  const val = (raw ?? '').trim();
+  if (!val) return DEFAULT_APP_BRAND;
+  const lower = val.toLowerCase();
+  if (lower === 'kassantri' || lower === 'sistem pembayaran santri' || lower === 'pembayaran santri digital') {
+    return DEFAULT_APP_BRAND;
+  }
+  return val;
 }
 
 /**
@@ -54,6 +81,8 @@ export function buildRpcPaymentPayload(params: {
   idempotencyKey: string;
   transferConfirmed: boolean;
   transferReference?: string;
+  transferProofUrl?: string | null;
+  estimatedBills?: RpcEstimatedBillInput[];
   cashAccountId: string | null;
   notes?: string;
 }): RpcPaymentPayload {
@@ -75,8 +104,53 @@ export function buildRpcPaymentPayload(params: {
     p_transfer_reference: resolvedMethod === 'transfer' ? params.transferReference?.trim() || null : null,
     p_cash_account_id: resolvedMethod === 'deposit' ? null : params.cashAccountId,
     p_notes: params.notes?.trim() || null,
+    p_transfer_proof_url: resolvedMethod === 'transfer' ? params.transferProofUrl?.trim() || null : null,
+    p_estimated_bills: params.estimatedBills ?? [],
   };
 }
+
+export interface PaymentValidationResult {
+  valid: boolean;
+  field?: 'student' | 'allocation' | 'transfer_confirm';
+  message?: string;
+}
+
+/**
+ * Memvalidasi kesiapan transaksi sebelum dikirim saat tombol Simpan & Terbitkan Bukti ditekan.
+ */
+export function validatePaymentSubmission(params: {
+  hasStudent: boolean;
+  totalAllocated: number;
+  method: PaymentMethod;
+  cashDue: number;
+  transferConfirmed: boolean;
+}): PaymentValidationResult {
+  if (!params.hasStudent) {
+    return {
+      valid: false,
+      field: 'student',
+      message: 'Pilih santri terlebih dahulu sebelum mencatat pembayaran.',
+    };
+  }
+  if (params.totalAllocated <= 0) {
+    return {
+      valid: false,
+      field: 'allocation',
+      message: 'Isi minimal satu kolom alokasi tagihan terlebih dahulu sebelum menyimpan pembayaran.',
+    };
+  }
+  if (params.method === 'transfer' && params.cashDue > 0 && !params.transferConfirmed) {
+    return {
+      valid: false,
+      field: 'transfer_confirm',
+      message: 'Centang konfirmasi dana transfer sudah masuk ke rekening sebelum menerbitkan bukti.',
+    };
+  }
+  return {valid: true};
+}
+
+export const PRA_TERBIT_DISCLAIMER =
+  'Catatan Penting (Tagihan Belum Diterbitkan Admin): Nominal ini bersifat estimasi sementara berdasarkan tarif aturan bulanan saat ini. Apabila Admin menetapkan nominal berbeda saat penerbitan resmi, nominal dapat berubah naik atau turun. Kelebihan bayar akan otomatis masuk ke saldo Deposit santri, sedangkan kekurangan bayar akan tercatat sebagai sisa kewajiban.';
 
 /**
  * Menghitung status tagihan setelah pembayaran.
