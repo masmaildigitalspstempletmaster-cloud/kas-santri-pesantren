@@ -32,7 +32,13 @@ import type {
 } from './types';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
 import {loadStateFromSupabase, recordPaymentViaRpc, syncStateDiffToSupabase} from './lib/supabaseSync';
-import {shouldKeepExistingProfileOnBackgroundError} from './lib/paymentHelpers';
+import {
+  isSessionNearExpiry,
+  readCachedTabProfile,
+  shouldKeepExistingProfileOnBackgroundError,
+  shouldSkipDuplicateProfileFetch,
+  writeCachedTabProfile,
+} from './lib/paymentHelpers';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {BottomSheet, DepositAmanahIcon, OfflineIndicator, PWAInstallButton} from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
@@ -190,6 +196,7 @@ const AppShell: React.FC = () => {
   const [authEmail, setAuthEmail] = useState<string>('');
   const [authProfile, setAuthProfile] = useState<UserProfile | null>(null);
   const [profileMissing, setProfileMissing] = useState<boolean>(false);
+  const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() => {
     try {
@@ -214,31 +221,75 @@ const AppShell: React.FC = () => {
     authProfileRef.current = authProfile;
   }, [authProfile]);
   const profileReqIdRef = useRef(0);
+  const inFlightProfileUidRef = useRef<string | null>(null);
 
-  const loadUserProfile = async (uid: string, emailFallback: string, isBackgroundRefresh = false) => {
+  const getTabStorage = () => {
+    try {
+      return typeof window !== 'undefined' ? window.sessionStorage : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const loadUserProfile = async (
+    uid: string,
+    emailFallback: string,
+    options: {isBackgroundRefresh?: boolean; force?: boolean} = {}
+  ) => {
     if (!supabase) return;
+    const {isBackgroundRefresh = false, force = false} = options;
+
+    if (shouldSkipDuplicateProfileFetch(inFlightProfileUidRef.current, uid, force)) {
+      return;
+    }
+
     const reqId = ++profileReqIdRef.current;
+    inFlightProfileUidRef.current = uid;
+
+    // Jika belum ada di state tapi ada di cache tab ini, tampilkan langsung agar bebas kedipan
+    const cachedForUid = readCachedTabProfile(getTabStorage(), uid);
+    if (!authProfileRef.current && cachedForUid && !force) {
+      authProfileRef.current = cachedForUid;
+      setAuthProfile(cachedForUid);
+      setRole(cachedForUid.role);
+      setProfileMissing(false);
+    }
+
     const keepExisting = shouldKeepExistingProfileOnBackgroundError(
       authProfileRef.current,
       uid,
-      isBackgroundRefresh
+      isBackgroundRefresh || Boolean(cachedForUid && !force)
     );
 
     if (!keepExisting) {
       setAuthError(null);
+      setProfileMissing(false);
+      setProfileLoading(true);
     }
 
     let timedOut = false;
     const timeoutId = window.setTimeout(() => {
       if (profileReqIdRef.current !== reqId) return;
       timedOut = true;
+      inFlightProfileUidRef.current = null;
+      setProfileLoading(false);
       if (!keepExisting) {
-        setAuthError('Waktu koneksi ke Supabase habis (timeout 12 detik). Periksa koneksi internet atau status proyek Supabase Anda.');
+        setAuthError('Waktu koneksi ke Supabase habis (timeout 15 detik). Periksa koneksi internet atau status proyek Supabase Anda.');
         setAuthProfile(null);
       }
-    }, 12000);
+    }, 15000);
 
     try {
+      // Pastikan JWT aktif & segar sebelum membaca user_profiles (agar auth.uid() tidak null saat perpindahan tab)
+      const {data: sessionInfo} = await supabase.auth.getSession();
+      if (!sessionInfo.session || isSessionNearExpiry(sessionInfo.session.expires_at)) {
+        try {
+          await supabase.auth.refreshSession();
+        } catch {
+          // lanjutkan percobaan query dengan sesi saat ini
+        }
+      }
+
       const fetchRow = () =>
         supabase!
           .from('user_profiles')
@@ -246,21 +297,28 @@ const AppShell: React.FC = () => {
           .eq('id', uid)
           .maybeSingle();
 
+      const retryDelaysMs = [800, 1600];
       let {data, error} = await fetchRow();
 
-      // Retry sekali jika hasil kosong/error sementara akibat token sesi baru direfresh (sering terjadi di Chrome HP)
-      if ((!data || error) && !timedOut && profileReqIdRef.current === reqId) {
-        await new Promise((resolve) => window.setTimeout(resolve, 700));
-        if (!timedOut && profileReqIdRef.current === reqId) {
-          await supabase.auth.getSession();
-          const retry = await fetchRow();
-          data = retry.data;
-          error = retry.error;
+      for (const delay of retryDelaysMs) {
+        if (data && !error) break;
+        if (timedOut || profileReqIdRef.current !== reqId) return;
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        if (timedOut || profileReqIdRef.current !== reqId) return;
+        try {
+          await supabase.auth.refreshSession();
+        } catch {
+          // ignore refresh glitch on retry
         }
+        const retry = await fetchRow();
+        data = retry.data;
+        error = retry.error;
       }
 
       window.clearTimeout(timeoutId);
       if (timedOut || profileReqIdRef.current !== reqId) return;
+      inFlightProfileUidRef.current = null;
+      setProfileLoading(false);
 
       if (error) {
         if (!keepExisting) {
@@ -273,6 +331,7 @@ const AppShell: React.FC = () => {
 
       if (!data) {
         if (!keepExisting) {
+          writeCachedTabProfile(getTabStorage(), null);
           setAuthProfile(null);
           setProfileMissing(true);
         }
@@ -280,17 +339,19 @@ const AppShell: React.FC = () => {
       }
 
       if (!data.is_active) {
+        writeCachedTabProfile(getTabStorage(), null);
         setAuthError('Akun Anda sedang dinonaktifkan oleh Admin. Silakan hubungi pengurus.');
         await supabase.auth.signOut();
         setAuthUserId(null);
         setAuthEmail('');
         setAuthProfile(null);
+        authProfileRef.current = null;
         setProfileMissing(false);
         return;
       }
 
       const mappedRole = data.role as UserRole;
-      setAuthProfile({
+      const verifiedProfile: UserProfile = {
         id: data.id,
         username: data.username,
         fullName: data.full_name,
@@ -300,13 +361,18 @@ const AppShell: React.FC = () => {
         isFirstAdmin: Boolean(data.is_first_admin),
         mustChangePassword: Boolean(data.must_change_password),
         isActive: Boolean(data.is_active),
-      });
+      };
+      writeCachedTabProfile(getTabStorage(), verifiedProfile);
+      authProfileRef.current = verifiedProfile;
+      setAuthProfile(verifiedProfile);
       setRole(mappedRole);
       setProfileMissing(false);
       setAuthError(null);
     } catch (err) {
       window.clearTimeout(timeoutId);
       if (timedOut || profileReqIdRef.current !== reqId) return;
+      inFlightProfileUidRef.current = null;
+      setProfileLoading(false);
       if (!keepExisting) {
         setAuthError(err instanceof Error ? err.message : 'Gagal membaca profil pengguna.');
         setAuthProfile(null);
@@ -341,12 +407,25 @@ const AppShell: React.FC = () => {
           if (isRecoveryHash) {
             setPasswordRecovery(true);
           } else {
-            await loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+            // Hydrate cache tab instan agar pindah tab Admin/Pimpinan <-> Petugas tidak pernah berkedip
+            const cached = readCachedTabProfile(getTabStorage(), sessionUser.id);
+            if (cached) {
+              authProfileRef.current = cached;
+              setAuthProfile(cached);
+              setRole(cached.role);
+              setProfileMissing(false);
+              setAuthLoading(false);
+              void loadUserProfile(sessionUser.id, sessionUser.email ?? '', {isBackgroundRefresh: true});
+            } else {
+              await loadUserProfile(sessionUser.id, sessionUser.email ?? '');
+            }
           }
         } else {
+          writeCachedTabProfile(getTabStorage(), null);
           setAuthUserId(null);
           setAuthEmail('');
           setAuthProfile(null);
+          authProfileRef.current = null;
           setProfileMissing(false);
         }
       } catch (err) {
@@ -378,15 +457,19 @@ const AppShell: React.FC = () => {
           const isSameActiveUser = authProfileRef.current?.id === sessionUser.id;
           window.setTimeout(() => {
             if (mounted && !window.location.hash.includes('type=recovery')) {
-              void loadUserProfile(sessionUser.id, sessionUser.email ?? '', isSameActiveUser);
+              void loadUserProfile(sessionUser.id, sessionUser.email ?? '', {isBackgroundRefresh: isSameActiveUser});
             }
           }, 0);
         }
-      } else {
+      } else if (event === 'SIGNED_OUT') {
+        writeCachedTabProfile(getTabStorage(), null);
+        inFlightProfileUidRef.current = null;
+        authProfileRef.current = null;
         setAuthUserId(null);
         setAuthEmail('');
         setAuthProfile(null);
         setProfileMissing(false);
+        setProfileLoading(false);
         setPasswordRecovery(false);
       }
     });
@@ -448,6 +531,9 @@ const AppShell: React.FC = () => {
         // Tetap bersihkan state lokal meskipun jaringan sedang offline
       }
     }
+    writeCachedTabProfile(getTabStorage(), null);
+    inFlightProfileUidRef.current = null;
+    authProfileRef.current = null;
     try {
       window.sessionStorage.removeItem(TAB_STORAGE_PAGE);
       window.sessionStorage.removeItem(TAB_STORAGE_ROLE);
@@ -462,6 +548,7 @@ const AppShell: React.FC = () => {
     setAuthEmail('');
     setAuthProfile(null);
     setProfileMissing(false);
+    setProfileLoading(false);
     setAuthError(null);
     setPasswordRecovery(false);
     setPreviewLoggedIn(false);
@@ -844,19 +931,28 @@ const AppShell: React.FC = () => {
         onSuccess={() => {
           setPasswordRecovery(false);
           notify('Password baru berhasil disimpan. Memuat profil akun...', 'success');
-          void loadUserProfile(authUserId, authEmail);
+          void loadUserProfile(authUserId, authEmail, {force: true});
         }}
         onLogout={() => void handleLogout()}
       />
     );
   }
 
-  if (isSupabaseConfigured && authUserId && profileMissing) {
+  if (isSupabaseConfigured && authUserId && !authProfile && profileLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+        <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+        <p className="text-xs font-medium">Memverifikasi profil dan hak akses...</p>
+      </div>
+    );
+  }
+
+  if (isSupabaseConfigured && authUserId && !authProfile && profileMissing) {
     return (
       <MissingProfileScreen
         userId={authUserId}
         email={authEmail}
-        onRetry={() => void loadUserProfile(authUserId, authEmail)}
+        onRetry={() => void loadUserProfile(authUserId, authEmail, {force: true})}
         onLogout={() => void handleLogout()}
       />
     );
@@ -867,7 +963,7 @@ const AppShell: React.FC = () => {
       <AuthErrorScreen
         email={authEmail}
         message={authError}
-        onRetry={() => void loadUserProfile(authUserId, authEmail)}
+        onRetry={() => void loadUserProfile(authUserId, authEmail, {force: true})}
         onLogout={() => void handleLogout()}
       />
     );
