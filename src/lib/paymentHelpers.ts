@@ -1,0 +1,142 @@
+import type {BillStatus, CashAccount, PaymentAllocation, PaymentMethod, UserProfile, UserRole} from '../types';
+
+export interface RpcPaymentAllocationInput {
+  bill_id: string;
+  amount_cash: number;
+  amount_deposit: number;
+}
+
+export interface RpcPaymentPayload {
+  p_student_id: string;
+  p_method: PaymentMethod;
+  p_allocations: RpcPaymentAllocationInput[];
+  p_idempotency_key: string;
+  p_transfer_confirmed: boolean;
+  p_transfer_reference: string | null;
+  p_cash_account_id: string | null;
+  p_notes: string | null;
+}
+
+/**
+ * Memilih akun kas tujuan untuk pembayaran sesuai aturan:
+ * - Deposit penuh (cashDue === 0): tidak menyentuh akun kas (`null`).
+ * - Transfer: wajib ke `bank_pesantren` (tidak pernah ke kas tunai petugas/admin).
+ * - Tunai: utamakan kas tunai milik pengguna aktif (`ownerUserId === userId`),
+ *   lalu fallback ke `tunai_admin` jika tersedia.
+ */
+export function selectTargetCashAccountId(
+  cashAccounts: CashAccount[],
+  method: PaymentMethod,
+  cashDue: number,
+  userId: string
+): string | null {
+  if (cashDue <= 0 || method === 'deposit') return null;
+  if (method === 'transfer') {
+    const bank = cashAccounts.find((a) => a.bucketType === 'bank_pesantren');
+    return bank?.id ?? null;
+  }
+  const ownCash = cashAccounts.find(
+    (a) => a.ownerUserId === userId && (a.bucketType === 'tunai_petugas' || a.bucketType === 'tunai_admin')
+  );
+  if (ownCash) return ownCash.id;
+  const adminCash = cashAccounts.find((a) => a.bucketType === 'tunai_admin');
+  return adminCash?.id ?? null;
+}
+
+/**
+ * Membangun payload parameter RPC `public.rpc_record_payment` secara konsisten.
+ */
+export function buildRpcPaymentPayload(params: {
+  studentId: string;
+  method: PaymentMethod;
+  allocations: PaymentAllocation[];
+  cashDue: number;
+  idempotencyKey: string;
+  transferConfirmed: boolean;
+  transferReference?: string;
+  cashAccountId: string | null;
+  notes?: string;
+}): RpcPaymentPayload {
+  const resolvedMethod: PaymentMethod = params.cashDue <= 0 ? 'deposit' : params.method;
+  const validAllocations: RpcPaymentAllocationInput[] = params.allocations
+    .filter((a) => a.amountCash + a.amountDeposit > 0)
+    .map((a) => ({
+      bill_id: a.billId,
+      amount_cash: Math.max(0, Number(a.amountCash || 0)),
+      amount_deposit: Math.max(0, Number(a.amountDeposit || 0)),
+    }));
+
+  return {
+    p_student_id: params.studentId,
+    p_method: resolvedMethod,
+    p_allocations: validAllocations,
+    p_idempotency_key: params.idempotencyKey,
+    p_transfer_confirmed: resolvedMethod === 'transfer' ? Boolean(params.transferConfirmed) : false,
+    p_transfer_reference: resolvedMethod === 'transfer' ? params.transferReference?.trim() || null : null,
+    p_cash_account_id: resolvedMethod === 'deposit' ? null : params.cashAccountId,
+    p_notes: params.notes?.trim() || null,
+  };
+}
+
+/**
+ * Menghitung status tagihan setelah pembayaran.
+ */
+export function computeBillStatusAfterPayment(netAmount: number, nextPaidAmount: number, currentStatus: BillStatus): BillStatus {
+  if (currentStatus === 'batal') return 'batal';
+  if (nextPaidAmount >= netAmount && netAmount >= 0) return 'lunas';
+  if (nextPaidAmount > 0) return 'sebagian';
+  return 'belum_lunas';
+}
+
+/**
+ * Mencegah race condition / refresh token background menghapus profil aktif di layar.
+ * Saat pengguna SUDAH masuk dengan UID yang sama, respons kosong/error sementara tidak
+ * boleh langsung menjatuhkan layar ke "Profil Akun Belum Terdaftar".
+ */
+export function shouldKeepExistingProfileOnBackgroundError(
+  existingProfile: UserProfile | null,
+  requestedUid: string,
+  isBackgroundRefresh: boolean
+): boolean {
+  return Boolean(isBackgroundRefresh && existingProfile && existingProfile.id === requestedUid);
+}
+
+/**
+ * Menentukan apakah peran tertentu boleh melakukan upsert langsung ke tabel administratif.
+ * Petugas hanya boleh menulis lewat RPC atomik (`rpc_record_payment`) atau tabel miliknya
+ * (`payment_cancellation_requests`, `cash_reconciliations`, `handover_deposits`, dll).
+ */
+export function canSyncAdminTableDirectly(role: UserRole): boolean {
+  return role === 'admin';
+}
+
+/**
+ * Membuat cuplikan SQL aman untuk mendaftarkan UID Auth yang belum punya baris di `public.user_profiles`.
+ */
+export function buildRegisterProfileSql(userId: string, email: string, role: UserRole = 'petugas'): string {
+  const safeUid = userId.replace(/'/g, "''").trim();
+  const safeEmail = email.replace(/'/g, "''").trim().toLowerCase();
+  const rawUser = safeEmail.split('@')[0] || 'pengguna';
+  const safeUsername = rawUser.replace(/[^a-z0-9._-]/g, '') || 'pengguna';
+  const safeName = safeUsername
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ') || 'Pengguna';
+
+  return `INSERT INTO public.user_profiles (
+  id, username, full_name, email, role, is_first_admin, must_change_password, is_active
+) VALUES (
+  '${safeUid}',
+  '${safeUsername}',
+  '${safeName}',
+  '${safeEmail}',
+  '${role}',
+  false,
+  false,
+  true
+)
+ON CONFLICT (id) DO UPDATE SET
+  is_active = true,
+  email = EXCLUDED.email;`;
+}
