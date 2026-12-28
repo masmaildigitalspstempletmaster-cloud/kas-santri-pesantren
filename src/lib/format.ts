@@ -51,11 +51,15 @@ export function getBillRemaining(bill: Bill): number {
   return Math.max(getBillNetAmount(bill) - bill.paidAmount, 0);
 }
 
-export function isBillOverdue(bill: Bill): boolean {
+export function isBillOverdueAt(bill: Bill, todayISO?: string): boolean {
   if (bill.status === 'lunas' || bill.status === 'batal') return false;
   if (getBillRemaining(bill) <= 0) return false;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO ?? new Date().toISOString().slice(0, 10);
   return bill.dueDate < today;
+}
+
+export function isBillOverdue(bill: Bill): boolean {
+  return isBillOverdueAt(bill);
 }
 
 /**
