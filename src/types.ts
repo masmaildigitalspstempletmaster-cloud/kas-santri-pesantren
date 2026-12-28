@@ -207,6 +207,8 @@ export interface Payment {
   depositUsed: number;
   transferConfirmed: boolean;
   transferReference?: string;
+  transferProofUrl?: string;
+  hasEstimatedMonthly?: boolean;
   idempotencyKey: string;
   status: 'sah' | 'batal';
   notes?: string;
