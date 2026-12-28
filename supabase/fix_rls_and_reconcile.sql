@@ -8,13 +8,75 @@ DROP POLICY IF EXISTS "admin_insert_bills" ON public.bills;
 CREATE POLICY "admin_insert_bills" ON public.bills FOR INSERT TO authenticated
   WITH CHECK (public.is_admin());
 
+DROP POLICY IF EXISTS "admin_insert_nominal_changes" ON public.bill_nominal_changes;
+CREATE POLICY "admin_insert_nominal_changes" ON public.bill_nominal_changes FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
 DROP POLICY IF EXISTS "insert_payments_auth" ON public.payments;
 CREATE POLICY "insert_payments_auth" ON public.payments FOR INSERT TO authenticated
   WITH CHECK (public.is_admin() OR (public.is_petugas() AND cashier_id = auth.uid()));
 
+DROP POLICY IF EXISTS "admin_update_payments" ON public.payments;
+CREATE POLICY "admin_update_payments" ON public.payments FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
 DROP POLICY IF EXISTS "insert_allocations_auth" ON public.payment_allocations;
 CREATE POLICY "insert_allocations_auth" ON public.payment_allocations FOR INSERT TO authenticated
   WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "upsert_deposit_accounts_auth" ON public.student_deposit_accounts;
+CREATE POLICY "upsert_deposit_accounts_auth" ON public.student_deposit_accounts FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "update_deposit_accounts_auth" ON public.student_deposit_accounts;
+CREATE POLICY "update_deposit_accounts_auth" ON public.student_deposit_accounts FOR UPDATE TO authenticated
+  USING (public.current_user_role() IN ('admin', 'petugas'))
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "insert_deposit_ledger_auth" ON public.student_deposit_ledger;
+CREATE POLICY "insert_deposit_ledger_auth" ON public.student_deposit_ledger FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+DROP POLICY IF EXISTS "admin_manage_cash_accounts" ON public.cash_accounts;
+CREATE POLICY "admin_manage_cash_accounts" ON public.cash_accounts FOR ALL TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_insert_expenses" ON public.expenses;
+CREATE POLICY "admin_insert_expenses" ON public.expenses FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_update_expenses" ON public.expenses;
+CREATE POLICY "admin_update_expenses" ON public.expenses FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "admin_insert_expense_history" ON public.expense_audit_history;
+CREATE POLICY "admin_insert_expense_history" ON public.expense_audit_history FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_notifications_auth" ON public.notifications;
+CREATE POLICY "insert_notifications_auth" ON public.notifications FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IS NOT NULL);
+
+DROP POLICY IF EXISTS "update_notifications_auth" ON public.notifications;
+CREATE POLICY "update_notifications_auth" ON public.notifications FOR UPDATE TO authenticated
+  USING (user_id = auth.uid() OR role_target = public.current_user_role() OR public.is_admin())
+  WITH CHECK (user_id = auth.uid() OR role_target = public.current_user_role() OR public.is_admin());
+
+DROP POLICY IF EXISTS "insert_audit_logs_auth" ON public.audit_logs;
+CREATE POLICY "insert_audit_logs_auth" ON public.audit_logs FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IS NOT NULL);
+
+DROP POLICY IF EXISTS "admin_update_reset_requests" ON public.reset_requests;
+CREATE POLICY "admin_update_reset_requests" ON public.reset_requests FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_reset_approvals_auth" ON public.reset_approvals;
+CREATE POLICY "insert_reset_approvals_auth" ON public.reset_approvals FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('pimpinan', 'petugas') AND approver_id = auth.uid());
+
+DROP POLICY IF EXISTS "admin_insert_archives" ON public.historical_archives;
+CREATE POLICY "admin_insert_archives" ON public.historical_archives FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
 
 -- 2. Pastikan rpc_record_payment otomatis membuat/memilih akun kas jika belum dikirim
 CREATE OR REPLACE FUNCTION public.rpc_record_payment(
@@ -28,7 +90,7 @@ CREATE OR REPLACE FUNCTION public.rpc_record_payment(
   p_notes text DEFAULT NULL
 )
 RETURNS public.payments
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_role public.user_role := public.current_user_role();
   v_existing public.payments;
@@ -83,7 +145,7 @@ BEGIN
   END IF;
 
   v_receipt_no := 'TRX-' || to_char(now() AT TIME ZONE 'Asia/Jakarta', 'YYMMDDHH24MISS') ||
-                  '-' || upper(substr(encode(gen_random_bytes(2), 'hex'), 1, 4));
+                  '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   INSERT INTO public.payments (
     receipt_no, student_id, cashier_id, method, cash_amount, deposit_used,
