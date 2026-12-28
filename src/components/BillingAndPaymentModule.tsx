@@ -39,10 +39,29 @@ import {BottomSheet, MagneticButton, PageInfoCard} from './MotionUI';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {Field} from './StudentsModule';
 
+import {useActionFeedback} from './ActionFeedback';
+import {computeBillStatusAfterPayment} from '../lib/paymentHelpers';
+import type {PaymentAllocation} from '../types';
+
+export interface RecordPaymentInput {
+  studentId: string;
+  studentName: string;
+  studentNis: string;
+  method: PaymentMethod;
+  allocations: PaymentAllocation[];
+  cashDue: number;
+  depositApplied: number;
+  idempotencyKey: string;
+  transferConfirmed: boolean;
+  transferReference?: string;
+  notes?: string;
+}
+
 interface ModuleProps {
   state: AppStateSnapshot;
   user: UserProfile;
   onUpdate: (updater: (prev: AppStateSnapshot) => AppStateSnapshot, toast?: string) => void;
+  onRecordPayment?: (input: RecordPaymentInput) => Promise<Payment>;
 }
 
 /* ==========================================================================
@@ -1349,11 +1368,14 @@ export const KeringananPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
 /* ==========================================================================
    HALAMAN PEMBAYARAN SATU HALAMAN + BUKTI OTOMATIS (A4 PDF & Thermal 58/80mm)
    ========================================================================== */
-export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate, onRecordPayment}) => {
+  const {notify} = useActionFeedback();
   const canPay = user.role === 'petugas' || user.role === 'admin';
   const [query, setQuery] = useState('');
   const [studentId, setStudentId] = useState(state.students.find((s) => s.status === 'aktif')?.id ?? '');
   const [allocMap, setAllocMap] = useState<Record<string, number>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     const firstActive = state.students.find((s) => s.status === 'aktif');
@@ -1394,12 +1416,12 @@ export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
     setAllocMap((prev) => ({...prev, [b.id]: prev[b.id] ? 0 : rem}));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canPay || !student || totalAllocated <= 0) return;
+    if (!canPay || !student || totalAllocated <= 0 || submitting) return;
     if (method === 'transfer' && cashDue > 0 && !transferConfirmed) return;
 
-    const receiptNo = generateReceiptNo();
+    setSubmitError(null);
     const idempotencyKey = makeId('idem');
     let depPool = depositApplied;
 
@@ -1418,6 +1440,42 @@ export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
         };
       });
 
+    // Mode Supabase produksi: jalankan RPC atomik di PostgreSQL terlebih dahulu.
+    // Kuitansi hanya diterbitkan bila transaksi benar-benar commit (payments + bills + kas konsisten).
+    if (onRecordPayment) {
+      setSubmitting(true);
+      try {
+        const savedPayment = await onRecordPayment({
+          studentId: student.id,
+          studentName: student.fullName,
+          studentNis: student.nis,
+          method: cashDue === 0 ? 'deposit' : method,
+          allocations,
+          cashDue,
+          depositApplied,
+          idempotencyKey,
+          transferConfirmed: method === 'transfer' && cashDue > 0,
+          transferReference: method === 'transfer' ? transferRef : undefined,
+          notes,
+        });
+        setLastReceipt(savedPayment);
+        setAllocMap({});
+        setUseDeposit(0);
+        setTransferConfirmed(false);
+        setTransferRef('');
+        setNotes('');
+        notify(`Pembayaran ${savedPayment.receiptNo} berhasil disimpan!`, 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menyimpan pembayaran ke Supabase.';
+        setSubmitError(msg);
+        notify(`Gagal menyimpan pembayaran: ${msg}`, 'error');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    const receiptNo = generateReceiptNo();
     const newPayment: Payment = {
       id: makeId('pay'),
       receiptNo,
@@ -1456,7 +1514,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
           return {
             ...b,
             paidAmount: nextPaid,
-            status: nextPaid >= net ? 'lunas' : 'sebagian',
+            status: computeBillStatusAfterPayment(net, nextPaid, b.status),
           };
         }),
         students: prev.students.map((s) =>
@@ -1700,15 +1758,21 @@ export const PembayaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
                 </div>
               </div>
 
+              {submitError && (
+                <div role="alert" className="rounded-2xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 p-3 text-xs text-[var(--accent-danger)] leading-relaxed">
+                  <strong>Pembayaran belum tersimpan:</strong> {submitError}
+                </div>
+              )}
+
               <MagneticButton
                 type="submit"
                 variant="mint"
                 size="lg"
                 className="w-full"
-                disabled={totalAllocated <= 0 || (method === 'transfer' && cashDue > 0 && !transferConfirmed)}
+                disabled={submitting || totalAllocated <= 0 || (method === 'transfer' && cashDue > 0 && !transferConfirmed)}
               >
                 <HandCoins className="h-4 w-4" />
-                Simpan & Terbitkan Bukti
+                {submitting ? 'Menyimpan Transaksi...' : 'Simpan & Terbitkan Bukti'}
               </MagneticButton>
             </div>
           </div>
