@@ -366,6 +366,7 @@ CREATE TABLE IF NOT EXISTS public.payments (
   total_applied numeric(15,2) GENERATED ALWAYS AS (cash_amount + deposit_used) STORED,
   transfer_confirmed boolean NOT NULL DEFAULT false,
   transfer_reference text,
+  transfer_proof_url text,
   idempotency_key text UNIQUE NOT NULL,
   status public.payment_status NOT NULL DEFAULT 'sah',
   notes text,
@@ -910,7 +911,9 @@ CREATE OR REPLACE FUNCTION public.rpc_record_payment(
   p_transfer_confirmed boolean DEFAULT false,
   p_transfer_reference text DEFAULT NULL,
   p_cash_account_id uuid DEFAULT NULL,
-  p_notes text DEFAULT NULL
+  p_notes text DEFAULT NULL,
+  p_transfer_proof_url text DEFAULT NULL,
+  p_estimated_bills jsonb DEFAULT '[]'::jsonb
 )
 RETURNS public.payments
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
@@ -922,6 +925,11 @@ DECLARE
   v_total_cash numeric(15,2) := 0;
   v_total_deposit numeric(15,2) := 0;
   v_item jsonb;
+  v_est jsonb;
+  v_temp_map jsonb := '{}'::jsonb;
+  v_active_year_id uuid;
+  v_resolved_bill_id uuid;
+  v_raw_bill_id text;
   v_bill public.bills;
   v_alloc_cash numeric(15,2);
   v_alloc_dep numeric(15,2);
@@ -970,23 +978,75 @@ BEGIN
     END IF;
   END IF;
 
+  -- Terbitkan baris tagihan bulanan pra-terbit (estimasi) secara atomik jika diminta
+  IF p_estimated_bills IS NOT NULL AND jsonb_array_length(p_estimated_bills) > 0 THEN
+    SELECT id INTO v_active_year_id
+    FROM public.academic_years
+    ORDER BY is_active DESC, start_date DESC
+    LIMIT 1;
+
+    IF v_active_year_id IS NULL THEN
+      RAISE EXCEPTION 'Tahun ajaran aktif belum tersedia untuk membuat tagihan estimasi.';
+    END IF;
+
+    FOR v_est IN SELECT * FROM jsonb_array_elements(p_estimated_bills)
+    LOOP
+      SELECT * INTO v_bill FROM public.bills
+      WHERE student_id = p_student_id
+        AND monthly_rule_id = (v_est->>'monthly_rule_id')::uuid
+        AND period_month = (v_est->>'period_month')
+        AND status <> 'batal'
+      LIMIT 1;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.bills (
+          student_id, academic_year_id, category, monthly_rule_id,
+          title, period_month, base_amount, latest_amount, concession_amount,
+          paid_amount, due_date, status
+        ) VALUES (
+          p_student_id,
+          v_active_year_id,
+          'bulanan',
+          (v_est->>'monthly_rule_id')::uuid,
+          COALESCE(NULLIF(trim(v_est->>'title'), ''), 'Tagihan Bulanan (Estimasi)'),
+          v_est->>'period_month',
+          GREATEST(0, COALESCE((v_est->>'amount')::numeric, 0)),
+          GREATEST(0, COALESCE((v_est->>'amount')::numeric, 0)),
+          0,
+          0,
+          COALESCE(NULLIF(trim(v_est->>'due_date'), '')::date, current_date),
+          'belum_lunas'
+        ) RETURNING * INTO v_bill;
+      END IF;
+
+      v_temp_map := jsonb_set(v_temp_map, ARRAY[v_est->>'temp_id'], to_jsonb(v_bill.id::text));
+    END LOOP;
+  END IF;
+
   v_receipt_no := 'TRX-' || to_char(now() AT TIME ZONE 'Asia/Jakarta', 'YYMMDDHH24MISS') ||
                   '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   INSERT INTO public.payments (
     receipt_no, student_id, cashier_id, method, cash_amount, deposit_used,
-    transfer_confirmed, transfer_reference, idempotency_key, notes
+    transfer_confirmed, transfer_reference, transfer_proof_url, idempotency_key, notes
   ) VALUES (
     v_receipt_no, p_student_id, auth.uid(), p_method, v_total_cash, v_total_deposit,
     CASE WHEN p_method = 'transfer' THEN true ELSE false END,
-    p_transfer_reference, p_idempotency_key, p_notes
+    p_transfer_reference, p_transfer_proof_url, p_idempotency_key, p_notes
   ) RETURNING * INTO v_payment;
 
   -- Proses setiap alokasi tagihan secara atomik
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_allocations)
   LOOP
+    v_raw_bill_id := v_item->>'bill_id';
+    IF v_temp_map ? v_raw_bill_id THEN
+      v_resolved_bill_id := (v_temp_map->>v_raw_bill_id)::uuid;
+    ELSE
+      v_resolved_bill_id := v_raw_bill_id::uuid;
+    END IF;
+
     SELECT * INTO v_bill FROM public.bills
-    WHERE id = (v_item->>'bill_id')::uuid AND student_id = p_student_id FOR UPDATE;
+    WHERE id = v_resolved_bill_id AND student_id = p_student_id FOR UPDATE;
     IF NOT FOUND OR v_bill.status = 'batal' THEN
       RAISE EXCEPTION 'Tagihan tidak valid atau sudah dibatalkan.';
     END IF;
