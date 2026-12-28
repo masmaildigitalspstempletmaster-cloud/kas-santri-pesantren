@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Archive,
   ArrowDownLeft,
@@ -1760,6 +1760,11 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
   const [photoLabel, setPhotoLabel] = useState('');
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setInstName(state.settings.institutionName);
+    setInstCode(state.settings.institutionCode);
+  }, [state.settings.institutionName, state.settings.institutionCode]);
+
   const gallery =
     state.settings.heroImageGallery && state.settings.heroImageGallery.length > 0
       ? state.settings.heroImageGallery
@@ -1963,7 +1968,11 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
                     }`}
                   >
                     <div className="relative h-28 w-full overflow-hidden bg-black/20">
-                      <img src={img.url} alt={img.label} className="h-full w-full object-cover" />
+                      <img
+                        src={img.url.includes('pesantren_hero_bg_1798382703384.jpg') ? DEFAULT_HERO_BG : img.url}
+                        alt={img.label}
+                        className="h-full w-full object-cover"
+                      />
                       {isActive && (
                         <span className="absolute top-2 right-2 rounded-full bg-[var(--accent-mint)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-mint-text)] shadow-sm">
                           Aktif
