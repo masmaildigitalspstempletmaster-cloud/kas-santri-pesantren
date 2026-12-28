@@ -5,6 +5,7 @@ import {
   Ban,
   CalendarPlus,
   CheckCircle2,
+  Clock,
   CreditCard,
   FileSpreadsheet,
   HandCoins,
@@ -14,6 +15,7 @@ import {
   Receipt,
   Search,
   Undo2,
+  Users,
 } from 'lucide-react';
 import type {
   AppStateSnapshot,
@@ -35,11 +37,12 @@ import {
   makeId,
   matchesStudentTarget,
 } from '../lib/format';
-import {BottomSheet, MagneticButton, PageInfoCard} from './MotionUI';
+import {BottomSheet, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {Field} from './StudentsModule';
 
 import {useActionFeedback} from './ActionFeedback';
+import {computeBillSummaryStats} from '../lib/billingStats';
 import {computeBillStatusAfterPayment} from '../lib/paymentHelpers';
 import type {PaymentAllocation} from '../types';
 
@@ -553,20 +556,81 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     setChangeNotes('');
   };
 
-  const activeBills = state.bills.filter((b) => b.status !== 'batal');
-  const overdueTotal = activeBills.filter(isBillOverdue).reduce((s, b) => s + getBillRemaining(b), 0);
+  // Satu sumber data hasil filter untuk seluruh kartu ringkasan dan tabel
+  const filteredStats = useMemo(
+    () => computeBillSummaryStats(filteredBills, todayISO),
+    [filteredBills, todayISO]
+  );
+
+  const filterBadgeLabel =
+    billStatusFilter === 'all' && !billSearch.trim()
+      ? 'Semua cakupan aktif'
+      : `Filter aktif: ${filteredStats.billCount} tagihan`;
 
   return (
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<FileSpreadsheet className="h-6 w-6" />}
         title="Tagihan dan Tunggakan"
-        description="Kelola aturan tagihan bulanan, katalog & penugasan massal OR/AND, serta perubahan nominal dengan perhitungan deposit otomatis."
+        description="Kelola tagihan santri, atur jadwal pembayaran, lakukan penugasan tagihan, dan pantau pembayaran serta tunggakan dengan mudah."
         stats={[
-          {label: 'Total Tagihan', value: formatIDR(activeBills.reduce((s, b) => s + getBillNetAmount(b), 0))},
-          {label: 'Sudah Terbayar', value: formatIDR(activeBills.reduce((s, b) => s + b.paidAmount, 0)), tone: 'mint'},
-          {label: 'Tunggakan', value: formatIDR(overdueTotal), tone: 'coral'},
-          {label: 'Aturan Bulanan', value: state.monthlyRules.length, tone: 'plum'},
+          {
+            label: 'Total Tagihan',
+            value: formatIDR(filteredStats.totalNetAmount),
+            sublabel: `${filteredStats.billCount} baris tagihan`,
+          },
+          {
+            label: 'Sudah Terbayar',
+            value: formatIDR(filteredStats.totalPaidAmount),
+            sublabel:
+              filteredStats.totalNetAmount > 0
+                ? `${Math.round((filteredStats.totalPaidAmount / filteredStats.totalNetAmount) * 100)}% tertagih`
+                : '0% tertagih',
+            tone: 'mint',
+          },
+          {
+            label: 'Tunggakan',
+            value: formatIDR(filteredStats.totalOverdueAmount),
+            sublabel: `${filteredStats.overdueStudents} santri lewat tempo`,
+            tone: filteredStats.totalOverdueAmount > 0 ? 'coral' : 'mint',
+          },
+          {
+            label: 'Aturan Bulanan',
+            value: state.monthlyRules.length,
+            sublabel: `${state.monthlyRules.filter((r) => r.isActive).length} aturan aktif`,
+            tone: 'plum',
+          },
+        ]}
+        secondaryLabel={`Ringkasan Santri Unik · ${filterBadgeLabel}`}
+        secondaryStats={[
+          {
+            label: 'Total Santri',
+            value: filteredStats.totalUniqueStudents,
+            sublabel: 'Santri unik di filter',
+            icon: <Users className="h-4 w-4" />,
+            tone: 'default',
+          },
+          {
+            label: 'Santri Menunggak',
+            value: filteredStats.overdueStudents,
+            sublabel: 'Lewat jatuh tempo',
+            icon: <AlertTriangle className="h-4 w-4" />,
+            tone: 'danger',
+          },
+          {
+            label: 'Belum Lunas',
+            value: filteredStats.unpaidStudents,
+            sublabel: 'Termasuk belum JT',
+            icon: <Clock className="h-4 w-4" />,
+            tone: 'amber',
+          },
+          {
+            label: 'Sudah Lunas',
+            value: filteredStats.paidStudents,
+            sublabel: 'Seluruh tagihan lunas',
+            icon: <CheckCircle2 className="h-4 w-4" />,
+            tone: 'mint',
+          },
         ]}
         action={
           isAdmin ? (
@@ -578,62 +642,66 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         }
       />
 
-      <div className="inline-flex flex-wrap gap-1 rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)]">
-        {([
-          {id: 'daftar', label: 'Daftar Tagihan'},
-          {id: 'bulanan', label: 'Aturan Bulanan'},
+      <SegmentedControl
+        ariaLabel="Navigasi menu tagihan"
+        value={tab}
+        onChange={setTab}
+        fullWidthOnMobile
+        options={[
+          {id: 'daftar', label: 'Daftar Tagihan', badge: filteredStats.billCount},
+          {id: 'bulanan', label: 'Aturan Bulanan', badge: state.monthlyRules.length},
           {id: 'nonbulanan', label: 'Penugasan Nonbulanan'},
           {id: 'ubah_nominal', label: 'Ubah Nominal'},
-        ] as const).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`rounded-full px-3.5 py-2 text-xs font-medium cursor-pointer transition-all whitespace-nowrap ${
-              tab === t.id
-                ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+        ]}
+      />
 
       {tab === 'daftar' && (
-        <div className="space-y-4">
+        <div key="tab-daftar" className="space-y-4 animate-fade-rise">
           {/* Pencarian & Filter Status */}
-          <div className="bento-card p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1 max-w-md">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-              <input
-                value={billSearch}
-                onChange={(e) => setBillSearch(e.target.value)}
-                placeholder="Cari santri, NIS, judul tagihan, atau bulan..."
-                className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+          <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative flex-1 lg:max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+                <input
+                  value={billSearch}
+                  onChange={(e) => setBillSearch(e.target.value)}
+                  placeholder="Cari santri, NIS, judul tagihan, atau bulan..."
+                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
+                />
+              </div>
+              <SegmentedControl
+                ariaLabel="Filter status tagihan"
+                size="sm"
+                value={billStatusFilter}
+                onChange={setBillStatusFilter}
+                fullWidthOnMobile
+                options={[
+                  {id: 'all', label: 'Semua'},
+                  {id: 'belum_lunas', label: 'Belum Lunas'},
+                  {id: 'sebagian', label: 'Sebagian'},
+                  {id: 'tunggakan', label: 'Tunggakan'},
+                  {id: 'lunas', label: 'Lunas'},
+                ]}
               />
             </div>
-            <div className="inline-flex flex-wrap gap-1 rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)]">
-              {([
-                {id: 'all', label: 'Semua'},
-                {id: 'belum_lunas', label: 'Belum Lunas'},
-                {id: 'sebagian', label: 'Sebagian'},
-                {id: 'tunggakan', label: 'Tunggakan'},
-                {id: 'lunas', label: 'Lunas'},
-              ] as const).map((f) => (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] px-0.5">
+              <span>
+                Menampilkan <strong className="font-mono text-[var(--text-primary)]">{filteredBills.length}</strong> baris data
+                {' · '}
+                <strong className="font-mono text-[var(--text-primary)]">{filteredStats.totalUniqueStudents}</strong> santri unik
+              </span>
+              {(billSearch.trim() || billStatusFilter !== 'all') && (
                 <button
-                  key={f.id}
                   type="button"
-                  onClick={() => setBillStatusFilter(f.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
-                    billStatusFilter === f.id
-                      ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+                  onClick={() => {
+                    setBillSearch('');
+                    setBillStatusFilter('all');
+                  }}
+                  className="text-[var(--accent-primary)] hover:underline font-medium cursor-pointer"
                 >
-                  {f.label}
+                  Reset filter
                 </button>
-              ))}
+              )}
             </div>
           </div>
 
@@ -743,7 +811,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       )}
 
       {tab === 'bulanan' && (
-        <div className="space-y-4">
+        <div key="tab-bulanan" className="space-y-4 animate-fade-rise">
           {isAdmin && (
             <form onSubmit={createMonthlyRule} className="bento-card p-5 space-y-4">
               <div>
@@ -921,7 +989,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       )}
 
       {tab === 'nonbulanan' && (
-        <div className="space-y-4">
+        <div key="tab-nonbulanan" className="space-y-4 animate-fade-rise">
           {isAdmin && (
             <form onSubmit={createCatalogItem} className="bento-card p-5 space-y-3">
               <div>
@@ -1057,7 +1125,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       )}
 
       {tab === 'ubah_nominal' && (
-        <div className="space-y-4">
+        <div key="tab-ubah-nominal" className="space-y-4 animate-fade-rise">
           <div className="bento-card p-5 space-y-4">
             <h2 className="font-display text-base font-bold">Ubah Nominal Tagihan Bulanan (Pratinjau Dampak)</h2>
             <p className="text-xs text-[var(--text-muted)]">
@@ -1942,24 +2010,17 @@ const ReceiptSheet: React.FC<{
     {payment && (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2 no-print">
-          <div className="inline-flex rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)]">
-            {([
+          <SegmentedControl
+            ariaLabel="Pilih ukuran cetak kuitansi"
+            size="sm"
+            value={printMode}
+            onChange={onChangePrintMode}
+            options={[
               {id: 'a4', label: 'A4 / PDF'},
               {id: '58', label: 'Thermal 58mm'},
               {id: '80', label: 'Thermal 80mm'},
-            ] as const).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onChangePrintMode(m.id)}
-                className={`rounded-full px-3 py-1 text-xs cursor-pointer ${
-                  printMode === m.id ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] font-medium' : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+            ]}
+          />
           <MagneticButton size="sm" variant="primary" onClick={() => window.print()}>
             <Printer className="h-4 w-4" /> Cetak
           </MagneticButton>
