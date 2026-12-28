@@ -140,3 +140,83 @@ ON CONFLICT (id) DO UPDATE SET
   is_active = true,
   email = EXCLUDED.email;`;
 }
+
+export const TAB_PROFILE_CACHE_KEY = 'kassantri_tab_profile_cache';
+
+export interface SimpleStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+}
+
+/**
+ * Membaca profil terverifikasi terakhir untuk UID tertentu pada tab ini (sessionStorage).
+ * Otorisasi sesungguhnya tetap ditegakkan oleh RLS & JWT di PostgreSQL; cache ini
+ * hanya mencegah layar "Profil Akun Belum Terdaftar" berkedip saat berpindah tab di Chrome HP.
+ */
+export function readCachedTabProfile(storage: SimpleStorageLike | null, expectedUid: string): UserProfile | null {
+  if (!storage || !expectedUid) return null;
+  try {
+    const raw = storage.getItem(TAB_PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserProfile> | null;
+    if (
+      parsed &&
+      parsed.id === expectedUid &&
+      parsed.isActive === true &&
+      (parsed.role === 'admin' || parsed.role === 'pimpinan' || parsed.role === 'petugas')
+    ) {
+      const restored: UserProfile = {
+        id: parsed.id,
+        username: String(parsed.username || ''),
+        fullName: String(parsed.fullName || ''),
+        email: String(parsed.email || ''),
+        role: parsed.role,
+        mustChangePassword: Boolean(parsed.mustChangePassword),
+        isActive: true,
+      };
+      if (parsed.phone) {
+        restored.phone = String(parsed.phone);
+      }
+      if (typeof parsed.isFirstAdmin === 'boolean') {
+        restored.isFirstAdmin = parsed.isFirstAdmin;
+      }
+      return restored;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedTabProfile(storage: SimpleStorageLike | null, profile: UserProfile | null): void {
+  if (!storage) return;
+  try {
+    if (!profile) {
+      storage.removeItem(TAB_PROFILE_CACHE_KEY);
+    } else {
+      storage.setItem(TAB_PROFILE_CACHE_KEY, JSON.stringify(profile));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Memeriksa apakah token JWT sesi hampir kedaluwarsa (default buffer 60 detik).
+ * Jika ya, aplikasi wajib memanggil `refreshSession()` sebelum membaca `user_profiles`
+ * agar PostgreSQL tidak mengevaluasi `auth.uid()` sebagai NULL.
+ */
+export function isSessionNearExpiry(expiresAtSec?: number | null, nowMs = Date.now(), bufferSec = 60): boolean {
+  if (!expiresAtSec || !Number.isFinite(expiresAtSec)) return false;
+  return expiresAtSec * 1000 <= nowMs + bufferSec * 1000;
+}
+
+/**
+ * Mencegah panggilan `loadUserProfile` duplikat untuk UID yang sedang diproses bersamaan
+ * (mis. bentrok antara `initSession` dan `onAuthStateChange`).
+ */
+export function shouldSkipDuplicateProfileFetch(inFlightUid: string | null, requestedUid: string, force: boolean): boolean {
+  return !force && Boolean(inFlightUid && inFlightUid === requestedUid);
+}
+
