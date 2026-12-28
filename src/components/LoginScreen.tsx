@@ -18,7 +18,9 @@ import {supabase, isSupabaseConfigured} from '../lib/supabase';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {AsyncButton} from './ActionFeedback';
 
-const BASE_HERO_BG = `${import.meta.env.BASE_URL}src/assets/images/pesantren_hero_bg_1798382703384.jpg`;
+import defaultHeroBgAsset from '../assets/images/pesantren_hero_bg_1798382703384.jpg';
+
+const BASE_HERO_BG = defaultHeroBgAsset;
 
 interface LoginScreenProps {
   appName: string;
