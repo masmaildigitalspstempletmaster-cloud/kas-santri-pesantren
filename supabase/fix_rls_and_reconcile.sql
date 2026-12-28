@@ -265,20 +265,82 @@ WHERE b.id = sub.bill_id
   AND b.status <> 'batal'
   AND b.paid_amount < LEAST(sub.total_paid, b.net_amount);
 
--- 4. Pastikan akun Auth dd6df664-3638-4682-a53b-2b5c9104cf99 terdaftar di public.user_profiles
---    (Jika sudah ada, perannya tidak akan diubah.)
+-- 4. Trigger otomatis: setiap akun baru di Supabase Authentication otomatis mendapat profil
+--    Default peran 'petugas' (hak akses terendah/aman); Admin dapat menaikkan peran ke 'admin'/'pimpinan' di menu Pengguna.
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+  v_raw_username text;
+  v_username text;
+  v_full_name text;
+BEGIN
+  v_raw_username := lower(regexp_replace(
+    COALESCE(
+      NULLIF(trim(NEW.raw_user_meta_data->>'username'), ''),
+      split_part(COALESCE(NEW.email, ''), '@', 1),
+      'user'
+    ),
+    '[^a-z0-9._-]', '', 'g'
+  ));
+  IF v_raw_username = '' THEN
+    v_raw_username := 'user';
+  END IF;
+
+  v_username := left(v_raw_username, 24);
+  IF EXISTS (SELECT 1 FROM public.user_profiles WHERE username = v_username AND id <> NEW.id) THEN
+    v_username := left(v_raw_username, 17) || '.' || substr(NEW.id::text, 1, 6);
+  END IF;
+
+  v_full_name := COALESCE(
+    NULLIF(trim(NEW.raw_user_meta_data->>'full_name'), ''),
+    initcap(replace(replace(split_part(COALESCE(NEW.email, 'Pengguna Baru'), '@', 1), '.', ' '), '_', ' '))
+  );
+
+  INSERT INTO public.user_profiles (
+    id, username, full_name, email, role, is_first_admin, must_change_password, is_active
+  ) VALUES (
+    NEW.id,
+    v_username,
+    v_full_name,
+    COALESCE(NEW.email, v_username || '@pesantren.id'),
+    'petugas'::public.user_role,
+    false,
+    true,
+    true
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_on_auth_user_created ON auth.users;
+CREATE TRIGGER trg_on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- 5. Daftarkan otomatis SEMUA akun Auth yang sudah ada namun belum memiliki baris di public.user_profiles
+--    (Langsung memperbaiki akun seperti liam... / dd6df664... tanpa perlu edit SQL per orang.)
 INSERT INTO public.user_profiles (
   id, username, full_name, email, role, is_first_admin, must_change_password, is_active
 )
 SELECT
   u.id,
-  'petugas.' || substr(u.id::text, 1, 6),
-  'Petugas Kas',
-  COALESCE(u.email, 'masmaildigitalspstempletmaster@gmail.com'),
+  left(COALESCE(NULLIF(lower(regexp_replace(split_part(COALESCE(u.email, ''), '@', 1), '[^a-z0-9._-]', '', 'g')), ''), 'user'), 17)
+    || '.' || substr(u.id::text, 1, 6),
+  COALESCE(
+    NULLIF(trim(u.raw_user_meta_data->>'full_name'), ''),
+    initcap(replace(replace(split_part(COALESCE(u.email, 'Anggota Baru'), '@', 1), '.', ' '), '_', ' '))
+  ),
+  COALESCE(u.email, 'user.' || substr(u.id::text, 1, 6) || '@pesantren.id'),
   'petugas'::public.user_role,
   false,
   false,
   true
 FROM auth.users u
-WHERE u.id = 'dd6df664-3638-4682-a53b-2b5c9104cf99'
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.user_profiles p WHERE p.id = u.id
+)
 ON CONFLICT (id) DO NOTHING;
