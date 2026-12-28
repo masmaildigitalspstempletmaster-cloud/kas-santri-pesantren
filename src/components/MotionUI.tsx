@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Download, Moon, Palette, Quote, Sun, WifiOff, X} from 'lucide-react';
 import type {ThemeMode} from '../types';
@@ -171,8 +171,35 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   children,
   maxWidthClass = 'max-w-2xl',
 }) => {
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+  const lastContentRef = useRef<{title: string; subtitle?: string; children: React.ReactNode}>({
+    title,
+    subtitle,
+    children,
+  });
+
+  if (open) {
+    lastContentRef.current = {title, subtitle, children};
+  }
+
   useEffect(() => {
-    if (!open) return;
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return;
+    }
+    if (!mounted) return;
+    setClosing(true);
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, mounted]);
+
+  useEffect(() => {
+    if (!mounted) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -183,23 +210,28 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [mounted, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!mounted || typeof document === 'undefined') return null;
+  const display = open ? {title, subtitle, children} : lastContentRef.current;
 
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end justify-center pt-14 sm:pt-12 lg:items-center lg:p-6 no-print"
       role="dialog"
       aria-modal="true"
-      aria-label={title}
+      aria-label={display.title}
     >
       <div
-        className="absolute inset-0 bg-black/55 backdrop-blur-sm animate-backdrop"
+        className={`absolute inset-0 bg-black/55 backdrop-blur-sm ${
+          closing ? 'animate-backdrop-out' : 'animate-backdrop'
+        }`}
         onClick={onClose}
       />
       <div
-        className={`relative z-10 flex w-full ${maxWidthClass} max-h-[82dvh] lg:max-h-[86vh] flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border)] bg-[var(--sheet-bg)] shadow-2xl animate-sheet-up`}
+        className={`relative z-10 flex w-full ${maxWidthClass} max-h-[82dvh] lg:max-h-[86vh] flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border-strong)] bg-[var(--sheet-bg)] shadow-2xl ${
+          closing ? 'animate-sheet-down' : 'animate-sheet-up'
+        }`}
       >
         {/* Drag Handle (HP & Tablet) */}
         <div className="flex justify-center pt-3 pb-1 lg:hidden">
@@ -208,22 +240,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4 shrink-0">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)] truncate">
-              {title}
+              {display.title}
             </h2>
-            {subtitle && (
-              <p className="mt-0.5 text-xs text-[var(--text-muted)] line-clamp-2">{subtitle}</p>
+            {display.subtitle && (
+              <p className="mt-0.5 text-xs text-[var(--text-muted)] line-clamp-2">{display.subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup panel"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 lg:px-6 lg:py-5 pb-safe">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 lg:px-6 lg:py-5 pb-safe">
+          {display.children}
+        </div>
       </div>
     </div>,
     document.body
@@ -231,12 +265,137 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 };
 
 /* --------------------------------------------------------------------------
-   5. PageInfoCard — Kartu informasi wajib di bagian paling atas tiap halaman
+   4B. SegmentedControl — Navigasi/filter dengan Sliding Active Indicator
+   -------------------------------------------------------------------------- */
+export interface SegmentedOption<T extends string> {
+  id: T;
+  label: string;
+  icon?: React.ReactNode;
+  badge?: string | number;
+}
+
+interface SegmentedControlProps<T extends string> {
+  options: readonly SegmentedOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  ariaLabel: string;
+  size?: 'sm' | 'md';
+  fullWidthOnMobile?: boolean;
+  className?: string;
+}
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  size = 'md',
+  fullWidthOnMobile = false,
+  className = '',
+}: SegmentedControlProps<T>) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [indicator, setIndicator] = useState<{left: number; width: number; ready: boolean}>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  useLayoutEffect(() => {
+    const update = () => {
+      const btn = itemRefs.current.get(value);
+      const track = trackRef.current;
+      if (!btn || !track) return;
+      setIndicator({
+        left: btn.offsetLeft,
+        width: btn.offsetWidth,
+        ready: true,
+      });
+    };
+    update();
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (ro && trackRef.current) ro.observe(trackRef.current);
+    window.addEventListener('resize', update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [value, options]);
+
+  const sizeClass =
+    size === 'sm'
+      ? 'px-3 py-1.5 text-xs min-h-[34px]'
+      : 'px-3.5 sm:px-4 py-2 text-xs sm:text-[13px] min-h-[38px]';
+
+  return (
+    <div
+      className={`overflow-x-auto no-scrollbar ${
+        fullWidthOnMobile ? 'w-full sm:w-auto' : 'max-w-full'
+      } ${className}`}
+    >
+      <div
+        ref={trackRef}
+        role="tablist"
+        aria-label={ariaLabel}
+        className="seg-control-track min-w-max"
+      >
+        <div
+          aria-hidden="true"
+          className="seg-active-indicator"
+          style={{
+            transform: `translate3d(${indicator.left}px, 0, 0)`,
+            width: `${indicator.width}px`,
+            opacity: indicator.ready ? 1 : 0,
+          }}
+        />
+        {options.map((opt) => {
+          const active = value === opt.id;
+          return (
+            <button
+              key={opt.id}
+              ref={(el) => {
+                if (el) itemRefs.current.set(opt.id, el);
+                else itemRefs.current.delete(opt.id);
+              }}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => onChange(opt.id)}
+              className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${sizeClass} ${
+                active
+                  ? 'text-[var(--nav-active-text)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {opt.icon}
+              <span>{opt.label}</span>
+              {opt.badge !== undefined && (
+                <span
+                  className={`font-mono text-[10px] rounded-full px-1.5 py-0.5 tabular-nums ${
+                    active ? 'bg-black/15 text-current' : 'bg-[var(--surface)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {opt.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+   5. PageInfoCard — Kartu Glassmorphism + Soft Gradient Glow + Layered Stats
    -------------------------------------------------------------------------- */
 export interface PageStat {
   label: string;
   value: string | number;
-  tone?: 'default' | 'mint' | 'coral' | 'plum' | 'amber';
+  sublabel?: string;
+  tone?: 'default' | 'mint' | 'coral' | 'plum' | 'amber' | 'danger';
+  icon?: React.ReactNode;
 }
 
 interface PageInfoCardProps {
@@ -244,6 +403,8 @@ interface PageInfoCardProps {
   title: string;
   description: string;
   stats?: PageStat[];
+  secondaryLabel?: string;
+  secondaryStats?: PageStat[];
   action?: React.ReactNode;
 }
 
@@ -252,6 +413,8 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
   title,
   description,
   stats = [],
+  secondaryLabel,
+  secondaryStats = [],
   action,
 }) => {
   const toneColor: Record<string, string> = {
@@ -260,20 +423,30 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
     coral: 'text-[var(--accent-primary)]',
     plum: 'text-[var(--accent-plum)]',
     amber: 'text-[var(--accent-amber)]',
+    danger: 'text-[var(--accent-danger)]',
+  };
+
+  const toneDot: Record<string, string> = {
+    default: 'bg-[var(--text-muted)]',
+    mint: 'bg-[var(--accent-mint)]',
+    coral: 'bg-[var(--accent-primary)]',
+    plum: 'bg-[var(--accent-plum)]',
+    amber: 'bg-[var(--accent-amber)]',
+    danger: 'bg-[var(--accent-danger)]',
   };
 
   return (
-    <ParallaxSurface className="bento-card p-5 lg:p-6 animate-fade-rise">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]">
+    <ParallaxSurface className="page-glass-hero p-4 sm:p-5 lg:p-6 animate-fade-rise">
+      <div className="flex flex-col gap-3.5 sm:gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-start gap-3 sm:gap-3.5 min-w-0">
+          <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)] shadow-sm">
             {icon}
           </div>
           <div className="min-w-0">
-            <h1 className="font-display text-xl lg:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance">
+            <h1 className="font-display text-lg sm:text-xl lg:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance leading-snug">
               {title}
             </h1>
-            <p className="mt-1 text-xs lg:text-sm text-[var(--text-secondary)] max-w-2xl">
+            <p className="mt-1 text-xs sm:text-[13px] lg:text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
               {description}
             </p>
           </div>
@@ -282,19 +455,68 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
       </div>
 
       {stats.length > 0 && (
-        <div className="mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 lg:gap-4">
+        <div className="mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 lg:gap-3.5">
           {stats.map((st, idx) => (
-            <div key={idx} className="min-w-0">
-              <div className="text-xs text-[var(--text-muted)] truncate">{st.label}</div>
+            <div key={idx} className="glass-stat-tile px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[var(--text-muted)]">
+                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${toneDot[st.tone ?? 'default']}`} />
+                <span className="truncate">{st.label}</span>
+              </div>
               <div
-                className={`mt-0.5 font-mono text-base lg:text-lg font-bold tabular-nums truncate ${
+                className={`mt-1 font-mono text-sm sm:text-base lg:text-xl font-bold tabular-nums tracking-tight truncate ${
                   toneColor[st.tone ?? 'default']
                 }`}
               >
                 {st.value}
               </div>
+              {st.sublabel && (
+                <div className="mt-0.5 text-[10px] sm:text-[11px] text-[var(--text-muted)] truncate">
+                  {st.sublabel}
+                </div>
+              )}
             </div>
           ))}
+        </div>
+      )}
+
+      {secondaryStats.length > 0 && (
+        <div className="mt-3 pt-3 border-t border-[var(--border)]/70">
+          {secondaryLabel && (
+            <div className="mb-2 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              {secondaryLabel}
+            </div>
+          )}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
+            {secondaryStats.map((st, idx) => (
+              <div
+                key={idx}
+                className="glass-stat-tile px-2.5 py-2 sm:px-3 flex items-center justify-between gap-2 min-w-0"
+              >
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  {st.icon && (
+                    <span className={`shrink-0 ${toneColor[st.tone ?? 'default']}`}>{st.icon}</span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-[var(--text-secondary)] leading-tight sm:truncate">
+                      {st.label}
+                    </div>
+                    {st.sublabel && (
+                      <div className="hidden sm:block text-[10px] text-[var(--text-muted)] truncate">
+                        {st.sublabel}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div
+                  className={`font-mono text-base sm:text-lg font-bold tabular-nums shrink-0 ${
+                    toneColor[st.tone ?? 'default']
+                  }`}
+                >
+                  {st.value}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </ParallaxSurface>
