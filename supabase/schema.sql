@@ -618,25 +618,25 @@ CREATE TABLE IF NOT EXISTS public.historical_archives (
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.current_user_role()
 RETURNS public.user_role
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions AS $$
   SELECT role FROM public.user_profiles WHERE id = auth.uid() AND is_active = true;
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions AS $$
   SELECT COALESCE((SELECT role = 'admin' AND is_active FROM public.user_profiles WHERE id = auth.uid()), false);
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_pimpinan()
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions AS $$
   SELECT COALESCE((SELECT role = 'pimpinan' AND is_active FROM public.user_profiles WHERE id = auth.uid()), false);
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_petugas()
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions AS $$
   SELECT COALESCE((SELECT role = 'petugas' AND is_active FROM public.user_profiles WHERE id = auth.uid()), false);
 $$;
 
@@ -665,7 +665,7 @@ $$;
 -- Generator NIS atomik: 3 huruf kapital + YYMM + 4 digit urut (contoh: PPS26120001)
 CREATE OR REPLACE FUNCTION public.generate_next_nis(p_prefix char(3) DEFAULT NULL)
 RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_prefix char(3);
   v_yymm char(4);
@@ -723,7 +723,7 @@ CREATE OR REPLACE FUNCTION public.rpc_create_student(
   p_guardian_phone text DEFAULT NULL
 )
 RETURNS public.students
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_nis text;
   v_student public.students;
@@ -766,7 +766,7 @@ CREATE OR REPLACE FUNCTION public.rpc_apply_nominal_change(
   p_notes text DEFAULT NULL
 )
 RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_rule public.monthly_billing_rules;
   v_change_id uuid;
@@ -913,7 +913,7 @@ CREATE OR REPLACE FUNCTION public.rpc_record_payment(
   p_notes text DEFAULT NULL
 )
 RETURNS public.payments
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_role public.user_role := public.current_user_role();
   v_existing public.payments;
@@ -971,7 +971,7 @@ BEGIN
   END IF;
 
   v_receipt_no := 'TRX-' || to_char(now() AT TIME ZONE 'Asia/Jakarta', 'YYMMDDHH24MISS') ||
-                  '-' || upper(substr(encode(gen_random_bytes(2), 'hex'), 1, 4));
+                  '-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 6));
 
   INSERT INTO public.payments (
     receipt_no, student_id, cashier_id, method, cash_amount, deposit_used,
@@ -1089,7 +1089,7 @@ CREATE OR REPLACE FUNCTION public.rpc_record_expense(
   p_category_id uuid DEFAULT NULL
 )
 RETURNS public.expenses
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_expense public.expenses;
   v_acc public.cash_accounts;
@@ -1141,7 +1141,7 @@ $$;
 -- 10.5 Konfirmasi Reset Aplikasi (1 Pimpinan + 2 Petugas berbeda dalam 24 jam)
 CREATE OR REPLACE FUNCTION public.rpc_approve_reset(p_reset_request_id uuid)
 RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_req public.reset_requests;
   v_role public.user_role := public.current_user_role();
@@ -1190,7 +1190,7 @@ $$;
 -- 10.6 Eksekusi Akhir Reset (Hanya Admin, backup terverifikasi, 1 Pimpinan + 2 Petugas, arsip baca-saja)
 CREATE OR REPLACE FUNCTION public.rpc_execute_reset(p_reset_request_id uuid)
 RETURNS public.historical_archives
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
   v_req public.reset_requests;
   v_backup public.backups;
