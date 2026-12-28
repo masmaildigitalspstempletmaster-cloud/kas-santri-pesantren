@@ -7,10 +7,12 @@ import {
   computeBillStatusAfterPayment,
   isSessionNearExpiry,
   readCachedTabProfile,
+  resolveAppBrandName,
   selectTargetCashAccountId,
   shouldKeepExistingProfileOnBackgroundError,
   shouldSkipDuplicateProfileFetch,
   TAB_PROFILE_CACHE_KEY,
+  validatePaymentSubmission,
   writeCachedTabProfile,
   type SimpleStorageLike,
 } from './paymentHelpers';
@@ -174,3 +176,97 @@ test('shouldSkipDuplicateProfileFetch deduplicates non-forced fetches for same U
   assert.equal(shouldSkipDuplicateProfileFetch('petugas-1', 'admin-1', false), false);
   assert.equal(shouldSkipDuplicateProfileFetch(null, 'petugas-1', false), false);
 });
+
+test('resolveAppBrandName normalizes legacy KasSantri labels to PembayaranSantriDigital', () => {
+  assert.equal(resolveAppBrandName('KasSantri'), 'PembayaranSantriDigital');
+  assert.equal(resolveAppBrandName('Sistem Pembayaran Santri'), 'PembayaranSantriDigital');
+  assert.equal(resolveAppBrandName('Pembayaran Santri Digital'), 'PembayaranSantriDigital');
+  assert.equal(resolveAppBrandName(''), 'PembayaranSantriDigital');
+  assert.equal(resolveAppBrandName(null), 'PembayaranSantriDigital');
+  assert.equal(resolveAppBrandName('PembayaranSantriDigital'), 'PembayaranSantriDigital');
+});
+
+test('validatePaymentSubmission checks student, allocation, and transfer confirmation', () => {
+  assert.deepEqual(
+    validatePaymentSubmission({
+      hasStudent: false,
+      totalAllocated: 100000,
+      method: 'tunai',
+      cashDue: 100000,
+      transferConfirmed: false,
+    }),
+    {
+      valid: false,
+      field: 'student',
+      message: 'Pilih santri terlebih dahulu sebelum mencatat pembayaran.',
+    }
+  );
+  assert.deepEqual(
+    validatePaymentSubmission({
+      hasStudent: true,
+      totalAllocated: 0,
+      method: 'tunai',
+      cashDue: 0,
+      transferConfirmed: false,
+    }),
+    {
+      valid: false,
+      field: 'allocation',
+      message: 'Isi minimal satu kolom alokasi tagihan terlebih dahulu sebelum menyimpan pembayaran.',
+    }
+  );
+  assert.deepEqual(
+    validatePaymentSubmission({
+      hasStudent: true,
+      totalAllocated: 250000,
+      method: 'transfer',
+      cashDue: 250000,
+      transferConfirmed: false,
+    }),
+    {
+      valid: false,
+      field: 'transfer_confirm',
+      message: 'Centang konfirmasi dana transfer sudah masuk ke rekening sebelum menerbitkan bukti.',
+    }
+  );
+  assert.deepEqual(
+    validatePaymentSubmission({
+      hasStudent: true,
+      totalAllocated: 250000,
+      method: 'transfer',
+      cashDue: 250000,
+      transferConfirmed: true,
+    }),
+    {valid: true}
+  );
+});
+
+test('buildRpcPaymentPayload includes transfer proof URL and estimated monthly bills when provided', () => {
+  const payload = buildRpcPaymentPayload({
+    studentId: 'std-1',
+    method: 'transfer',
+    allocations: [{billId: 'pra-1', billTitle: 'SPP (Estimasi)', amountCash: 350000, amountDeposit: 0}],
+    cashDue: 350000,
+    idempotencyKey: 'idem-pra',
+    transferConfirmed: true,
+    transferReference: 'BRIVA-888',
+    transferProofUrl: 'https://example.com/proof.jpg',
+    estimatedBills: [
+      {
+        temp_id: 'pra-1',
+        monthly_rule_id: 'rule-spp',
+        title: 'SPP (Estimasi)',
+        period_month: '2027-01',
+        amount: 350000,
+        due_date: '2027-01-10',
+      },
+    ],
+    cashAccountId: 'acc-bank',
+    notes: '[ESTIMASI] Bayar lebih awal',
+  });
+
+  assert.equal(payload.p_transfer_proof_url, 'https://example.com/proof.jpg');
+  assert.equal(payload.p_estimated_bills.length, 1);
+  assert.equal(payload.p_estimated_bills[0].temp_id, 'pra-1');
+});
+
