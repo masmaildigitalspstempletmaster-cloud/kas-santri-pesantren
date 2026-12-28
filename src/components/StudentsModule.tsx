@@ -35,7 +35,7 @@ import {
   makeId,
 } from '../lib/format';
 import {isSupabaseConfigured, supabase} from '../lib/supabase';
-import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard} from './MotionUI';
+import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -155,8 +155,9 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
     });
   }, [state.students, search, statusFilter, classMap, roomMap]);
 
-  const activeCount = state.students.filter((s) => s.status === 'aktif').length;
-  const archivedCount = state.students.length - activeCount;
+  const activeCount = filtered.filter((s) => s.status === 'aktif').length;
+  const archivedCount = filtered.length - activeCount;
+  const filteredDepositTotal = filtered.reduce((s, x) => s + x.depositBalance, 0);
 
   const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
   const activeRooms = useMemo(() => state.rooms.filter((r) => r.isActive), [state.rooms]);
@@ -364,12 +365,12 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
             : 'Akses baca-saja (read-only) untuk melihat profil, mencari santri, dan memindai QR Code.'
         }
         stats={[
-          {label: 'Total Santri', value: state.students.length},
+          {label: 'Total Santri', value: filtered.length},
           {label: 'Aktif', value: activeCount, tone: 'mint'},
           {label: 'Arsip / Lulus', value: archivedCount, tone: 'amber'},
           {
             label: 'Total Deposit',
-            value: formatIDR(state.students.reduce((s, x) => s + x.depositBalance, 0)),
+            value: formatIDR(filteredDepositTotal),
             tone: 'plum',
           },
         ]}
@@ -398,26 +399,17 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
             className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
           />
         </div>
-        <div className="inline-flex rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)] self-start sm:self-auto">
-          {([
+        <SegmentedControl
+          ariaLabel="Filter status santri"
+          size="sm"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
             {id: 'all', label: 'Semua'},
             {id: 'aktif', label: 'Aktif'},
             {id: 'arsip', label: 'Arsip'},
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusFilter(tab.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-all ${
-                statusFilter === tab.id
-                  ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
-                  : 'text-[var(--text-secondary)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+          ]}
+        />
       </div>
 
       {/* Tabel Interaktif (Klik baris -> BottomSheet Detail 4 Tab) */}
@@ -543,27 +535,19 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
       >
         {selected && (
           <div className="space-y-4">
-            <div className="flex gap-1 rounded-full bg-[var(--surface-muted)] p-1 border border-[var(--border)] overflow-x-auto">
-              {([
+            <SegmentedControl
+              ariaLabel="Tab detail santri"
+              size="sm"
+              value={detailTab}
+              onChange={setDetailTab}
+              fullWidthOnMobile
+              options={[
                 {id: 'profil', label: 'Profil'},
                 {id: 'transaksi', label: 'Transaksi'},
                 {id: 'keringanan', label: 'Keringanan'},
                 {id: 'deposit', label: 'Deposit'},
-              ] as const).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDetailTab(t.id)}
-                  className={`flex-1 rounded-full px-3 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-all ${
-                    detailTab === t.id
-                      ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
 
             {detailTab === 'profil' && (
               <div className="space-y-4">
