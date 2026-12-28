@@ -1011,8 +1011,10 @@ export async function syncStateDiffToSupabase(
   for (const rr of next.resetRequests) toUuid(rr.id);
   for (const ar of next.archives) toUuid(ar.id);
 
-  // 1. Institution settings
-  if (stableJson(prev.settings) !== stableJson(next.settings)) {
+  const isAdminActor = canSyncAdminTableDirectly(activeUser.role);
+
+  // 1. Institution settings (hanya Admin)
+  if (isAdminActor && stableJson(prev.settings) !== stableJson(next.settings)) {
     const payload: Record<string, unknown> = {
       app_name: next.settings.appName,
       institution_name: next.settings.institutionName,
@@ -1046,111 +1048,122 @@ export async function syncStateDiffToSupabase(
     }
   }
 
-  // 2. Quotes
-  const qDiff = diffById(prev.quotes, next.quotes);
-  for (const q of [...qDiff.added, ...qDiff.updated]) {
-    const id = toUuid(q.id)!;
-    await run('Kutipan Motivasi', () =>
-      db.from('motivation_quotes').upsert({
-        id,
-        quote_text: q.quoteText,
-        author: q.author || null,
-        is_active: q.isActive,
-        created_by: isUuid(activeUser.id) ? activeUser.id : null,
-      })
-    );
-  }
-  for (const q of qDiff.removed) {
-    if (isUuid(q.id)) {
-      await run('Hapus Kutipan', () => db.from('motivation_quotes').delete().eq('id', q.id));
-    }
-  }
-
-  // 3. Academic Years (matikan is_active dulu bila berpindah agar tidak melanggar unique index)
-  const yDiff = diffById(prev.academicYears, next.academicYears);
-  const deactivatingYears = yDiff.updated.filter((y) => !y.isActive);
-  const activatingYears = [...yDiff.added, ...yDiff.updated].filter((y) => y.isActive);
-  const otherYears = [...yDiff.added, ...yDiff.updated].filter((y) => !y.isActive && !deactivatingYears.includes(y));
-  for (const y of [...deactivatingYears, ...otherYears, ...activatingYears]) {
-    const id = toUuid(y.id)!;
-    await run(`Tahun Ajaran (${y.name})`, () =>
-      db.from('academic_years').upsert({
-        id,
-        name: y.name,
-        start_date: toSqlDate(y.startDate),
-        end_date: toSqlDate(y.endDate),
-        is_active: y.isActive,
-      })
-    );
-  }
-  for (const y of yDiff.removed) {
-    if (isUuid(y.id)) {
-      await run('Hapus Tahun Ajaran', () => db.from('academic_years').delete().eq('id', y.id));
-    }
-  }
-
-  // 4. Classes & Rooms
-  const cDiff = diffById(prev.classes, next.classes);
-  for (const c of [...cDiff.added, ...cDiff.updated]) {
-    const id = toUuid(c.id)!;
-    await run(`Kelas (${c.name})`, () =>
-      db.from('classes').upsert({
-        id,
-        name: c.name,
-        code: c.code || null,
-        is_active: c.isActive,
-      })
-    );
-  }
-  for (const c of cDiff.removed) {
-    if (isUuid(c.id)) await run('Hapus Kelas', () => db.from('classes').delete().eq('id', c.id));
-  }
-
-  const rDiff = diffById(prev.rooms, next.rooms);
-  for (const r of [...rDiff.added, ...rDiff.updated]) {
-    const id = toUuid(r.id)!;
-    await run(`Kamar (${r.name})`, () =>
-      db.from('rooms').upsert({
-        id,
-        name: r.name,
-        code: r.code || null,
-        is_active: r.isActive,
-      })
-    );
-  }
-  for (const r of rDiff.removed) {
-    if (isUuid(r.id)) await run('Hapus Kamar', () => db.from('rooms').delete().eq('id', r.id));
-  }
-
-  // 5. User Profiles (update profil yang sudah punya Auth UUID; user baru ditangani oleh createSupabaseAuthMember)
-  const uDiff = diffById(prev.users, next.users);
-  for (const u of uDiff.updated) {
-    if (isUuid(u.id)) {
-      await run(`Pengguna (${u.fullName})`, () =>
-        db.from('user_profiles').update({
-          username: u.username,
-          full_name: u.fullName,
-          email: u.email,
-          phone: u.phone || null,
-          role: u.role,
-          must_change_password: u.mustChangePassword,
-          is_active: u.isActive,
-          updated_at: new Date().toISOString(),
-        }).eq('id', u.id)
+  // 2. Quotes (hanya Admin)
+  if (isAdminActor) {
+    const qDiff = diffById(prev.quotes, next.quotes);
+    for (const q of [...qDiff.added, ...qDiff.updated]) {
+      const id = toUuid(q.id)!;
+      await run('Kutipan Motivasi', () =>
+        db.from('motivation_quotes').upsert({
+          id,
+          quote_text: q.quoteText,
+          author: q.author || null,
+          is_active: q.isActive,
+          created_by: isUuid(activeUser.id) ? activeUser.id : null,
+        })
       );
+    }
+    for (const q of qDiff.removed) {
+      if (isUuid(q.id)) {
+        await run('Hapus Kutipan', () => db.from('motivation_quotes').delete().eq('id', q.id));
+      }
+    }
+  }
+
+  // 3. Academic Years (hanya Admin; matikan is_active dulu bila berpindah agar tidak melanggar unique index)
+  if (isAdminActor) {
+    const yDiff = diffById(prev.academicYears, next.academicYears);
+    const deactivatingYears = yDiff.updated.filter((y) => !y.isActive);
+    const activatingYears = [...yDiff.added, ...yDiff.updated].filter((y) => y.isActive);
+    const otherYears = [...yDiff.added, ...yDiff.updated].filter((y) => !y.isActive && !deactivatingYears.includes(y));
+    for (const y of [...deactivatingYears, ...otherYears, ...activatingYears]) {
+      const id = toUuid(y.id)!;
+      await run(`Tahun Ajaran (${y.name})`, () =>
+        db.from('academic_years').upsert({
+          id,
+          name: y.name,
+          start_date: toSqlDate(y.startDate),
+          end_date: toSqlDate(y.endDate),
+          is_active: y.isActive,
+        })
+      );
+    }
+    for (const y of yDiff.removed) {
+      if (isUuid(y.id)) {
+        await run('Hapus Tahun Ajaran', () => db.from('academic_years').delete().eq('id', y.id));
+      }
+    }
+  }
+
+  // 4. Classes & Rooms (hanya Admin)
+  if (isAdminActor) {
+    const cDiff = diffById(prev.classes, next.classes);
+    for (const c of [...cDiff.added, ...cDiff.updated]) {
+      const id = toUuid(c.id)!;
+      await run(`Kelas (${c.name})`, () =>
+        db.from('classes').upsert({
+          id,
+          name: c.name,
+          code: c.code || null,
+          is_active: c.isActive,
+        })
+      );
+    }
+    for (const c of cDiff.removed) {
+      if (isUuid(c.id)) await run('Hapus Kelas', () => db.from('classes').delete().eq('id', c.id));
+    }
+
+    const rDiff = diffById(prev.rooms, next.rooms);
+    for (const r of [...rDiff.added, ...rDiff.updated]) {
+      const id = toUuid(r.id)!;
+      await run(`Kamar (${r.name})`, () =>
+        db.from('rooms').upsert({
+          id,
+          name: r.name,
+          code: r.code || null,
+          is_active: r.isActive,
+        })
+      );
+    }
+    for (const r of rDiff.removed) {
+      if (isUuid(r.id)) await run('Hapus Kamar', () => db.from('rooms').delete().eq('id', r.id));
+    }
+  }
+
+  // 5. User Profiles (hanya Admin; user baru ditangani oleh createSupabaseAuthMember)
+  if (isAdminActor) {
+    const uDiff = diffById(prev.users, next.users);
+    for (const u of uDiff.updated) {
+      if (isUuid(u.id)) {
+        await run(`Pengguna (${u.fullName})`, () =>
+          db
+            .from('user_profiles')
+            .update({
+              username: u.username,
+              full_name: u.fullName,
+              email: u.email,
+              phone: u.phone || null,
+              role: u.role,
+              must_change_password: u.mustChangePassword,
+              is_active: u.isActive,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', u.id)
+        );
+      }
     }
   }
 
   // 6. Students & Student Deposit Accounts (Petugas read-only pada data santri)
-  const isAdminActor = canSyncAdminTableDirectly(activeUser.role);
   if (isAdminActor) {
     const sDiff = diffById(prev.students, next.students);
+    const prevStudentById = new Map(prev.students.map((st) => [st.id, st]));
     for (const s of [...sDiff.added, ...sDiff.updated]) {
       const id = toUuid(s.id)!;
       const qrToken = isUuid(s.qrToken) ? s.qrToken : genUuid();
-      const isNew = sDiff.added.some((x) => x.id === s.id);
-      const studentPayload = {
-        id,
+      const prevStudent = prevStudentById.get(s.id);
+      const isNew = !prevStudent;
+      const studentBasePayload = {
         nik: s.nik,
         nis: s.nis,
         full_name: s.fullName,
@@ -1165,85 +1178,94 @@ export async function syncStateDiffToSupabase(
         guardian_phone: s.guardianPhone || null,
         status: s.status,
         archive_reason: s.archiveReason || null,
-        created_by: isUuid(activeUser.id) ? activeUser.id : null,
         updated_at: new Date().toISOString(),
       };
       await run(`Santri (${s.fullName})`, () =>
         isNew
-          ? db.from('students').upsert(studentPayload)
-          : db.from('students').update(studentPayload).eq('id', id)
+          ? db.from('students').insert({
+              id,
+              ...studentBasePayload,
+              created_by: isUuid(activeUser.id) ? activeUser.id : null,
+            })
+          : db.from('students').update(studentBasePayload).eq('id', id)
       );
-      await run(`Deposit Santri (${s.fullName})`, () =>
-        db.from('student_deposit_accounts').upsert({
-          student_id: id,
-          balance: Math.max(0, Number(s.depositBalance || 0)),
+      if (isNew || prevStudent.depositBalance !== s.depositBalance) {
+        await run(`Deposit Santri (${s.fullName})`, () =>
+          db.from('student_deposit_accounts').upsert({
+            student_id: id,
+            balance: Math.max(0, Number(s.depositBalance || 0)),
+            updated_at: new Date().toISOString(),
+          })
+        );
+      }
+    }
+  }
+
+  // 7. Monthly Rules & Bill Catalog (hanya Admin)
+  if (isAdminActor) {
+    const mrDiff = diffById(prev.monthlyRules, next.monthlyRules);
+    for (const m of [...mrDiff.added, ...mrDiff.updated]) {
+      const id = toUuid(m.id)!;
+      await run(`Aturan Bulanan (${m.name})`, () =>
+        db.from('monthly_billing_rules').upsert({
+          id,
+          code: m.code,
+          name: m.name,
+          due_day: Math.min(28, Math.max(1, Number(m.dueDay || 10))),
+          start_date: toSqlDate(m.startDate),
+          deactivated_at: m.deactivatedAt ? toSqlDate(m.deactivatedAt) : null,
+          amount: Math.max(0, Number(m.amount || 0)),
+          target_all: Boolean(m.targetAll),
+          target_class_ids: (m.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
+          target_room_ids: (m.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
+          notes: m.notes || null,
+          is_active: Boolean(m.isActive),
+          created_by: isUuid(activeUser.id) ? activeUser.id : null,
           updated_at: new Date().toISOString(),
+        })
+      );
+    }
+
+    const catDiff = diffById(prev.catalog, next.catalog);
+    for (const cat of [...catDiff.added, ...catDiff.updated]) {
+      const id = toUuid(cat.id)!;
+      await run(`Katalog Tagihan (${cat.name})`, () =>
+        db.from('bill_catalog').upsert({
+          id,
+          code: cat.code,
+          name: cat.name,
+          default_amount: Math.max(0, Number(cat.defaultAmount || 0)),
+          is_active: Boolean(cat.isActive),
+          notes: cat.notes || null,
+          created_by: isUuid(activeUser.id) ? activeUser.id : null,
         })
       );
     }
   }
 
-  // 7. Monthly Rules & Bill Catalog
-  const mrDiff = diffById(prev.monthlyRules, next.monthlyRules);
-  for (const m of [...mrDiff.added, ...mrDiff.updated]) {
-    const id = toUuid(m.id)!;
-    await run(`Aturan Bulanan (${m.name})`, () =>
-      db.from('monthly_billing_rules').upsert({
-        id,
-        code: m.code,
-        name: m.name,
-        due_day: Math.min(28, Math.max(1, Number(m.dueDay || 10))),
-        start_date: toSqlDate(m.startDate),
-        deactivated_at: m.deactivatedAt ? toSqlDate(m.deactivatedAt) : null,
-        amount: Math.max(0, Number(m.amount || 0)),
-        target_all: Boolean(m.targetAll),
-        target_class_ids: (m.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
-        target_room_ids: (m.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
-        notes: m.notes || null,
-        is_active: Boolean(m.isActive),
-        created_by: isUuid(activeUser.id) ? activeUser.id : null,
-        updated_at: new Date().toISOString(),
-      })
-    );
-  }
-
-  const catDiff = diffById(prev.catalog, next.catalog);
-  for (const cat of [...catDiff.added, ...catDiff.updated]) {
-    const id = toUuid(cat.id)!;
-    await run(`Katalog Tagihan (${cat.name})`, () =>
-      db.from('bill_catalog').upsert({
-        id,
-        code: cat.code,
-        name: cat.name,
-        default_amount: Math.max(0, Number(cat.defaultAmount || 0)),
-        is_active: Boolean(cat.isActive),
-        notes: cat.notes || null,
-        created_by: isUuid(activeUser.id) ? activeUser.id : null,
-      })
-    );
-  }
-
-  // 8. Concessions
-  const cnDiff = diffById(prev.concessions, next.concessions);
-  for (const cn of [...cnDiff.added, ...cnDiff.updated]) {
-    const id = toUuid(cn.id)!;
-    await run('Keringanan', () =>
-      db.from('concession_rules').upsert({
-        id,
-        bill_category: cn.billCategory,
-        monthly_rule_id: toUuid(cn.monthlyRuleId),
-        catalog_id: toUuid(cn.catalogId),
-        student_id: toUuid(cn.studentId),
-        concession_type: cn.concessionType,
-        value: Math.max(0.01, Number(cn.value || 0)),
-        start_date: toSqlDate(cn.startDate),
-        end_date: cn.endDate ? toSqlDate(cn.endDate) : null,
-        is_active: Boolean(cn.isActive),
-        notes: cn.notes || null,
-        created_by: isUuid(activeUser.id) ? activeUser.id : null,
-        updated_at: new Date().toISOString(),
-      })
-    );
+  // 8. Concessions (hanya Admin)
+  if (isAdminActor) {
+    const cnDiff = diffById(prev.concessions, next.concessions);
+    for (const cn of [...cnDiff.added, ...cnDiff.updated]) {
+      const id = toUuid(cn.id)!;
+      await run('Keringanan', () =>
+        db.from('concession_rules').upsert({
+          id,
+          bill_category: cn.billCategory,
+          monthly_rule_id: toUuid(cn.monthlyRuleId),
+          catalog_id: toUuid(cn.catalogId),
+          student_id: toUuid(cn.studentId),
+          concession_type: cn.concessionType,
+          value: Math.max(0.01, Number(cn.value || 0)),
+          start_date: toSqlDate(cn.startDate),
+          end_date: cn.endDate ? toSqlDate(cn.endDate) : null,
+          is_active: Boolean(cn.isActive),
+          notes: cn.notes || null,
+          created_by: isUuid(activeUser.id) ? activeUser.id : null,
+          updated_at: new Date().toISOString(),
+        })
+      );
+    }
   }
 
   // 9. Bills (jangan kirim net_amount karena GENERATED ALWAYS)
@@ -1374,22 +1396,34 @@ export async function syncStateDiffToSupabase(
     }
   }
 
-  // 12. Payment Cancellations
+  // 12. Payment Cancellations (pisahkan INSERT & UPDATE agar Admin review tidak terbentur policy INSERT Petugas)
   const cxlDiff = diffById(prev.cancellations, next.cancellations);
-  for (const cxl of [...cxlDiff.added, ...cxlDiff.updated]) {
+  for (const cxl of cxlDiff.added) {
     const id = toUuid(cxl.id)!;
     await run('Pengajuan Pembatalan', () =>
-      db.from('payment_cancellation_requests').upsert({
+      db.from('payment_cancellation_requests').insert({
         id,
         payment_id: toUuid(cxl.paymentId),
         requested_by: resolveUserUuid(cxl.requestedById),
         reason: cxl.reason,
         status: cxl.status,
-        reviewed_by: cxl.status !== 'menunggu' ? resolveUserUuid(activeUser.id) : null,
-        review_notes: cxl.reviewNotes || null,
-        reviewed_at: cxl.reviewedAt ? toSqlTimestamp(cxl.reviewedAt) : null,
         created_at: toSqlTimestamp(cxl.createdAt),
       })
+    );
+  }
+  for (const cxl of cxlDiff.updated) {
+    if (!isAdminActor) continue;
+    const id = toUuid(cxl.id)!;
+    await run('Tinjauan Pembatalan', () =>
+      db
+        .from('payment_cancellation_requests')
+        .update({
+          status: cxl.status,
+          reviewed_by: cxl.status !== 'menunggu' ? resolveUserUuid(activeUser.id) : null,
+          review_notes: cxl.reviewNotes || null,
+          reviewed_at: cxl.reviewedAt ? toSqlTimestamp(cxl.reviewedAt) : new Date().toISOString(),
+        })
+        .eq('id', id)
     );
   }
 
@@ -1451,75 +1485,102 @@ export async function syncStateDiffToSupabase(
 
   const defaultCashId = toUuid(next.cashAccounts[0]?.id);
 
-  // 15. Other Income
-  const oiDiff = diffById(prev.otherIncome, next.otherIncome);
-  for (const oi of oiDiff.added) {
-    const id = toUuid(oi.id)!;
-    const cashId = toUuid(oi.cashAccountId) || defaultCashId;
-    if (!cashId) {
-      errors.push('Pemasukan Lain: belum ada akun kas di database.');
-      continue;
+  // 15. Other Income (hanya Admin)
+  if (isAdminActor) {
+    const oiDiff = diffById(prev.otherIncome, next.otherIncome);
+    for (const oi of oiDiff.added) {
+      const id = toUuid(oi.id)!;
+      const cashId = toUuid(oi.cashAccountId) || defaultCashId;
+      if (!cashId) {
+        errors.push('Pemasukan Lain: belum ada akun kas di database.');
+        continue;
+      }
+      await run('Pemasukan Lain', () =>
+        db.from('other_income').insert({
+          id,
+          category_label: oi.categoryLabel,
+          amount: Math.max(0.01, Number(oi.amount || 0)),
+          method: oi.method,
+          cash_account_id: cashId,
+          income_date: toSqlDate(oi.incomeDate),
+          description: oi.description || oi.categoryLabel,
+          created_by: resolveUserUuid(activeUser.id),
+        })
+      );
     }
-    await run('Pemasukan Lain', () =>
-      db.from('other_income').upsert({
-        id,
-        category_label: oi.categoryLabel,
-        amount: Math.max(0.01, Number(oi.amount || 0)),
-        method: oi.method,
-        cash_account_id: cashId,
-        income_date: toSqlDate(oi.incomeDate),
-        description: oi.description || oi.categoryLabel,
-        created_by: resolveUserUuid(activeUser.id),
-      })
-    );
   }
 
-  // 16. Expenses + Expense Audit History
-  const exDiff = diffById(prev.expenses, next.expenses);
-  for (const ex of [...exDiff.added, ...exDiff.updated]) {
-    const id = toUuid(ex.id)!;
-    const cashId = toUuid(ex.cashAccountId) || defaultCashId;
-    if (!cashId) {
-      errors.push('Pengeluaran: belum ada akun kas di database.');
-      continue;
-    }
-    await run('Pengeluaran', () =>
-      db.from('expenses').upsert({
-        id,
-        category_label: ex.categoryLabel,
-        amount: Math.max(0.01, Number(ex.amount || 0)),
-        method: ex.method,
-        cash_account_id: cashId,
-        expense_date: toSqlDate(ex.expenseDate),
-        description: ex.description || ex.categoryLabel,
-        status: ex.status,
-        created_by: resolveUserUuid(ex.createdByName),
-        approved_by: resolveUserUuid(ex.approvedByName),
-        approved_at: toSqlTimestamp(ex.approvedAt),
-        updated_at: new Date().toISOString(),
-      })
-    );
-  }
-  for (const ex of [...exDiff.added, ...exDiff.updated]) {
-    const prevEx = prev.expenses.find((x) => x.id === ex.id);
-    const prevHistIds = new Set((prevEx?.history ?? []).map((h) => h.id));
-    const newHist = (ex.history ?? []).filter((h) => !prevHistIds.has(h.id));
-    if (newHist.length > 0) {
-      const eid = toUuid(ex.id)!;
-      await run('Histori Pengeluaran', () =>
-        db.from('expense_audit_history').insert(
-          newHist.map((h) => ({
-            id: toUuid(h.id)!,
-            expense_id: eid,
-            action: h.action,
-            actor_id: resolveUserUuid(h.actorName),
-            reason: h.reason || '-',
-            before_data: h.beforeAmount !== undefined ? {amount: h.beforeAmount} : null,
-            after_data: h.afterAmount !== undefined ? {amount: h.afterAmount} : null,
-            created_at: toSqlTimestamp(h.createdAt),
-          }))
-        )
+  // 16. Expenses + Expense Audit History (hanya Admin; pisahkan INSERT vs UPDATE)
+  if (isAdminActor) {
+    const exDiff = diffById(prev.expenses, next.expenses);
+    for (const ex of exDiff.added) {
+      const id = toUuid(ex.id)!;
+      const cashId = toUuid(ex.cashAccountId) || defaultCashId;
+      if (!cashId) {
+        errors.push('Pengeluaran: belum ada akun kas di database.');
+        continue;
+      }
+      await run('Pengeluaran', () =>
+        db.from('expenses').insert({
+          id,
+          category_label: ex.categoryLabel,
+          amount: Math.max(0.01, Number(ex.amount || 0)),
+          method: ex.method,
+          cash_account_id: cashId,
+          expense_date: toSqlDate(ex.expenseDate),
+          description: ex.description || ex.categoryLabel,
+          status: ex.status,
+          created_by: resolveUserUuid(ex.createdByName),
+          approved_by: resolveUserUuid(ex.approvedByName),
+          approved_at: toSqlTimestamp(ex.approvedAt),
+          updated_at: new Date().toISOString(),
+        })
       );
+    }
+    for (const ex of exDiff.updated) {
+      const id = toUuid(ex.id)!;
+      const cashId = toUuid(ex.cashAccountId) || defaultCashId;
+      if (!cashId) {
+        errors.push('Pengeluaran: belum ada akun kas di database.');
+        continue;
+      }
+      await run('Perubahan Pengeluaran', () =>
+        db
+          .from('expenses')
+          .update({
+            category_label: ex.categoryLabel,
+            amount: Math.max(0.01, Number(ex.amount || 0)),
+            method: ex.method,
+            cash_account_id: cashId,
+            expense_date: toSqlDate(ex.expenseDate),
+            description: ex.description || ex.categoryLabel,
+            status: ex.status,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', id)
+      );
+    }
+    for (const ex of [...exDiff.added, ...exDiff.updated]) {
+      const prevEx = prev.expenses.find((x) => x.id === ex.id);
+      const prevHistIds = new Set((prevEx?.history ?? []).map((h) => h.id));
+      const newHist = (ex.history ?? []).filter((h) => !prevHistIds.has(h.id));
+      if (newHist.length > 0) {
+        const eid = toUuid(ex.id)!;
+        await run('Histori Pengeluaran', () =>
+          db.from('expense_audit_history').insert(
+            newHist.map((h) => ({
+              id: toUuid(h.id)!,
+              expense_id: eid,
+              action: h.action,
+              actor_id: resolveUserUuid(h.actorName),
+              reason: h.reason || '-',
+              before_data: h.beforeAmount !== undefined ? {amount: h.beforeAmount} : null,
+              after_data: h.afterAmount !== undefined ? {amount: h.afterAmount} : null,
+              created_at: toSqlTimestamp(h.createdAt),
+            }))
+          )
+        );
+      }
     }
   }
 
@@ -1542,39 +1603,52 @@ export async function syncStateDiffToSupabase(
     );
   }
 
-  // 18. Handovers
+  // 18. Handovers (pisahkan INSERT & UPDATE agar Admin/Pimpinan dapat mengonfirmasi setoran tanpa bentrok policy INSERT)
   const hoDiff = diffById(prev.handovers, next.handovers);
-  for (const ho of [...hoDiff.added, ...hoDiff.updated]) {
+  for (const ho of hoDiff.added) {
     const id = toUuid(ho.id)!;
     const fromAccId = toUuid(ho.fromAccountId) || defaultCashId;
     if (!fromAccId) continue;
     await run(`Setoran Kas (${ho.handoverNo})`, () =>
-      db.from('handover_deposits').upsert({
+      db.from('handover_deposits').insert({
         id,
         handover_no: ho.handoverNo,
         stage: ho.stage,
         from_user_id: resolveUserUuid(ho.fromUserId),
-        to_user_id: ho.status !== 'menunggu' ? resolveUserUuid(ho.toUserName) : null,
+        to_user_id: null,
         from_account_id: fromAccId,
         to_account_id: toUuid(ho.toAccountId),
         system_amount: Number(ho.systemAmount || 0),
         submitted_amount: Math.max(0.01, Number(ho.submittedAmount || 0)),
-        received_amount: ho.receivedAmount ?? null,
-        difference: ho.difference ?? null,
-        difference_reason: ho.differenceReason || null,
         status: ho.status,
         submitted_at: toSqlTimestamp(ho.submittedAt),
-        confirmed_at: ho.confirmedAt ? toSqlTimestamp(ho.confirmedAt) : null,
       })
     );
   }
+  for (const ho of hoDiff.updated) {
+    const id = toUuid(ho.id)!;
+    await run(`Konfirmasi Setoran (${ho.handoverNo})`, () =>
+      db
+        .from('handover_deposits')
+        .update({
+          to_user_id: ho.status !== 'menunggu' ? resolveUserUuid(activeUser.id) : null,
+          to_account_id: toUuid(ho.toAccountId),
+          received_amount: ho.receivedAmount ?? null,
+          difference: ho.difference ?? null,
+          difference_reason: ho.differenceReason || null,
+          status: ho.status,
+          confirmed_at: ho.confirmedAt ? toSqlTimestamp(ho.confirmedAt) : new Date().toISOString(),
+        })
+        .eq('id', id)
+    );
+  }
 
-  // 19. Notifications
+  // 19. Notifications (pisahkan INSERT & UPDATE)
   const ntDiff = diffById(prev.notifications, next.notifications);
-  for (const nt of [...ntDiff.added, ...ntDiff.updated]) {
+  for (const nt of ntDiff.added) {
     const id = toUuid(nt.id)!;
     await run('Notifikasi', () =>
-      db.from('notifications').upsert({
+      db.from('notifications').insert({
         id,
         role_target: nt.roleTarget || null,
         title: nt.title,
@@ -1585,13 +1659,19 @@ export async function syncStateDiffToSupabase(
       })
     );
   }
+  for (const nt of ntDiff.updated) {
+    const id = toUuid(nt.id)!;
+    await run('Update Notifikasi', () =>
+      db.from('notifications').update({is_read: nt.isRead}).eq('id', id)
+    );
+  }
 
   // 20. Audit Logs
   const alDiff = diffById(prev.auditLogs, next.auditLogs);
   for (const al of alDiff.added) {
     const id = toUuid(al.id)!;
     await run('Audit Log', () =>
-      db.from('audit_logs').upsert({
+      db.from('audit_logs').insert({
         id,
         actor_id: resolveUserUuid(activeUser.id),
         actor_role: al.actorRole || activeUser.role,
@@ -1603,47 +1683,65 @@ export async function syncStateDiffToSupabase(
     );
   }
 
-  // 21. Backups
-  const bkDiff = diffById(prev.backups, next.backups);
-  for (const bk of [...bkDiff.added, ...bkDiff.updated]) {
-    const id = toUuid(bk.id)!;
-    await run('Backup', () =>
-      db.from('backups').upsert({
-        id,
-        label: bk.label,
-        format: bk.format || 'json-full',
-        checksum_sha256: bk.checksum || null,
-        verified: Boolean(bk.verified),
-        verified_at: bk.verifiedAt ? toSqlTimestamp(bk.verifiedAt) : null,
-        created_by: resolveUserUuid(activeUser.id),
-        created_at: toSqlTimestamp(bk.createdAt),
-      })
-    );
+  // 21. Backups (hanya Admin)
+  if (isAdminActor) {
+    const bkDiff = diffById(prev.backups, next.backups);
+    for (const bk of [...bkDiff.added, ...bkDiff.updated]) {
+      const id = toUuid(bk.id)!;
+      await run('Backup', () =>
+        db.from('backups').upsert({
+          id,
+          label: bk.label,
+          format: bk.format || 'json-full',
+          checksum_sha256: bk.checksum || null,
+          verified: Boolean(bk.verified),
+          verified_at: bk.verifiedAt ? toSqlTimestamp(bk.verifiedAt) : null,
+          created_by: resolveUserUuid(activeUser.id),
+          created_at: toSqlTimestamp(bk.createdAt),
+        })
+      );
+    }
   }
 
-  // 22. Reset Requests & Approvals
+  // 22. Reset Requests & Approvals (pisahkan INSERT & UPDATE agar Pimpinan/Petugas bisa menyetujui tanpa bentrok policy Admin)
   const rrDiff = diffById(prev.resetRequests, next.resetRequests);
+  if (isAdminActor) {
+    for (const rr of rrDiff.added) {
+      const id = toUuid(rr.id)!;
+      await run('Pengajuan Reset', () =>
+        db.from('reset_requests').insert({
+          id,
+          requested_by: resolveUserUuid(rr.requestedByName),
+          backup_id: toUuid(rr.backupId),
+          reason: rr.reason,
+          scope_summary: rr.scopeSummary,
+          expires_at: toSqlTimestamp(rr.expiresAt),
+          status: rr.status,
+          created_at: toSqlTimestamp(rr.createdAt),
+        })
+      );
+    }
+    for (const rr of rrDiff.updated) {
+      const id = toUuid(rr.id)!;
+      await run('Status Reset', () =>
+        db
+          .from('reset_requests')
+          .update({
+            status: rr.status,
+            executed_at: rr.executedAt ? toSqlTimestamp(rr.executedAt) : null,
+          })
+          .eq('id', id)
+      );
+    }
+  }
   for (const rr of [...rrDiff.added, ...rrDiff.updated]) {
     const id = toUuid(rr.id)!;
-    await run('Pengajuan Reset', () =>
-      db.from('reset_requests').upsert({
-        id,
-        requested_by: resolveUserUuid(rr.requestedByName),
-        backup_id: toUuid(rr.backupId),
-        reason: rr.reason,
-        scope_summary: rr.scopeSummary,
-        expires_at: toSqlTimestamp(rr.expiresAt),
-        status: rr.status,
-        executed_at: rr.executedAt ? toSqlTimestamp(rr.executedAt) : null,
-        created_at: toSqlTimestamp(rr.createdAt),
-      })
-    );
     const prevReq = prev.resetRequests.find((x) => x.id === rr.id);
     const prevApprovers = new Set((prevReq?.approvals ?? []).map((a) => a.approverId));
     for (const ap of rr.approvals ?? []) {
       if (!prevApprovers.has(ap.approverId)) {
         await run('Persetujuan Reset', () =>
-          db.from('reset_approvals').upsert({
+          db.from('reset_approvals').insert({
             reset_request_id: id,
             approver_id: resolveUserUuid(ap.approverId),
             approver_role: ap.approverRole,
