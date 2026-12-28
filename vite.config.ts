@@ -13,39 +13,52 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg'],
+        includeAssets: ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
-          id: '/',
+          id: './',
           name: 'Sistem Pembayaran Santri',
           short_name: 'KasSantri',
+          lang: 'id',
           description:
             'Aplikasi web responsif untuk mengelola pembayaran santri, tagihan, deposit, kas berjenjang, dan laporan pesantren.',
           theme_color: '#5B223E',
           background_color: '#FBF4F0',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           icons: [
             {
-              src: '/icon.svg',
-              sizes: 'any',
-              type: 'image/svg+xml',
+              src: 'pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/icon.svg',
+              src: 'pwa-512x512.png',
               sizes: '512x512',
-              type: 'image/svg+xml',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: 'pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
               purpose: 'maskable',
+            },
+            {
+              src: 'icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
             },
           ],
         },
         workbox: {
           // Hanya cache aset statis; data sensitif Supabase TIDAK pernah di-cache di Service Worker.
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,svg,woff,woff2}'],
-          navigateFallback: '/index.html',
+          globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
+          navigateFallback: 'index.html',
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
