@@ -31,6 +31,7 @@ import type {
 } from '../types';
 import {isSupabaseConfigured, supabase} from './supabase';
 import {EMPTY_PRODUCTION_STATE} from '../data/initialState';
+import {buildRpcPaymentPayload, canSyncAdminTableDirectly, selectTargetCashAccountId} from './paymentHelpers';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -154,18 +155,21 @@ export async function createSupabaseAuthMember(params: {
     throw new Error('Email tersebut sudah terdaftar di Supabase Authentication.');
   }
 
-  const {error: profileError} = await supabase.from('user_profiles').insert({
-    id: createdUser.id,
-    username: cleanUsername,
-    full_name: params.fullName.trim(),
-    email: cleanEmail,
-    phone: params.phone?.trim() || null,
-    role: params.role,
-    is_first_admin: false,
-    must_change_password: true,
-    is_active: true,
-    created_by: isUuid(params.actorId) ? params.actorId : null,
-  });
+  const {error: profileError} = await supabase.from('user_profiles').upsert(
+    {
+      id: createdUser.id,
+      username: cleanUsername,
+      full_name: params.fullName.trim(),
+      email: cleanEmail,
+      phone: params.phone?.trim() || null,
+      role: params.role,
+      is_first_admin: false,
+      must_change_password: true,
+      is_active: true,
+      created_by: isUuid(params.actorId) ? params.actorId : null,
+    },
+    {onConflict: 'id'}
+  );
 
   if (profileError) {
     throw new Error(`Akun Auth dibuat, tetapi gagal menyimpan profil: ${profileError.message}`);
@@ -188,6 +192,79 @@ export async function createSupabaseAuthMember(params: {
 }
 
 let cachedSettingsRowId: string | null = null;
+
+/**
+ * Mencatat pembayaran secara atomik di PostgreSQL melalui RPC `rpc_record_payment`.
+ * Aman untuk Admin maupun Petugas karena dijalankan dalam 1 transaksi database SECURITY DEFINER,
+ * sehingga tidak mungkin terjadi kasus `payments` tersimpan sementara `bills` gagal RLS.
+ */
+export async function recordPaymentViaRpc(params: {
+  studentId: string;
+  studentName: string;
+  studentNis: string;
+  cashier: UserProfile;
+  method: Payment['method'];
+  allocations: PaymentAllocation[];
+  cashDue: number;
+  depositApplied: number;
+  idempotencyKey: string;
+  transferConfirmed: boolean;
+  transferReference?: string;
+  notes?: string;
+  cashAccounts: CashAccount[];
+}): Promise<Payment> {
+  if (!supabase || !isSupabaseConfigured) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+
+  const cashAccountId = selectTargetCashAccountId(
+    params.cashAccounts,
+    params.method,
+    params.cashDue,
+    params.cashier.id
+  );
+
+  const payload = buildRpcPaymentPayload({
+    studentId: params.studentId,
+    method: params.method,
+    allocations: params.allocations,
+    cashDue: params.cashDue,
+    idempotencyKey: params.idempotencyKey,
+    transferConfirmed: params.transferConfirmed,
+    transferReference: params.transferReference,
+    cashAccountId,
+    notes: params.notes,
+  });
+
+  const {data, error} = await supabase.rpc('rpc_record_payment', payload);
+  if (error) {
+    throw new Error(error.message || 'Gagal mencatat pembayaran di Supabase.');
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+  if (!row || !row.id) {
+    throw new Error('Server tidak mengembalikan bukti transaksi pembayaran.');
+  }
+
+  return {
+    id: String(row.id),
+    receiptNo: String(row.receipt_no || ''),
+    studentId: String(row.student_id || params.studentId),
+    studentName: params.studentName,
+    studentNis: params.studentNis,
+    cashierId: String(row.cashier_id || params.cashier.id),
+    cashierName: params.cashier.fullName,
+    method: (row.method as Payment['method']) || payload.p_method,
+    cashAmount: Number(row.cash_amount ?? params.cashDue),
+    depositUsed: Number(row.deposit_used ?? params.depositApplied),
+    transferConfirmed: Boolean(row.transfer_confirmed),
+    transferReference: row.transfer_reference ? String(row.transfer_reference) : undefined,
+    idempotencyKey: String(row.idempotency_key || params.idempotencyKey),
+    status: (row.status as Payment['status']) || 'sah',
+    notes: row.notes ? String(row.notes) : undefined,
+    paidAt: String(row.paid_at || row.created_at || new Date().toISOString()),
+    allocations: params.allocations,
+  };
+}
 
 /**
  * Memuat seluruh data nyata aplikasi dari Supabase PostgreSQL.
@@ -1064,13 +1141,15 @@ export async function syncStateDiffToSupabase(
     }
   }
 
-  // 6. Students & Student Deposit Accounts
-  const sDiff = diffById(prev.students, next.students);
-  for (const s of [...sDiff.added, ...sDiff.updated]) {
-    const id = toUuid(s.id)!;
-    const qrToken = isUuid(s.qrToken) ? s.qrToken : genUuid();
-    await run(`Santri (${s.fullName})`, () =>
-      db.from('students').upsert({
+  // 6. Students & Student Deposit Accounts (Petugas read-only pada data santri)
+  const isAdminActor = canSyncAdminTableDirectly(activeUser.role);
+  if (isAdminActor) {
+    const sDiff = diffById(prev.students, next.students);
+    for (const s of [...sDiff.added, ...sDiff.updated]) {
+      const id = toUuid(s.id)!;
+      const qrToken = isUuid(s.qrToken) ? s.qrToken : genUuid();
+      const isNew = sDiff.added.some((x) => x.id === s.id);
+      const studentPayload = {
         id,
         nik: s.nik,
         nis: s.nis,
@@ -1088,15 +1167,20 @@ export async function syncStateDiffToSupabase(
         archive_reason: s.archiveReason || null,
         created_by: isUuid(activeUser.id) ? activeUser.id : null,
         updated_at: new Date().toISOString(),
-      })
-    );
-    await run(`Deposit Santri (${s.fullName})`, () =>
-      db.from('student_deposit_accounts').upsert({
-        student_id: id,
-        balance: Math.max(0, Number(s.depositBalance || 0)),
-        updated_at: new Date().toISOString(),
-      })
-    );
+      };
+      await run(`Santri (${s.fullName})`, () =>
+        isNew
+          ? db.from('students').upsert(studentPayload)
+          : db.from('students').update(studentPayload).eq('id', id)
+      );
+      await run(`Deposit Santri (${s.fullName})`, () =>
+        db.from('student_deposit_accounts').upsert({
+          student_id: id,
+          balance: Math.max(0, Number(s.depositBalance || 0)),
+          updated_at: new Date().toISOString(),
+        })
+      );
+    }
   }
 
   // 7. Monthly Rules & Bill Catalog
@@ -1163,28 +1247,56 @@ export async function syncStateDiffToSupabase(
   }
 
   // 9. Bills (jangan kirim net_amount karena GENERATED ALWAYS)
-  const bDiff = diffById(prev.bills, next.bills);
-  for (const b of [...bDiff.added, ...bDiff.updated]) {
-    const id = toUuid(b.id)!;
-    await run(`Tagihan (${b.title})`, () =>
-      db.from('bills').upsert({
-        id,
-        student_id: toUuid(b.studentId),
-        academic_year_id: toUuid(b.academicYearId),
-        category: b.category,
-        monthly_rule_id: toUuid(b.monthlyRuleId),
-        catalog_id: toUuid(b.catalogId),
-        title: b.title,
-        period_month: b.periodMonth || null,
-        base_amount: Math.max(0, Number(b.baseAmount || 0)),
-        latest_amount: Math.max(0, Number(b.latestAmount || 0)),
-        concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
-        paid_amount: Math.max(0, Number(b.paidAmount || 0)),
-        due_date: toSqlDate(b.dueDate),
-        status: b.status,
-        updated_at: new Date().toISOString(),
-      })
-    );
+  // Gunakan UPDATE untuk tagihan existing agar tidak menuntut kebijakan INSERT RLS di Postgres.
+  // Pembayaran rutin dicatat via RPC atomik `recordPaymentViaRpc` sehingga Petugas tidak menulis tabel bills langsung.
+  if (isAdminActor) {
+    const bDiff = diffById(prev.bills, next.bills);
+    for (const b of bDiff.added) {
+      const id = toUuid(b.id)!;
+      await run(`Tagihan (${b.title})`, () =>
+        db.from('bills').insert({
+          id,
+          student_id: toUuid(b.studentId),
+          academic_year_id: toUuid(b.academicYearId),
+          category: b.category,
+          monthly_rule_id: toUuid(b.monthlyRuleId),
+          catalog_id: toUuid(b.catalogId),
+          title: b.title,
+          period_month: b.periodMonth || null,
+          base_amount: Math.max(0, Number(b.baseAmount || 0)),
+          latest_amount: Math.max(0, Number(b.latestAmount || 0)),
+          concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
+          paid_amount: Math.max(0, Number(b.paidAmount || 0)),
+          due_date: toSqlDate(b.dueDate),
+          status: b.status,
+          updated_at: new Date().toISOString(),
+        })
+      );
+    }
+    for (const b of bDiff.updated) {
+      const id = toUuid(b.id)!;
+      await run(`Tagihan (${b.title})`, () =>
+        db
+          .from('bills')
+          .update({
+            student_id: toUuid(b.studentId),
+            academic_year_id: toUuid(b.academicYearId),
+            category: b.category,
+            monthly_rule_id: toUuid(b.monthlyRuleId),
+            catalog_id: toUuid(b.catalogId),
+            title: b.title,
+            period_month: b.periodMonth || null,
+            base_amount: Math.max(0, Number(b.baseAmount || 0)),
+            latest_amount: Math.max(0, Number(b.latestAmount || 0)),
+            concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
+            paid_amount: Math.max(0, Number(b.paidAmount || 0)),
+            due_date: toSqlDate(b.dueDate),
+            status: b.status,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', id)
+      );
+    }
   }
 
   // 10. Bill Nominal Changes
@@ -1209,11 +1321,12 @@ export async function syncStateDiffToSupabase(
   }
 
   // 11. Payments & Allocations (jangan kirim total_applied/total_allocated)
+  // Gunakan UPDATE untuk pembatalan existing agar tidak terbentur kebijakan INSERT RLS.
   const pDiff = diffById(prev.payments, next.payments);
-  for (const p of [...pDiff.added, ...pDiff.updated]) {
+  for (const p of pDiff.added) {
     const id = toUuid(p.id)!;
     await run(`Pembayaran (${p.receiptNo})`, () =>
-      db.from('payments').upsert({
+      db.from('payments').insert({
         id,
         receipt_no: p.receiptNo,
         student_id: toUuid(p.studentId),
@@ -1229,6 +1342,20 @@ export async function syncStateDiffToSupabase(
         paid_at: toSqlTimestamp(p.paidAt),
         cancelled_at: p.status === 'batal' ? new Date().toISOString() : null,
       })
+    );
+  }
+  for (const p of pDiff.updated) {
+    if (!isAdminActor) continue;
+    const id = toUuid(p.id)!;
+    await run(`Pembayaran (${p.receiptNo})`, () =>
+      db
+        .from('payments')
+        .update({
+          status: p.status,
+          notes: p.notes || null,
+          cancelled_at: p.status === 'batal' ? new Date().toISOString() : null,
+        })
+        .eq('id', id)
     );
   }
   for (const p of pDiff.added) {
@@ -1287,22 +1414,39 @@ export async function syncStateDiffToSupabase(
     );
   }
 
-  // 14. Cash Accounts
-  const caDiff = diffById(prev.cashAccounts, next.cashAccounts);
-  for (const ca of [...caDiff.added, ...caDiff.updated]) {
-    const id = toUuid(ca.id)!;
-    await run(`Akun Kas (${ca.label})`, () =>
-      db.from('cash_accounts').upsert({
-        id,
-        bucket_type: ca.bucketType,
-        owner_user_id: toUuid(ca.ownerUserId),
-        label: ca.label,
-        bank_name: ca.bankName || null,
-        account_number: ca.accountNumber || null,
-        opening_balance: Number(ca.openingBalance || 0),
-        current_balance: Number(ca.currentBalance || 0),
-      })
-    );
+  // 14. Cash Accounts (hanya Admin yang boleh ubah saldo akun kas langsung)
+  if (isAdminActor) {
+    const caDiff = diffById(prev.cashAccounts, next.cashAccounts);
+    for (const ca of caDiff.added) {
+      const id = toUuid(ca.id)!;
+      await run(`Akun Kas (${ca.label})`, () =>
+        db.from('cash_accounts').insert({
+          id,
+          bucket_type: ca.bucketType,
+          owner_user_id: toUuid(ca.ownerUserId),
+          label: ca.label,
+          bank_name: ca.bankName || null,
+          account_number: ca.accountNumber || null,
+          opening_balance: Number(ca.openingBalance || 0),
+          current_balance: Number(ca.currentBalance || 0),
+        })
+      );
+    }
+    for (const ca of caDiff.updated) {
+      const id = toUuid(ca.id)!;
+      await run(`Akun Kas (${ca.label})`, () =>
+        db
+          .from('cash_accounts')
+          .update({
+            label: ca.label,
+            bank_name: ca.bankName || null,
+            account_number: ca.accountNumber || null,
+            opening_balance: Number(ca.openingBalance || 0),
+            current_balance: Number(ca.currentBalance || 0),
+          })
+          .eq('id', id)
+      );
+    }
   }
 
   const defaultCashId = toUuid(next.cashAccounts[0]?.id);
