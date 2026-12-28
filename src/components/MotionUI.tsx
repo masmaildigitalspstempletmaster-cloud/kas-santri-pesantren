@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {Download, Moon, Palette, Quote, Sun, WifiOff, X} from 'lucide-react';
 import type {ThemeMode} from '../types';
 
@@ -184,27 +185,27 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-6 no-print"
+      className="fixed inset-0 z-50 flex items-end justify-center pt-14 sm:pt-12 lg:items-center lg:p-6 no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-backdrop"
+        className="absolute inset-0 bg-black/55 backdrop-blur-sm animate-backdrop"
         onClick={onClose}
       />
       <div
-        className={`relative z-10 flex w-full ${maxWidthClass} max-h-[88vh] flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border)] bg-[var(--sheet-bg)] shadow-2xl animate-sheet-up`}
+        className={`relative z-10 flex w-full ${maxWidthClass} max-h-[82dvh] lg:max-h-[86vh] flex-col rounded-t-[2rem] lg:rounded-[2rem] border border-[var(--border)] bg-[var(--sheet-bg)] shadow-2xl animate-sheet-up`}
       >
         {/* Drag Handle (HP & Tablet) */}
         <div className="flex justify-center pt-3 pb-1 lg:hidden">
           <div className="h-1.5 w-11 rounded-full bg-[var(--border-strong)]" />
         </div>
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4 shrink-0">
           <div className="min-w-0">
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)] truncate">
               {title}
@@ -222,9 +223,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4 lg:px-6 lg:py-5 pb-safe">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 lg:px-6 lg:py-5 pb-safe">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
