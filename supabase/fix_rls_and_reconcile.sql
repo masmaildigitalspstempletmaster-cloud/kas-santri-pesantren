@@ -1,0 +1,222 @@
+-- ============================================================================
+-- PERBAIKAN CEPAT RLS, RPC PEMBAYARAN, SINKRONISASI TAGIHAN & PROFIL PETUGAS
+-- Jalankan 1x di Supabase -> SQL Editor -> New query -> Run
+-- ============================================================================
+
+-- 1. Pastikan kebijakan INSERT tagihan & pembayaran tersedia (aman & idempotent)
+DROP POLICY IF EXISTS "admin_insert_bills" ON public.bills;
+CREATE POLICY "admin_insert_bills" ON public.bills FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "insert_payments_auth" ON public.payments;
+CREATE POLICY "insert_payments_auth" ON public.payments FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin() OR (public.is_petugas() AND cashier_id = auth.uid()));
+
+DROP POLICY IF EXISTS "insert_allocations_auth" ON public.payment_allocations;
+CREATE POLICY "insert_allocations_auth" ON public.payment_allocations FOR INSERT TO authenticated
+  WITH CHECK (public.current_user_role() IN ('admin', 'petugas'));
+
+-- 2. Pastikan rpc_record_payment otomatis membuat/memilih akun kas jika belum dikirim
+CREATE OR REPLACE FUNCTION public.rpc_record_payment(
+  p_student_id uuid,
+  p_method public.payment_method,
+  p_allocations jsonb,
+  p_idempotency_key text,
+  p_transfer_confirmed boolean DEFAULT false,
+  p_transfer_reference text DEFAULT NULL,
+  p_cash_account_id uuid DEFAULT NULL,
+  p_notes text DEFAULT NULL
+)
+RETURNS public.payments
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_role public.user_role := public.current_user_role();
+  v_existing public.payments;
+  v_payment public.payments;
+  v_receipt_no text;
+  v_total_cash numeric(15,2) := 0;
+  v_total_deposit numeric(15,2) := 0;
+  v_item jsonb;
+  v_bill public.bills;
+  v_alloc_cash numeric(15,2);
+  v_alloc_dep numeric(15,2);
+  v_remaining numeric(15,2);
+  v_dep_before numeric(15,2);
+  v_dep_after numeric(15,2);
+  v_cash_before numeric(15,2);
+  v_cash_after numeric(15,2);
+  v_acc public.cash_accounts;
+BEGIN
+  IF v_role NOT IN ('petugas', 'admin') THEN
+    RAISE EXCEPTION 'Akses ditolak: peran ini tidak dapat mencatat pembayaran.';
+  END IF;
+
+  SELECT * INTO v_existing FROM public.payments WHERE idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    RETURN v_existing;
+  END IF;
+
+  IF p_method = 'transfer' AND NOT p_transfer_confirmed THEN
+    RAISE EXCEPTION 'Transfer wajib dikonfirmasi sudah masuk ke rekening lembaga terlebih dahulu.';
+  END IF;
+
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_allocations)
+  LOOP
+    v_alloc_cash := COALESCE((v_item->>'amount_cash')::numeric, 0);
+    v_alloc_dep := COALESCE((v_item->>'amount_deposit')::numeric, 0);
+    IF v_alloc_cash < 0 OR v_alloc_dep < 0 OR (v_alloc_cash + v_alloc_dep) <= 0 THEN
+      RAISE EXCEPTION 'Nominal alokasi tidak valid.';
+    END IF;
+    v_total_cash := v_total_cash + v_alloc_cash;
+    v_total_deposit := v_total_deposit + v_alloc_dep;
+  END LOOP;
+
+  IF v_total_deposit > 0 THEN
+    INSERT INTO public.student_deposit_accounts (student_id, balance)
+    VALUES (p_student_id, 0) ON CONFLICT DO NOTHING;
+
+    SELECT balance INTO v_dep_before
+    FROM public.student_deposit_accounts WHERE student_id = p_student_id FOR UPDATE;
+    IF v_dep_before < v_total_deposit THEN
+      RAISE EXCEPTION 'Saldo deposit santri tidak mencukupi.';
+    END IF;
+  END IF;
+
+  v_receipt_no := 'TRX-' || to_char(now() AT TIME ZONE 'Asia/Jakarta', 'YYMMDDHH24MISS') ||
+                  '-' || upper(substr(encode(gen_random_bytes(2), 'hex'), 1, 4));
+
+  INSERT INTO public.payments (
+    receipt_no, student_id, cashier_id, method, cash_amount, deposit_used,
+    transfer_confirmed, transfer_reference, idempotency_key, notes
+  ) VALUES (
+    v_receipt_no, p_student_id, auth.uid(), p_method, v_total_cash, v_total_deposit,
+    CASE WHEN p_method = 'transfer' THEN true ELSE false END,
+    p_transfer_reference, p_idempotency_key, p_notes
+  ) RETURNING * INTO v_payment;
+
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_allocations)
+  LOOP
+    SELECT * INTO v_bill FROM public.bills
+    WHERE id = (v_item->>'bill_id')::uuid AND student_id = p_student_id FOR UPDATE;
+    IF NOT FOUND OR v_bill.status = 'batal' THEN
+      RAISE EXCEPTION 'Tagihan tidak valid atau sudah dibatalkan.';
+    END IF;
+
+    v_alloc_cash := COALESCE((v_item->>'amount_cash')::numeric, 0);
+    v_alloc_dep := COALESCE((v_item->>'amount_deposit')::numeric, 0);
+    v_remaining := v_bill.net_amount - v_bill.paid_amount;
+
+    IF (v_alloc_cash + v_alloc_dep) > v_remaining THEN
+      RAISE EXCEPTION 'Alokasi melebihi sisa kewajiban tagihan %', v_bill.title;
+    END IF;
+
+    INSERT INTO public.payment_allocations (payment_id, bill_id, amount_cash, amount_deposit)
+    VALUES (v_payment.id, v_bill.id, v_alloc_cash, v_alloc_dep);
+
+    UPDATE public.bills
+    SET paid_amount = paid_amount + v_alloc_cash + v_alloc_dep,
+        status = public.compute_bill_status(net_amount, paid_amount + v_alloc_cash + v_alloc_dep, status),
+        updated_at = now()
+    WHERE id = v_bill.id;
+  END LOOP;
+
+  IF v_total_deposit > 0 THEN
+    v_dep_after := v_dep_before - v_total_deposit;
+    UPDATE public.student_deposit_accounts SET balance = v_dep_after, updated_at = now()
+    WHERE student_id = p_student_id;
+
+    INSERT INTO public.student_deposit_ledger (
+      student_id, tx_type, amount, balance_before, balance_after,
+      ref_payment_id, reason, actor_id
+    ) VALUES (
+      p_student_id, 'pakai_tagihan', v_total_deposit, v_dep_before, v_dep_after,
+      v_payment.id, 'Penggunaan deposit pada transaksi ' || v_receipt_no, auth.uid()
+    );
+  END IF;
+
+  IF v_total_cash > 0 THEN
+    IF p_cash_account_id IS NOT NULL THEN
+      SELECT * INTO v_acc FROM public.cash_accounts WHERE id = p_cash_account_id FOR UPDATE;
+    ELSIF p_method = 'transfer' THEN
+      SELECT * INTO v_acc FROM public.cash_accounts
+      WHERE bucket_type = 'bank_pesantren' AND is_active = true
+      ORDER BY created_at ASC LIMIT 1 FOR UPDATE;
+    ELSE
+      SELECT * INTO v_acc FROM public.cash_accounts
+      WHERE owner_user_id = auth.uid()
+        AND bucket_type IN ('tunai_petugas', 'tunai_admin')
+        AND is_active = true
+      ORDER BY created_at ASC LIMIT 1 FOR UPDATE;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.cash_accounts (bucket_type, owner_user_id, label, opening_balance, current_balance)
+        VALUES (
+          CASE WHEN v_role = 'admin' THEN 'tunai_admin'::public.cash_bucket_type ELSE 'tunai_petugas'::public.cash_bucket_type END,
+          auth.uid(),
+          CASE WHEN v_role = 'admin' THEN 'Kas Tunai Admin' ELSE 'Kas Tunai Petugas' END,
+          0,
+          0
+        ) RETURNING * INTO v_acc;
+      END IF;
+    END IF;
+
+    IF v_acc.id IS NOT NULL THEN
+      IF p_method = 'transfer' AND v_acc.bucket_type <> 'bank_pesantren' THEN
+        RAISE EXCEPTION 'Pembayaran transfer wajib diarahkan ke rekening bank pesantren, bukan kas tunai.';
+      END IF;
+      v_cash_before := v_acc.current_balance;
+      v_cash_after := v_cash_before + v_total_cash;
+      UPDATE public.cash_accounts SET current_balance = v_cash_after WHERE id = v_acc.id;
+      INSERT INTO public.cash_movements (
+        cash_account_id, direction, amount, balance_before, balance_after,
+        ref_type, ref_id, notes, actor_id
+      ) VALUES (
+        v_acc.id, 'masuk', v_total_cash, v_cash_before, v_cash_after,
+        'payment', v_payment.id, 'Pembayaran santri ' || v_receipt_no, auth.uid()
+      );
+    END IF;
+  END IF;
+
+  INSERT INTO public.audit_logs (actor_id, actor_role, action, entity_table, entity_id, summary, after_data)
+  VALUES (auth.uid(), v_role, 'CATAT_PEMBAYARAN', 'payments', v_payment.id,
+          'Transaksi ' || v_receipt_no || ' sebesar ' || (v_total_cash + v_total_deposit),
+          to_jsonb(v_payment));
+
+  RETURN v_payment;
+END;
+$$;
+
+-- 3. Rekonsiliasi tagihan yang terlanjur tidak sinkron (seperti Pendaftaran 650rb)
+--    Menghitung ulang paid_amount & status berdasarkan alokasi pembayaran berstatus 'sah'
+UPDATE public.bills b
+SET paid_amount = LEAST(sub.total_paid, b.net_amount),
+    status = public.compute_bill_status(b.net_amount, LEAST(sub.total_paid, b.net_amount), b.status),
+    updated_at = now()
+FROM (
+  SELECT pa.bill_id, SUM(pa.amount_cash + pa.amount_deposit) AS total_paid
+  FROM public.payment_allocations pa
+  JOIN public.payments p ON p.id = pa.payment_id
+  WHERE p.status = 'sah'
+  GROUP BY pa.bill_id
+) sub
+WHERE b.id = sub.bill_id
+  AND b.status <> 'batal'
+  AND b.paid_amount < LEAST(sub.total_paid, b.net_amount);
+
+-- 4. Pastikan akun Auth dd6df664-3638-4682-a53b-2b5c9104cf99 terdaftar di public.user_profiles
+--    (Jika sudah ada, perannya tidak akan diubah.)
+INSERT INTO public.user_profiles (
+  id, username, full_name, email, role, is_first_admin, must_change_password, is_active
+)
+SELECT
+  u.id,
+  'petugas.' || substr(u.id::text, 1, 6),
+  'Petugas Kas',
+  COALESCE(u.email, 'masmaildigitalspstempletmaster@gmail.com'),
+  'petugas'::public.user_role,
+  false,
+  false,
+  true
+FROM auth.users u
+WHERE u.id = 'dd6df664-3638-4682-a53b-2b5c9104cf99'
+ON CONFLICT (id) DO NOTHING;
