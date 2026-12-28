@@ -7,7 +7,7 @@ import defaultHeroBgAsset from '../assets/images/pesantren_hero_bg_1798382703384
  */
 export const EMPTY_PRODUCTION_STATE: AppStateSnapshot = {
   settings: {
-    appName: 'KasSantri',
+    appName: 'PembayaranSantriDigital',
     institutionName: 'Pesantren Anda',
     institutionCode: 'PPS',
     address: 'Alamat Pesantren Belum Diatur',
@@ -64,7 +64,7 @@ export const EMPTY_PRODUCTION_STATE: AppStateSnapshot = {
  */
 export const SANDBOX_PREVIEW_STATE: AppStateSnapshot = {
   settings: {
-    appName: 'KasSantri',
+    appName: 'PembayaranSantriDigital',
     institutionName: 'Pesantren Darul Hikmah',
     institutionCode: 'PDH',
     address: 'Jl. Raya Pesantren No. 14, Bandung',
