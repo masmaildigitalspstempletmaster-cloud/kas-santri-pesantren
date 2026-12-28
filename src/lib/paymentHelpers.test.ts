@@ -5,8 +5,14 @@ import {
   buildRpcPaymentPayload,
   canSyncAdminTableDirectly,
   computeBillStatusAfterPayment,
+  isSessionNearExpiry,
+  readCachedTabProfile,
   selectTargetCashAccountId,
   shouldKeepExistingProfileOnBackgroundError,
+  shouldSkipDuplicateProfileFetch,
+  TAB_PROFILE_CACHE_KEY,
+  writeCachedTabProfile,
+  type SimpleStorageLike,
 } from './paymentHelpers';
 import type {CashAccount, UserProfile} from '../types';
 
@@ -131,4 +137,40 @@ test('buildRegisterProfileSql escapes single quotes and defaults role to petugas
   assert.match(sql, /'petugas''test@gmail.com'/);
   assert.match(sql, /'petugas'/);
   assert.match(sql, /ON CONFLICT \(id\) DO UPDATE/);
+});
+
+test('read/writeCachedTabProfile caches active user per UID and clears on null', () => {
+  const map = new Map<string, string>();
+  const storage: SimpleStorageLike = {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+
+  writeCachedTabProfile(storage, samplePetugas);
+  assert.equal(map.has(TAB_PROFILE_CACHE_KEY), true);
+  assert.deepEqual(readCachedTabProfile(storage, 'petugas-1'), samplePetugas);
+  assert.equal(readCachedTabProfile(storage, 'other-uid'), null);
+
+  writeCachedTabProfile(storage, null);
+  assert.equal(readCachedTabProfile(storage, 'petugas-1'), null);
+});
+
+test('isSessionNearExpiry detects expired and near-expiry JWTs', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(isSessionNearExpiry(1_700_000_030, now, 60), true);
+  assert.equal(isSessionNearExpiry(1_699_999_990, now, 60), true);
+  assert.equal(isSessionNearExpiry(1_700_000_300, now, 60), false);
+  assert.equal(isSessionNearExpiry(null, now, 60), false);
+});
+
+test('shouldSkipDuplicateProfileFetch deduplicates non-forced fetches for same UID', () => {
+  assert.equal(shouldSkipDuplicateProfileFetch('petugas-1', 'petugas-1', false), true);
+  assert.equal(shouldSkipDuplicateProfileFetch('petugas-1', 'petugas-1', true), false);
+  assert.equal(shouldSkipDuplicateProfileFetch('petugas-1', 'admin-1', false), false);
+  assert.equal(shouldSkipDuplicateProfileFetch(null, 'petugas-1', false), false);
 });
