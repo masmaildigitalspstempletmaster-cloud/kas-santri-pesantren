@@ -1,7 +1,8 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {QRCodeSVG} from 'qrcode.react';
 import {
   Archive,
+  BedDouble,
+  CalendarCheck2,
   CalendarRange,
   Camera,
   Check,
@@ -11,10 +12,10 @@ import {
   Layers,
   Loader2,
   Plus,
-  QrCode,
   RotateCcw,
   Search,
   Trash2,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -26,16 +27,20 @@ import type {
   UserProfile,
 } from '../types';
 import {
-  formatDateWIB,
   formatIDR,
   generateNISPreview,
-  getBillNetAmount,
-  getBillRemaining,
-  isBillOverdue,
   makeId,
 } from '../lib/format';
 import {isSupabaseConfigured, supabase} from '../lib/supabase';
-import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
+import {
+  AnimatedStatValue,
+  BottomSheet,
+  DepositAmanahIcon,
+  MagneticButton,
+  PageInfoCard,
+  SegmentedControl,
+} from './MotionUI';
+import {StudentDetailSheet} from './StudentDetailSheet';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -105,17 +110,17 @@ interface ModuleProps {
   user: UserProfile;
   onUpdate: (updater: (prev: AppStateSnapshot) => AppStateSnapshot, toast?: string) => void;
   onNavigate?: (page: NavPageId) => void;
+  onPayStudent?: (studentId: string) => void;
 }
 
 /* ==========================================================================
    HALAMAN DATA SANTRI (Petugas STRICTLY READ-ONLY!) + Detail 4 Tab
    ========================================================================== */
-export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavigate}) => {
+export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavigate, onPayStudent}) => {
   const isAdmin = user.role === 'admin';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'arsip'>('all');
   const [selected, setSelected] = useState<Student | null>(null);
-  const [detailTab, setDetailTab] = useState<'profil' | 'transaksi' | 'keringanan' | 'deposit'>('profil');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
 
@@ -345,15 +350,6 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
     setSelected(null);
   };
 
-  const selectedBills = selected ? state.bills.filter((b) => b.studentId === selected.id) : [];
-  const selectedPayments = selected ? state.payments.filter((p) => p.studentId === selected.id) : [];
-  const selectedConcessions = selected
-    ? state.concessions.filter((c) => c.studentId === selected.id)
-    : [];
-  const selectedLedger = selected
-    ? state.depositLedger.filter((d) => d.studentId === selected.id)
-    : [];
-
   return (
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
@@ -365,13 +361,28 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
             : 'Akses baca-saja (read-only) untuk melihat profil, mencari santri, dan memindai QR Code.'
         }
         stats={[
-          {label: 'Total Santri', value: filtered.length},
-          {label: 'Aktif', value: activeCount, tone: 'mint'},
-          {label: 'Arsip / Lulus', value: archivedCount, tone: 'amber'},
+          {
+            label: 'Total Santri',
+            value: <AnimatedStatValue value={filtered.length} />,
+            icon: <Users className="h-4 w-4" />,
+          },
+          {
+            label: 'Aktif',
+            value: <AnimatedStatValue value={activeCount} />,
+            tone: 'mint',
+            icon: <UserCheck className="h-4 w-4" />,
+          },
+          {
+            label: 'Arsip / Lulus',
+            value: <AnimatedStatValue value={archivedCount} />,
+            tone: 'amber',
+            icon: <Archive className="h-4 w-4" />,
+          },
           {
             label: 'Total Deposit',
-            value: formatIDR(filteredDepositTotal),
+            value: <AnimatedStatValue value={filteredDepositTotal} formatter={formatIDR} />,
             tone: 'plum',
+            icon: <DepositAmanahIcon className="h-4 w-4" />,
           },
         ]}
         action={
@@ -438,15 +449,9 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
                   <tr
                     key={s.id}
                     tabIndex={0}
-                    onClick={() => {
-                      setSelected(s);
-                      setDetailTab('profil');
-                    }}
+                    onClick={() => setSelected(s)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        setSelected(s);
-                        setDetailTab('profil');
-                      }
+                      if (e.key === 'Enter') setSelected(s);
                     }}
                     className="interactive-row"
                   >
@@ -526,208 +531,17 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
         </div>
       </div>
 
-      {/* Bottom Sheet Detail Santri — 4 TAB (Profil, Transaksi, Keringanan, Deposit) */}
-      <BottomSheet
-        open={Boolean(selected)}
+      {/* Panel Detail Santri Terpadu — 4 TAB dengan Tinggi Tetap & Scroll Internal */}
+      <StudentDetailSheet
+        student={selected}
+        state={state}
+        user={user}
         onClose={() => setSelected(null)}
-        title={selected?.fullName ?? ''}
-        subtitle={selected ? `${selected.nis} · ${classMap.get(selected.classId) ?? '-'} · ${roomMap.get(selected.roomId) ?? '-'}` : ''}
-      >
-        {selected && (
-          <div className="space-y-4">
-            <SegmentedControl
-              ariaLabel="Tab detail santri"
-              size="sm"
-              value={detailTab}
-              onChange={setDetailTab}
-              fullWidthOnMobile
-              options={[
-                {id: 'profil', label: 'Profil'},
-                {id: 'transaksi', label: 'Transaksi'},
-                {id: 'keringanan', label: 'Keringanan'},
-                {id: 'deposit', label: 'Deposit'},
-              ]}
-            />
-
-            {detailTab === 'profil' && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
-                  {selected.photoUrl ? (
-                    <img
-                      src={selected.photoUrl}
-                      alt={selected.fullName}
-                      className="h-24 w-24 shrink-0 rounded-2xl object-cover border border-[var(--border-strong)] shadow-sm"
-                    />
-                  ) : null}
-                  <div className="rounded-2xl bg-white p-2.5 shadow-sm shrink-0">
-                    <QRCodeSVG value={`SANTRI:${selected.qrToken}`} size={86} />
-                  </div>
-                  <div className="text-center sm:text-left min-w-0">
-                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
-                      <QrCode className="h-3.5 w-3.5 text-[var(--accent-primary)]" /> QR Identitas Aman
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Token QR tidak memuat nominal tagihan atau data keuangan sensitif.
-                    </p>
-                    <p className="mt-1 font-mono text-[11px] text-[var(--text-secondary)]">{selected.nis}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <InfoRow label="NIK" value={selected.nik} mono />
-                  <InfoRow label="Jenis Kelamin" value={selected.gender === 'L' ? 'Laki-laki' : 'Perempuan'} />
-                  <InfoRow label="Kelas" value={classMap.get(selected.classId) ?? '-'} />
-                  <InfoRow label="Kamar" value={roomMap.get(selected.roomId) ?? '-'} />
-                  <InfoRow label="Tahun Masuk" value={String(selected.entryYear)} mono />
-                  <InfoRow label="Status" value={selected.status} />
-                  <InfoRow label="Wali Santri" value={selected.guardianName || '-'} />
-                  <InfoRow label="Telepon Wali" value={selected.guardianPhone || '-'} mono />
-                  <div className="sm:col-span-2">
-                    <InfoRow label="Alamat" value={selected.address || '-'} />
-                  </div>
-                </div>
-
-                {selected.status === 'aktif' && onNavigate && (user.role === 'petugas' || user.role === 'admin') && (
-                  <MagneticButton
-                    variant="mint"
-                    className="w-full"
-                    onClick={() => {
-                      setSelected(null);
-                      onNavigate('pembayaran');
-                    }}
-                  >
-                    Lanjut ke Pembayaran Santri
-                  </MagneticButton>
-                )}
-              </div>
-            )}
-
-            {detailTab === 'transaksi' && (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
-                    Daftar Tagihan ({selectedBills.length})
-                  </h3>
-                  <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
-                    {selectedBills.length === 0 ? (
-                      <p className="p-4 text-xs text-[var(--text-muted)] text-center">Belum ada tagihan.</p>
-                    ) : (
-                      selectedBills.map((b) => {
-                        const rem = getBillRemaining(b);
-                        return (
-                          <div key={b.id} className="p-3 flex items-center justify-between gap-3 text-xs">
-                            <div className="min-w-0">
-                              <div className="font-medium text-[var(--text-primary)] truncate">
-                                {b.title} {b.periodMonth ? `· ${b.periodMonth}` : ''}
-                              </div>
-                              <div className="text-[var(--text-muted)]">
-                                Jatuh tempo {b.dueDate}
-                                {isBillOverdue(b) ? ' · Tunggakan' : ''}
-                              </div>
-                            </div>
-                            <div className="text-right font-mono tabular-nums shrink-0">
-                              <div className="font-semibold text-[var(--text-primary)]">
-                                {formatIDR(getBillNetAmount(b))}
-                              </div>
-                              <div className={rem > 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-mint)]'}>
-                                {rem > 0 ? `Sisa ${formatIDR(rem)}` : 'Lunas'}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
-                    Riwayat Pembayaran ({selectedPayments.length})
-                  </h3>
-                  <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
-                    {selectedPayments.length === 0 ? (
-                      <p className="p-4 text-xs text-[var(--text-muted)] text-center">Belum ada pembayaran.</p>
-                    ) : (
-                      selectedPayments.map((p) => (
-                        <div key={p.id} className="p-3 flex items-center justify-between gap-3 text-xs">
-                          <div>
-                            <div className="font-mono font-medium">{p.receiptNo}</div>
-                            <div className="text-[var(--text-muted)]">
-                              {formatDateWIB(p.paidAt, true)} · {p.method} · {p.status}
-                            </div>
-                          </div>
-                          <div className="font-mono font-semibold tabular-nums">
-                            {formatIDR(p.cashAmount + p.depositUsed)}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {detailTab === 'keringanan' && (
-              <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
-                {selectedConcessions.length === 0 ? (
-                  <p className="p-6 text-xs text-[var(--text-muted)] text-center">
-                    Belum ada keringanan aktif pada santri ini.
-                  </p>
-                ) : (
-                  selectedConcessions.map((c) => (
-                    <div key={c.id} className="p-3.5 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-[var(--text-primary)]">{c.billName}</span>
-                        <span className="font-mono font-bold text-[var(--accent-mint)]">
-                          {c.concessionType === 'persentase' ? `${c.value}% (dari nominal terbaru)` : formatIDR(c.value)}
-                        </span>
-                      </div>
-                      <p className="text-[var(--text-muted)]">{c.notes}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-
-            {detailTab === 'deposit' && (
-              <div className="space-y-3">
-                <div className="rounded-2xl bg-[var(--accent-mint-soft)] p-4 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs text-[var(--text-secondary)]">Saldo Deposit Tersedia</div>
-                    <div className="mt-0.5 font-mono text-2xl font-bold tabular-nums text-[var(--accent-mint)]">
-                      {formatIDR(selected.depositBalance)}
-                    </div>
-                  </div>
-                  <DepositAmanahIcon className="h-8 w-8 text-[var(--accent-mint)]" />
-                </div>
-                <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
-                  {selectedLedger.length === 0 ? (
-                    <p className="p-4 text-xs text-[var(--text-muted)] text-center">
-                      Belum ada mutasi deposit untuk santri ini.
-                    </p>
-                  ) : (
-                    selectedLedger.map((d) => (
-                      <div key={d.id} className="p-3 text-xs space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium capitalize text-[var(--text-primary)]">
-                            {d.txType.replaceAll('_', ' ')}
-                          </span>
-                          <span className="font-mono font-bold tabular-nums text-[var(--accent-mint)]">
-                            {formatIDR(d.amount)}
-                          </span>
-                        </div>
-                        <div className="text-[var(--text-muted)]">{d.reason}</div>
-                        <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                          Saldo: {formatIDR(d.balanceBefore)} → {formatIDR(d.balanceAfter)}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </BottomSheet>
+        onPayStudent={
+          onPayStudent ??
+          (onNavigate ? () => onNavigate('pembayaran') : undefined)
+        }
+      />
 
       {/* Bottom Sheet Form Tambah / Edit Santri (HANYA ADMIN) */}
       <BottomSheet
@@ -1016,9 +830,14 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
         title="Kelas dan Kamar"
         description="Menghapus kelas/kamar hanya menyembunyikannya dari pilihan formulir santri baru; data santri & tagihan yang sudah ada tetap aman."
         stats={[
-          {label: 'Kelas Aktif', value: activeClasses.length},
-          {label: 'Kamar Aktif', value: activeRooms.length},
-          {label: 'Santri Aktif', value: state.students.filter((s) => s.status === 'aktif').length, tone: 'mint'},
+          {label: 'Kelas Aktif', value: activeClasses.length, icon: <Layers className="h-4 w-4" />},
+          {label: 'Kamar Aktif', value: activeRooms.length, icon: <BedDouble className="h-4 w-4" />},
+          {
+            label: 'Santri Aktif',
+            value: state.students.filter((s) => s.status === 'aktif').length,
+            tone: 'mint',
+            icon: <UserCheck className="h-4 w-4" />,
+          },
         ]}
       />
 
@@ -1204,11 +1023,12 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
         title="Tahun Ajaran"
         description="Pengelompokan periode tagihan dan laporan tanpa mengubah riwayat tahun ajaran sebelumnya."
         stats={[
-          {label: 'Total Tahun Ajaran', value: state.academicYears.length},
+          {label: 'Total Tahun Ajaran', value: state.academicYears.length, icon: <CalendarRange className="h-4 w-4" />},
           {
             label: 'Tahun Aktif',
             value: state.academicYears.find((a) => a.isActive)?.name ?? '-',
             tone: 'mint',
+            icon: <CalendarCheck2 className="h-4 w-4" />,
           },
         ]}
       />
