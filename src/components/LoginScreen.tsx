@@ -442,7 +442,8 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
         </div>
 
         <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          Salin SQL di atas dan jalankan di <strong>Supabase SQL Editor</strong> (ubah <code className="font-mono">&apos;petugas&apos;</code> menjadi <code className="font-mono">&apos;admin&apos;</code> atau <code className="font-mono">&apos;pimpinan&apos;</code> jika perlu), lalu tekan <strong>Cek Ulang Profil</strong>.
+          Salin SQL di atas dan jalankan di <strong>Supabase SQL Editor</strong> lalu tekan <strong>Cek Ulang Profil</strong>.
+          Agar tidak perlu menjalankan SQL untuk setiap anggota baru, jalankan file <code className="font-mono">supabase/fix_rls_and_reconcile.sql</code> 1x agar akun baru otomatis terdaftar.
         </p>
 
         <div className="flex flex-wrap gap-2.5 pt-1">
