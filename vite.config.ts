@@ -7,7 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
-    base: '/kas-santri-pesantren/',
+    base: process.env.GITHUB_ACTIONS === 'true' ? '/kas-santri-pesantren/' : '/',
     plugins: [
       react(),
       tailwindcss(),
