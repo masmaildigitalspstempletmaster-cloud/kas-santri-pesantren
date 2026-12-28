@@ -1,4 +1,5 @@
 import type {AppStateSnapshot} from '../types';
+import defaultHeroBgAsset from '../assets/images/pesantren_hero_bg_1798382703384.jpg';
 
 /**
  * State kosong bersih (sesuai aturan produksi: TANPA data dummy).
@@ -18,12 +19,12 @@ export const EMPTY_PRODUCTION_STATE: AppStateSnapshot = {
     defaultTheme: 'dark-plum',
     primaryColor: '#F27B66',
     secondaryColor: '#46DF8B',
-    heroImageUrl: '/src/assets/images/pesantren_hero_bg_1798382703384.jpg',
+    heroImageUrl: defaultHeroBgAsset,
     heroImageGallery: [
       {
         id: 'hero-default-1',
         label: 'Pelataran Pesantren Fajar',
-        url: '/src/assets/images/pesantren_hero_bg_1798382703384.jpg',
+        url: defaultHeroBgAsset,
         isDefault: true,
         createdAt: '2026-12-01T00:00:00.000Z',
       },
@@ -75,12 +76,12 @@ export const SANDBOX_PREVIEW_STATE: AppStateSnapshot = {
     defaultTheme: 'dark-plum',
     primaryColor: '#F27B66',
     secondaryColor: '#46DF8B',
-    heroImageUrl: '/src/assets/images/pesantren_hero_bg_1798382703384.jpg',
+    heroImageUrl: defaultHeroBgAsset,
     heroImageGallery: [
       {
         id: 'hero-default-1',
         label: 'Pelataran Pesantren Fajar',
-        url: '/src/assets/images/pesantren_hero_bg_1798382703384.jpg',
+        url: defaultHeroBgAsset,
         isDefault: true,
         createdAt: '2026-12-01T00:00:00.000Z',
       },
