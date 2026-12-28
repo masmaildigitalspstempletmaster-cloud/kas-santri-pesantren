@@ -468,26 +468,28 @@
   }
 }
 
-.input-pill {
-  width: 100%;
-  min-height: 42px;
-  border-radius: 0.875rem;
-  border: 1px solid var(--border);
-  background-color: var(--surface-muted);
-  color: var(--text-primary);
-  padding: 0.5rem 0.9rem;
-  font-size: 0.875rem;
-}
+@layer components {
+  .input-pill {
+    width: 100%;
+    min-height: 42px;
+    border-radius: 0.875rem;
+    border: 1px solid var(--border);
+    background-color: var(--surface-muted);
+    color: var(--text-primary);
+    padding: 0.5rem 0.9rem;
+    font-size: 0.875rem;
+  }
 
-.input-pill::placeholder {
-  color: var(--text-muted);
-}
+  .input-pill::placeholder {
+    color: var(--text-muted);
+  }
 
-.input-pill:focus {
-  outline: none;
-  border-color: var(--accent-primary);
-  background-color: var(--surface-solid);
-  box-shadow: 0 0 0 3px var(--accent-primary-soft);
+  .input-pill:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    background-color: var(--surface-solid);
+    box-shadow: 0 0 0 3px var(--accent-primary-soft);
+  }
 }
 
 .theme-dark input[type="date"]::-webkit-calendar-picker-indicator,
@@ -609,6 +611,48 @@
 
 .animate-backdrop-out {
   animation: backdropFadeOut 200ms ease-in-out both;
+}
+
+/* Warning highlight & gentle shake for skipped/missing required fields */
+@keyframes warningPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(242, 123, 102, 0.35), 0 0 22px -4px rgba(242, 123, 102, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 184, 77, 0.45), 0 0 28px -2px rgba(242, 123, 102, 0.72);
+  }
+}
+
+@keyframes gentleShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+
+.warning-highlight {
+  border-color: var(--accent-primary) !important;
+  animation: gentleShake 340ms ease-in-out, warningPulse 1.3s ease-in-out infinite;
+}
+
+/* Branded app loader & saving shimmer */
+@keyframes loaderShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes loaderFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-4px) scale(1.03); }
+}
+
+.animate-loader-shimmer {
+  animation: loaderShimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-loader-float {
+  animation: loaderFloat 2.2s ease-in-out infinite;
 }
 
 .pb-safe {
