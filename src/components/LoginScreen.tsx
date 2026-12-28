@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type {AmbienceMode, UserRole} from '../types';
 import {supabase, isSupabaseConfigured} from '../lib/supabase';
+import {buildRegisterProfileSql} from '../lib/paymentHelpers';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {AsyncButton} from './ActionFeedback';
 
@@ -367,12 +368,24 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
   onLogout,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
+  const registerSql = buildRegisterProfileSql(userId, email, 'petugas');
 
   const handleCopy = () => {
     try {
       navigator.clipboard.writeText(userId);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopySql = () => {
+    try {
+      navigator.clipboard.writeText(registerSql);
+      setCopiedSql(true);
+      window.setTimeout(() => setCopiedSql(false), 1800);
     } catch {
       // ignore
     }
@@ -390,7 +403,7 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
               Profil Akun Belum Terdaftar
             </h1>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Login Supabase berhasil untuk <strong className="font-mono">{email}</strong>, namun data peran Anda belum
+              Login Supabase berhasil untuk <strong className="font-mono break-all">{email}</strong>, namun data peran Anda belum
               ditemukan di tabel <code className="font-mono">public.user_profiles</code>.
             </p>
           </div>
@@ -411,10 +424,25 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
           <div className="font-mono text-xs text-[var(--text-primary)] break-all">{userId}</div>
         </div>
 
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)]">SQL Cepat untuk Admin (Supabase SQL Editor)</span>
+            <button
+              type="button"
+              onClick={handleCopySql}
+              className="inline-flex items-center gap-1 rounded-lg bg-[var(--surface-solid)] border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] cursor-pointer hover:border-[var(--border-strong)]"
+            >
+              {copiedSql ? <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-mint)]" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copiedSql ? 'SQL Tersalin' : 'Salin SQL'}</span>
+            </button>
+          </div>
+          <pre className="max-h-40 overflow-auto rounded-xl bg-[var(--surface-solid)] border border-[var(--border)] p-2.5 font-mono text-[10px] leading-relaxed text-[var(--text-primary)] whitespace-pre-wrap break-all">
+            {registerSql}
+          </pre>
+        </div>
+
         <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-          Minta Admin menambahkan akun ini ke tabel <code className="font-mono">public.user_profiles</code> di Supabase
-          SQL Editor (dengan peran <strong>admin</strong>, <strong>pimpinan</strong>, atau <strong>petugas</strong>)
-          menggunakan UID di atas, lalu tekan <strong>Cek Ulang</strong>.
+          Salin SQL di atas dan jalankan di <strong>Supabase SQL Editor</strong> (ubah <code className="font-mono">&apos;petugas&apos;</code> menjadi <code className="font-mono">&apos;admin&apos;</code> atau <code className="font-mono">&apos;pimpinan&apos;</code> jika perlu), lalu tekan <strong>Cek Ulang Profil</strong>.
         </p>
 
         <div className="flex flex-wrap gap-2.5 pt-1">
