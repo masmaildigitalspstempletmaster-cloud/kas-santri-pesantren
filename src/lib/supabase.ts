@@ -6,29 +6,30 @@ const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 /**
- * Isolasi Sesi Multi-Tab:
- * Menggunakan `window.sessionStorage` (bukan `localStorage`) agar dua tab browser
- * yang dibuka bersamaan dapat memakai akun/peran berbeda (mis. Tab 1 Admin, Tab 2 Petugas)
- * tanpa sesi atau hak akses saling menimpa.
+ * Penyimpanan Sesi Persisten (Opsi C):
+ * Menggunakan `window.localStorage` agar sesi login Supabase tetap tersimpan ketika
+ * aplikasi PWA Android ditutup, browser ditutup, atau HP di-restart.
+ * Password pengguna TIDAK pernah disimpan — hanya token sesi resmi Supabase yang
+ * diperbarui otomatis (`autoRefreshToken: true`).
  */
-const perTabStorage = {
+const persistentStorage = {
   getItem: (key: string): string | null => {
     try {
-      return typeof window !== 'undefined' ? window.sessionStorage.getItem(key) : null;
+      return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
     } catch {
       return null;
     }
   },
   setItem: (key: string, value: string): void => {
     try {
-      if (typeof window !== 'undefined') window.sessionStorage.setItem(key, value);
+      if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
     } catch {
       // ignore storage errors
     }
   },
   removeItem: (key: string): void => {
     try {
-      if (typeof window !== 'undefined') window.sessionStorage.removeItem(key);
+      if (typeof window !== 'undefined') window.localStorage.removeItem(key);
     } catch {
       // ignore storage errors
     }
@@ -38,7 +39,7 @@ const perTabStorage = {
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
-        storage: perTabStorage,
+        storage: persistentStorage,
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
