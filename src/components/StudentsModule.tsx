@@ -714,6 +714,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
    HALAMAN KELAS & KAMAR (+ Utilitas Kenaikan Kelas Massal Opsional)
    ========================================================================== */
 export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+  const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
   const [newClass, setNewClass] = useState('');
   const [newRoom, setNewRoom] = useState('');
@@ -738,26 +739,44 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   }, [activeClasses, fromCls, toCls]);
 
   const addClass = () => {
-    if (!isAdmin || !newClass.trim()) return;
+    if (!isAdmin) return;
+    const trimmed = newClass.trim();
+    if (!trimmed) {
+      notify('Isi nama kelas terlebih dahulu sebelum menambahkan.', 'error');
+      return;
+    }
+    if (state.classes.some((c) => c.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      notify(`Nama kelas "${trimmed}" sudah ada. Gunakan nama lain.`, 'error');
+      return;
+    }
     onUpdate((prev) => ({
       ...prev,
       classes: [
         ...prev.classes,
-        {id: makeId('cls'), name: newClass.trim(), code: newClass.trim().slice(0, 3).toUpperCase(), isActive: true},
+        {id: makeId('cls'), name: trimmed, code: trimmed.slice(0, 3).toUpperCase(), isActive: true},
       ],
-    }), 'Kelas baru ditambahkan.');
+    }), `Kelas "${trimmed}" berhasil ditambahkan.`);
     setNewClass('');
   };
 
   const addRoom = () => {
-    if (!isAdmin || !newRoom.trim()) return;
+    if (!isAdmin) return;
+    const trimmed = newRoom.trim();
+    if (!trimmed) {
+      notify('Isi nama kamar terlebih dahulu sebelum menambahkan.', 'error');
+      return;
+    }
+    if (state.rooms.some((r) => r.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      notify(`Nama kamar "${trimmed}" sudah ada. Gunakan nama lain.`, 'error');
+      return;
+    }
     onUpdate((prev) => ({
       ...prev,
       rooms: [
         ...prev.rooms,
-        {id: makeId('rm'), name: newRoom.trim(), code: newRoom.trim().slice(0, 3).toUpperCase(), isActive: true},
+        {id: makeId('rm'), name: trimmed, code: trimmed.slice(0, 3).toUpperCase(), isActive: true},
       ],
-    }), 'Kamar baru ditambahkan.');
+    }), `Kamar "${trimmed}" berhasil ditambahkan.`);
     setNewRoom('');
   };
 
@@ -818,7 +837,20 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   };
 
   const promoteClass = () => {
-    if (!isAdmin || !fromCls || !toCls || fromCls === toCls) return;
+    if (!isAdmin) return;
+    if (!fromCls || !toCls) {
+      notify('Pilih kelas asal dan kelas tujuan terlebih dahulu.', 'error');
+      return;
+    }
+    if (fromCls === toCls) {
+      notify('Kelas asal dan kelas tujuan tidak boleh sama. Pilih kelas tujuan yang berbeda.', 'error');
+      return;
+    }
+    const movingCount = state.students.filter((s) => s.status === 'aktif' && s.classId === fromCls).length;
+    if (movingCount === 0) {
+      notify('Tidak ada santri aktif di kelas asal yang dipilih.', 'info');
+      return;
+    }
     onUpdate((prev) => {
       const count = prev.students.filter((s) => s.status === 'aktif' && s.classId === fromCls).length;
       return {
