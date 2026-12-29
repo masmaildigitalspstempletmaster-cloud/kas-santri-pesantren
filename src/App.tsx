@@ -33,6 +33,8 @@ import type {
 import {isSupabaseConfigured, supabase} from './lib/supabase';
 import {loadStateFromSupabase, recordPaymentViaRpc, syncStateDiffToSupabase} from './lib/supabaseSync';
 import {
+  getLocalTodayISO,
+  isAcademicYearExpired,
   isSessionNearExpiry,
   readCachedTabProfile,
   resolveAppBrandName,
@@ -40,6 +42,7 @@ import {
   shouldSkipDuplicateProfileFetch,
   writeCachedTabProfile,
 } from './lib/paymentHelpers';
+import {makeId} from './lib/format';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {
   BottomSheet,
@@ -167,6 +170,9 @@ const AppShell: React.FC = () => {
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [preselectedPaymentStudentId, setPreselectedPaymentStudentId] = useState<string | null>(null);
+  const [preselectedConcessionStudentId, setPreselectedConcessionStudentId] = useState<string | null>(null);
+  const [focusPeriodList, setFocusPeriodList] = useState(false);
+  const handledExpiredYearIdsRef = useRef<Set<string>>(new Set());
   const appBrandName = resolveAppBrandName(state.settings.appName);
 
   // Isolasi multi-tab: setiap tab menyimpan peran & halaman di sessionStorage sendiri
@@ -691,7 +697,9 @@ const AppShell: React.FC = () => {
 
   const currentMenu = allowedMenus.find((m) => m.id === page) ?? allowedMenus[0];
   const unreadCount = state.notifications.filter((n) => (!n.roleTarget || n.roleTarget === role) && !n.isRead).length;
-  const activeYearName = state.academicYears.find((y) => y.isActive)?.name ?? '2026/2027';
+  const activeYear = state.academicYears.find((y) => y.isActive);
+  const activeYearLabel = activeYear ? `Tahun Ajaran ${activeYear.name}` : 'Tanpa Periode Aktif';
+  const activeYearShortLabel = activeYear ? `TA ${activeYear.name}` : 'Tanpa Periode';
 
   const userInitials = activeUser.fullName
     .split(' ')
@@ -758,6 +766,53 @@ const AppShell: React.FC = () => {
     navigateTo('pembayaran');
   };
 
+  const navigateToConcessionForStudent = (studentId: string) => {
+    setPreselectedConcessionStudentId(studentId);
+    navigateTo('keringanan');
+  };
+
+  // Nonaktifkan otomatis periode aktif yang masa berlakunya sudah habis & beri notifikasi Admin
+  useEffect(() => {
+    if (isSupabaseConfigured && (!authProfile || authProfile.role !== 'admin' || dataLoading)) return;
+    if (!isSupabaseConfigured && (!previewLoggedIn || role !== 'admin')) return;
+
+    const todayISO = getLocalTodayISO();
+    const expiredActive = state.academicYears.find((y) => y.isActive && isAcademicYearExpired(y, todayISO));
+    if (!expiredActive) return;
+    if (handledExpiredYearIdsRef.current.has(expiredActive.id)) return;
+    handledExpiredYearIdsRef.current.add(expiredActive.id);
+
+    const notifBody = `Masa periode ${expiredActive.name} sudah habis. Untuk memaksimalkan pendataan, silakan pilih kembali periode yang akan diaktifkan.`;
+    handleUpdate((prev) => {
+      const hasNotif = prev.notifications.some(
+        (n) => n.title === 'Masa Periode Berakhir' && n.body === notifBody
+      );
+      return {
+        ...prev,
+        activeYearId: prev.activeYearId === expiredActive.id ? '' : prev.activeYearId,
+        academicYears: prev.academicYears.map((y) =>
+          y.id === expiredActive.id ? {...y, isActive: false} : y
+        ),
+        notifications: hasNotif
+          ? prev.notifications
+          : [
+              {
+                id: makeId('ntf'),
+                roleTarget: 'admin',
+                title: 'Masa Periode Berakhir',
+                body: notifBody,
+                linkPage: 'tahun_ajaran',
+                isRead: false,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.notifications,
+            ],
+      };
+    });
+    notify(`Masa periode ${expiredActive.name} telah berakhir dan dinonaktifkan otomatis.`, 'info');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.academicYears, authProfile?.id, authProfile?.role, dataLoading, previewLoggedIn, role]);
+
   const handleRecordPayment = async (input: RecordPaymentInput) => {
     if (!authProfile) {
       throw new Error('Sesi pengguna tidak aktif. Silakan masuk ulang.');
@@ -791,16 +846,33 @@ const AppShell: React.FC = () => {
             onUpdate={handleUpdate}
             onNavigate={navigateTo}
             onPayStudent={navigateToPaymentForStudent}
+            onAddConcession={navigateToConcessionForStudent}
           />
         );
       case 'kelas_kamar':
         return <KelasKamarPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'tahun_ajaran':
-        return <TahunAjaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+        return (
+          <TahunAjaranPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            focusPeriodList={focusPeriodList}
+            onConsumeFocusPeriodList={() => setFocusPeriodList(false)}
+          />
+        );
       case 'tagihan':
         return <TagihanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'keringanan':
-        return <KeringananPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+        return (
+          <KeringananPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            preselectedConcessionStudentId={preselectedConcessionStudentId}
+            onConsumePreselectedConcessionStudent={() => setPreselectedConcessionStudentId(null)}
+          />
+        );
       case 'pembayaran':
         return (
           <PembayaranPage
@@ -843,7 +915,19 @@ const AppShell: React.FC = () => {
           />
         );
       case 'pemberitahuan':
-        return <NotifikasiPage state={state} user={activeUser} onUpdate={handleUpdate} onNavigate={navigateTo} />;
+        return (
+          <NotifikasiPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            onNavigate={(target) => {
+              if (target === 'tahun_ajaran') {
+                setFocusPeriodList(true);
+              }
+              navigateTo(target);
+            }}
+          />
+        );
       case 'audit':
         return <AuditPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'profil':
@@ -1048,7 +1132,7 @@ const AppShell: React.FC = () => {
                   {appBrandName}
                 </div>
                 <div className="text-[10px] text-[var(--text-muted)] truncate">
-                  {state.settings.institutionCode} · TA {activeYearName}
+                  {state.settings.institutionCode} · {activeYearShortLabel}
                 </div>
               </div>
             )}
@@ -1160,7 +1244,7 @@ const AppShell: React.FC = () => {
                 </span>
                 <div>
                   <div className="font-display text-sm font-bold text-[var(--text-primary)]">{appBrandName}</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">TA {activeYearName}</div>
+                  <div className="text-[10px] text-[var(--text-muted)]">{activeYearShortLabel}</div>
                 </div>
               </div>
               <button
@@ -1194,14 +1278,20 @@ const AppShell: React.FC = () => {
         {/* MOBILE HEADER (< 768px) */}
         <header className="sticky top-0 z-20 md:hidden border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md no-print">
           <div className="flex h-14 items-center justify-between px-4">
-            <button
-              type="button"
-              onClick={() => setMenuSheetOpen(true)}
-              aria-label="Buka menu"
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
+            {isSupabaseConfigured && authProfile ? (
+              <button
+                type="button"
+                onClick={() => void hydrateFromSupabase(authProfile, true)}
+                disabled={dataLoading || syncing}
+                aria-label="Sinkronkan data dari Supabase"
+                title={syncing ? 'Menyimpan ke Supabase...' : 'Muat ulang data dari Supabase'}
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={`h-5 w-5 ${dataLoading || syncing ? 'animate-spin text-[var(--accent-primary)]' : ''}`} />
+              </button>
+            ) : (
+              <span className="h-10 w-10 shrink-0" aria-hidden="true" />
+            )}
 
             <button
               type="button"
@@ -1237,7 +1327,7 @@ const AppShell: React.FC = () => {
               {currentMenu?.label ?? 'Dashboard'}
             </h2>
             <p className="text-[11px] text-[var(--text-muted)] truncate hidden xl:block">
-              {state.settings.institutionName} · Tahun Ajaran {activeYearName}
+              {state.settings.institutionName} · {activeYearLabel}
             </p>
           </div>
 
@@ -1311,7 +1401,7 @@ const AppShell: React.FC = () => {
 
         {/* FOOTER DESKTOP & TABLET */}
         <footer className="hidden md:block border-t border-[var(--border)] py-3.5 text-center text-xs text-[var(--text-muted)] no-print">
-          {state.settings.institutionName} · Tahun Ajaran {activeYearName} ·{' '}
+          {state.settings.institutionName} · {activeYearLabel} ·{' '}
           {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Pratinjau Lokal (SQL produksi siap dipasang)'}
         </footer>
       </div>
@@ -1364,13 +1454,9 @@ const AppShell: React.FC = () => {
         open={menuSheetOpen}
         onClose={() => setMenuSheetOpen(false)}
         title="Menu Aplikasi"
-        subtitle={`${activeUser.fullName} · Peran ${role} · Tahun Ajaran ${activeYearName}`}
+        subtitle={`${activeUser.fullName} · Peran ${role} · ${activeYearLabel}`}
       >
         <div className="space-y-5">
-          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
-            <div className="text-xs font-semibold text-[var(--text-secondary)]">Appearance &amp; Ambience</div>
-            <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact={false} />
-          </div>
 
           {!isSupabaseConfigured && (
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
@@ -1429,20 +1515,12 @@ const AppShell: React.FC = () => {
             </div>
           ))}
 
+          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">Appearance &amp; Ambience</div>
+            <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact={false} />
+          </div>
+
           <div className="flex flex-wrap justify-center gap-2">
-            {isSupabaseConfigured && authProfile && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuSheetOpen(false);
-                  void hydrateFromSupabase(authProfile, true);
-                }}
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${dataLoading || syncing ? 'animate-spin' : ''}`} />
-                <span>Sinkronkan Data</span>
-              </button>
-            )}
             <PWAInstallButton />
           </div>
 
