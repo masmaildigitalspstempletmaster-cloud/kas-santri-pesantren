@@ -330,6 +330,7 @@ interface SegmentedControlProps<T extends string> {
   ariaLabel: string;
   size?: 'sm' | 'md';
   fullWidthOnMobile?: boolean;
+  responsiveGrid?: boolean;
   className?: string;
 }
 
@@ -340,6 +341,7 @@ export function SegmentedControl<T extends string>({
   ariaLabel,
   size = 'md',
   fullWidthOnMobile = false,
+  responsiveGrid = false,
   className = '',
 }: SegmentedControlProps<T>) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -378,6 +380,100 @@ export function SegmentedControl<T extends string>({
         ? 'px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs min-h-[34px]'
         : 'px-3 py-1.5 text-xs min-h-[34px]'
       : 'px-3.5 sm:px-4 py-2 text-xs sm:text-[13px] min-h-[38px]';
+
+  if (responsiveGrid) {
+    return (
+      <div className={className}>
+        <div
+          role="tablist"
+          aria-label={ariaLabel}
+          className="grid grid-cols-2 gap-2 md:hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-2"
+        >
+          {options.map((opt) => {
+            const active = value === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onChange(opt.id)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold text-center leading-tight cursor-pointer transition-all min-h-[42px] ${
+                  active
+                    ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] shadow-sm'
+                    : 'bg-[var(--surface-solid)]/60 border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {opt.icon}
+                <span className="break-words">{opt.label}</span>
+                {opt.badge !== undefined && (
+                  <span
+                    className={`font-mono text-[10px] rounded-full px-1.5 py-0.5 tabular-nums shrink-0 ${
+                      active ? 'bg-black/15 text-current' : 'bg-[var(--surface)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {opt.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto no-scrollbar max-w-full">
+          <div
+            ref={trackRef}
+            role="tablist"
+            aria-label={ariaLabel}
+            className="seg-control-track min-w-max"
+          >
+            <div
+              aria-hidden="true"
+              className="seg-active-indicator"
+              style={{
+                transform: `translate3d(${indicator.left}px, 0, 0)`,
+                width: `${indicator.width}px`,
+                opacity: indicator.ready ? 1 : 0,
+              }}
+            />
+            {options.map((opt) => {
+              const active = value === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  ref={(el) => {
+                    if (el) itemRefs.current.set(opt.id, el);
+                    else itemRefs.current.delete(opt.id);
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onChange(opt.id)}
+                  className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-full font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-200 ${sizeClass} ${
+                    active
+                      ? 'text-[var(--nav-active-text)] font-semibold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                  {opt.badge !== undefined && (
+                    <span
+                      className={`font-mono text-[10px] rounded-full px-1.5 py-0.5 tabular-nums ${
+                        active ? 'bg-black/15 text-current' : 'bg-[var(--surface)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {opt.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
