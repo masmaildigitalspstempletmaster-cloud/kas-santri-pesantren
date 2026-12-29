@@ -4,6 +4,7 @@ import {
   buildRegisterProfileSql,
   buildRpcPaymentPayload,
   canActivateAcademicYear,
+  canPublishMonthlyRule,
   canSyncAdminTableDirectly,
   classifyBillKind,
   computeBillStatusAfterPayment,
@@ -18,6 +19,7 @@ import {
   TAB_PROFILE_CACHE_KEY,
   validateConcessionForm,
   validateNewAcademicYear,
+  validateNonMonthlyCatalogForm,
   validatePaymentSubmission,
   writeCachedTabProfile,
   type SimpleStorageLike,
@@ -391,4 +393,27 @@ test('validateConcessionForm and doesConcessionApplyToPeriod enforce all rules',
   );
 });
 
+test('canPublishMonthlyRule blocks future startDate and inactive rules with clear messages', () => {
+  const today = '2026-12-29';
+  assert.deepEqual(
+    canPublishMonthlyRule({ruleName: 'SPP', startDate: '2026-12-29', isActive: true, todayISO: today}),
+    {allowed: true}
+  );
+  assert.deepEqual(
+    canPublishMonthlyRule({ruleName: 'SPP', startDate: '2026-12-01', isActive: true, todayISO: today}),
+    {allowed: true}
+  );
+  const future = canPublishMonthlyRule({ruleName: 'SPP', startDate: '2027-01-01', isActive: true, todayISO: today});
+  assert.equal(future.allowed, false);
+  assert.match(future.message ?? '', /Berlaku Mulai/);
+  const inactive = canPublishMonthlyRule({ruleName: 'SPP', startDate: '2026-12-01', isActive: false, todayISO: today});
+  assert.equal(inactive.allowed, false);
+  assert.match(inactive.message ?? '', /nonaktif/);
+});
 
+test('validateNonMonthlyCatalogForm requires name, code, and positive defaultAmount while notes stay optional', () => {
+  assert.equal(validateNonMonthlyCatalogForm({name: '', code: 'KTB', defaultAmount: '100000'}).field, 'name');
+  assert.equal(validateNonMonthlyCatalogForm({name: 'Kitab', code: '  ', defaultAmount: '100000'}).field, 'code');
+  assert.equal(validateNonMonthlyCatalogForm({name: 'Kitab', code: 'KTB', defaultAmount: '0'}).field, 'defaultAmount');
+  assert.deepEqual(validateNonMonthlyCatalogForm({name: 'Kitab', code: 'KTB', defaultAmount: '150000'}), {valid: true});
+});
