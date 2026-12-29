@@ -28,6 +28,8 @@ interface StudentDetailSheetProps {
   user: UserProfile;
   onClose: () => void;
   onPayStudent?: (studentId: string) => void;
+  onAddConcession?: (studentId: string) => void;
+  hidePayButton?: boolean;
 }
 
 const InfoRow: React.FC<{label: string; value: string; mono?: boolean}> = ({
@@ -63,6 +65,8 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
   user,
   onClose,
   onPayStudent,
+  onAddConcession,
+  hidePayButton = false,
 }) => {
   const [detailTab, setDetailTab] = useState<'profil' | 'transaksi' | 'keringanan' | 'deposit'>('profil');
 
@@ -83,8 +87,9 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
     ? state.depositLedger.filter((d) => d.studentId === student.id)
     : [];
 
-  const canPay = (user.role === 'petugas' || user.role === 'admin') && Boolean(onPayStudent);
+  const canPay = !hidePayButton && (user.role === 'petugas' || user.role === 'admin') && Boolean(onPayStudent);
   const showPayButton = Boolean(student && canPay && (student.status === 'aktif' || unpaidCount > 0));
+  const showAddConcessionButton = Boolean(student && user.role === 'admin' && onAddConcession);
 
   return (
     <BottomSheet
@@ -296,6 +301,20 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
 
             {detailTab === 'keringanan' && (
               <div className="space-y-3 animate-fade-rise min-h-full">
+                {showAddConcessionButton && onAddConcession && (
+                  <MagneticButton
+                    variant="primary"
+                    className="w-full"
+                    onClick={() => {
+                      const targetId = student.id;
+                      onClose();
+                      onAddConcession(targetId);
+                    }}
+                  >
+                    <Percent className="h-4 w-4" />
+                    Tambahkan Keringanan
+                  </MagneticButton>
+                )}
                 <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40">
                   {selectedConcessions.length === 0 ? (
                     <div className="p-10 text-center space-y-2">
@@ -314,10 +333,28 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                       <div key={c.id} className="p-4 text-xs space-y-1">
                         <div className="flex items-center justify-between gap-3">
                           <span className="font-semibold text-[var(--text-primary)]">{c.billName}</span>
-                          <span className="font-mono font-bold text-[var(--accent-mint)] shrink-0">
+                          <span
+                            className={`font-mono font-bold shrink-0 ${
+                              c.isActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
+                            }`}
+                          >
                             {c.concessionType === 'persentase'
                               ? `${c.value}% (dari nominal terbaru)`
                               : formatIDR(c.value)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                          <span>
+                            Berlaku: {c.startDate} s.d. {c.endDate ?? 'Seterusnya'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              c.isActive
+                                ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                                : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {c.isActive ? 'Aktif' : 'Nonaktif'}
                           </span>
                         </div>
                         <p className="text-[var(--text-muted)] leading-relaxed">{c.notes || 'Tidak ada keterangan tambahan.'}</p>
