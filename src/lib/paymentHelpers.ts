@@ -294,3 +294,158 @@ export function shouldSkipDuplicateProfileFetch(inFlightUid: string | null, requ
   return !force && Boolean(inFlightUid && inFlightUid === requestedUid);
 }
 
+/* ==========================================================================
+   TAHUN AJARAN OPSIONAL, JENIS TAGIHAN & KERINGANAN HELPERS
+   ========================================================================== */
+
+export function getLocalTodayISO(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function canActivateAcademicYear(endDate: string, todayISO = getLocalTodayISO()): boolean {
+  if (!endDate) return false;
+  return endDate >= todayISO;
+}
+
+export function isAcademicYearExpired(
+  year: {isActive: boolean; endDate: string},
+  todayISO = getLocalTodayISO()
+): boolean {
+  return Boolean(year.isActive && year.endDate && year.endDate < todayISO);
+}
+
+export interface AcademicYearValidationResult {
+  valid: boolean;
+  field?: 'name' | 'startDate' | 'endDate';
+  message?: string;
+}
+
+/**
+ * Memvalidasi pembuatan periode Tahun Ajaran baru:
+ * - Nama, tanggal mulai, dan tanggal selesai wajib diisi.
+ * - Tanggal selesai harus lebih besar dari tanggal mulai.
+ * - Nama periode tidak boleh duplikat (case-insensitive); tanggal yang sama/dobel DIPERBOLEHKAN.
+ */
+export function validateNewAcademicYear(params: {
+  name: string;
+  startDate: string;
+  endDate: string;
+  existingNames: string[];
+}): AcademicYearValidationResult {
+  const trimmedName = params.name.trim();
+  if (!trimmedName) {
+    return {valid: false, field: 'name', message: 'Nama periode wajib diisi terlebih dahulu.'};
+  }
+  if (!params.startDate) {
+    return {valid: false, field: 'startDate', message: 'Tanggal mulai periode wajib diisi.'};
+  }
+  if (!params.endDate) {
+    return {valid: false, field: 'endDate', message: 'Tanggal selesai periode wajib diisi.'};
+  }
+  if (params.endDate <= params.startDate) {
+    return {valid: false, field: 'endDate', message: 'Tanggal selesai harus setelah tanggal mulai periode.'};
+  }
+  const normalized = trimmedName.toLowerCase();
+  if (params.existingNames.some((n) => n.trim().toLowerCase() === normalized)) {
+    return {
+      valid: false,
+      field: 'name',
+      message: `Nama periode "${trimmedName}" sudah ada. Gunakan nama periode yang berbeda.`,
+    };
+  }
+  return {valid: true};
+}
+
+export type BillKindFilter = 'all' | 'bulanan' | 'nonbulanan' | 'satuan';
+
+/**
+ * Klasifikasi jenis tagihan yang aman tanpa mengubah enum database `bill_category`:
+ * - `bulanan`: tagihan rutin bulanan (`category === 'bulanan'`)
+ * - `satuan`: tagihan satuan manual per santri (`category === 'nonbulanan'` tanpa `catalogId`)
+ * - `nonbulanan`: tagihan nonbulanan dari katalog/penugasan (`category === 'nonbulanan'` dengan `catalogId`)
+ */
+export function classifyBillKind(bill: {category: 'bulanan' | 'nonbulanan'; catalogId?: string}): Exclude<BillKindFilter, 'all'> {
+  if (bill.category === 'bulanan') return 'bulanan';
+  return bill.catalogId ? 'nonbulanan' : 'satuan';
+}
+
+export interface ConcessionValidationResult {
+  valid: boolean;
+  field?: 'student' | 'target' | 'type' | 'value' | 'startDate' | 'endDate' | 'notes';
+  message?: string;
+}
+
+export function validateConcessionForm(params: {
+  studentId: string;
+  targetKey: string;
+  concessionType: '' | 'nominal' | 'persentase';
+  value: string;
+  startDate: string;
+  endDate: string;
+  notes: string;
+  todayISO?: string;
+}): ConcessionValidationResult {
+  const today = params.todayISO ?? getLocalTodayISO();
+  if (!params.studentId) {
+    return {valid: false, field: 'student', message: 'Pilih santri terlebih dahulu.'};
+  }
+  if (!params.targetKey) {
+    return {valid: false, field: 'target', message: 'Pilih jenis tagihan yang mendapat keringanan.'};
+  }
+  if (!params.concessionType) {
+    return {valid: false, field: 'type', message: 'Pilih jenis potongan (Persentase atau Nominal Tetap).'};
+  }
+  const numVal = Number(params.value);
+  if (!params.value.trim() || !Number.isFinite(numVal) || numVal <= 0) {
+    return {valid: false, field: 'value', message: 'Isi nilai potongan lebih dari 0.'};
+  }
+  if (params.concessionType === 'persentase' && numVal > 100) {
+    return {valid: false, field: 'value', message: 'Nilai persentase tidak boleh melebihi 100%.'};
+  }
+  if (!params.startDate) {
+    return {valid: false, field: 'startDate', message: 'Tanggal mulai berlaku keringanan wajib diisi.'};
+  }
+  if (params.startDate < today) {
+    return {
+      valid: false,
+      field: 'startDate',
+      message: 'Tanggal mulai keringanan harus hari ini atau tanggal di masa yang akan datang.',
+    };
+  }
+  if (params.endDate && params.endDate < params.startDate) {
+    return {
+      valid: false,
+      field: 'endDate',
+      message: 'Batas akhir keringanan tidak boleh sebelum tanggal mulai berlaku.',
+    };
+  }
+  if (!params.notes.trim()) {
+    return {valid: false, field: 'notes', message: 'Kolom keterangan wajib diisi.'};
+  }
+  return {valid: true};
+}
+
+/**
+ * Mengecek apakah sebuah keringanan berlaku untuk suatu tagihan:
+ * - Untuk tagihan bulanan: berlaku mulai bulan pertama dari `startDate` (`YYYY-MM`)
+ *   walaupun belum lengkap 1 bulan, hingga bulan dari `endDate` (jika diisi).
+ */
+export function doesConcessionApplyToPeriod(params: {
+  startDate: string;
+  endDate?: string;
+  periodMonth?: string;
+}): boolean {
+  if (!params.periodMonth) return true;
+  const startMonth = params.startDate.slice(0, 7);
+  if (params.periodMonth < startMonth) return false;
+  if (params.endDate) {
+    const endMonth = params.endDate.slice(0, 7);
+    if (params.periodMonth > endMonth) return false;
+  }
+  return true;
+}
+
+
