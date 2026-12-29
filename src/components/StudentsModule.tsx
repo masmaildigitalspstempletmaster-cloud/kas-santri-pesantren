@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   Archive,
   BedDouble,
   CalendarCheck2,
@@ -12,6 +13,7 @@ import {
   Layers,
   Loader2,
   Plus,
+  Power,
   RotateCcw,
   Search,
   Trash2,
@@ -41,6 +43,12 @@ import {
   SegmentedControl,
 } from './MotionUI';
 import {StudentDetailSheet} from './StudentDetailSheet';
+import {useActionFeedback} from './ActionFeedback';
+import {
+  canActivateAcademicYear,
+  getLocalTodayISO,
+  validateNewAcademicYear,
+} from '../lib/paymentHelpers';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -111,12 +119,22 @@ interface ModuleProps {
   onUpdate: (updater: (prev: AppStateSnapshot) => AppStateSnapshot, toast?: string) => void;
   onNavigate?: (page: NavPageId) => void;
   onPayStudent?: (studentId: string) => void;
+  onAddConcession?: (studentId: string) => void;
+  focusPeriodList?: boolean;
+  onConsumeFocusPeriodList?: () => void;
 }
 
 /* ==========================================================================
    HALAMAN DATA SANTRI (Petugas STRICTLY READ-ONLY!) + Detail 4 Tab
    ========================================================================== */
-export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavigate, onPayStudent}) => {
+export const SantriPage: React.FC<ModuleProps> = ({
+  state,
+  user,
+  onUpdate,
+  onNavigate,
+  onPayStudent,
+  onAddConcession,
+}) => {
   const isAdmin = user.role === 'admin';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'arsip'>('all');
@@ -541,6 +559,7 @@ export const SantriPage: React.FC<ModuleProps> = ({state, user, onUpdate, onNavi
           onPayStudent ??
           (onNavigate ? () => onNavigate('pembayaran') : undefined)
         }
+        onAddConcession={onAddConcession}
       />
 
       {/* Bottom Sheet Form Tambah / Edit Santri (HANYA ADMIN) */}
@@ -1008,92 +1027,495 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
 };
 
 /* ==========================================================================
-   HALAMAN TAHUN AJARAN
+   HALAMAN TAHUN AJARAN (OPSIONAL — ON/OFF, VALIDASI, KONFIRMASI)
    ========================================================================== */
-export const TahunAjaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+export const TahunAjaranPage: React.FC<ModuleProps> = ({
+  state,
+  user,
+  onUpdate,
+  focusPeriodList,
+  onConsumeFocusPeriodList,
+}) => {
   const isAdmin = user.role === 'admin';
+  const {notify} = useActionFeedback();
+  const todayISO = useMemo(() => getLocalTodayISO(), []);
+
   const [name, setName] = useState('');
-  const [start, setStart] = useState('2027-07-01');
-  const [end, setEnd] = useState('2028-06-30');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [warningField, setWarningField] = useState<'name' | 'startDate' | 'endDate' | null>(null);
+  const [highlightList, setHighlightList] = useState(false);
+
+  // Modal konfirmasi aktifkan / alihkan / nonaktifkan periode
+  const [confirmActivateId, setConfirmActivateId] = useState<string | null>(null);
+  const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false);
+
+  const formCardRef = useRef<HTMLDivElement>(null);
+  const periodListRef = useRef<HTMLDivElement>(null);
+
+  const activeYear = useMemo(
+    () => state.academicYears.find((a) => a.isActive) ?? null,
+    [state.academicYears]
+  );
+
+  const validPeriods = useMemo(
+    () => state.academicYears.filter((a) => canActivateAcademicYear(a.endDate, todayISO)),
+    [state.academicYears, todayISO]
+  );
+
+  const targetActivateYear = useMemo(
+    () => state.academicYears.find((a) => a.id === confirmActivateId) ?? null,
+    [state.academicYears, confirmActivateId]
+  );
+
+  useEffect(() => {
+    if (!warningField) return;
+    const t = window.setTimeout(() => setWarningField(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [warningField]);
+
+  useEffect(() => {
+    if (!highlightList) return;
+    const t = window.setTimeout(() => setHighlightList(false), 3800);
+    return () => window.clearTimeout(t);
+  }, [highlightList]);
+
+  useEffect(() => {
+    if (focusPeriodList) {
+      setHighlightList(true);
+      window.setTimeout(() => {
+        periodListRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      }, 150);
+      onConsumeFocusPeriodList?.();
+    }
+  }, [focusPeriodList, onConsumeFocusPeriodList]);
+
+  const handleAddPeriod = () => {
+    if (!isAdmin) return;
+    const check = validateNewAcademicYear({
+      name,
+      startDate: start,
+      endDate: end,
+      existingNames: state.academicYears.map((y) => y.name),
+    });
+    if (!check.valid) {
+      setWarningField(check.field ?? null);
+      notify(check.message ?? 'Periksa kembali kolom periode.', 'error');
+      formCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
+
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        academicYears: [
+          ...prev.academicYears,
+          {
+            id: makeId('ay'),
+            name: name.trim(),
+            startDate: start,
+            endDate: end,
+            isActive: false,
+          },
+        ],
+      }),
+      `Periode "${name.trim()}" berhasil ditambahkan.`
+    );
+    setName('');
+    setStart('');
+    setEnd('');
+    setWarningField(null);
+  };
+
+  const handleToggleMaster = () => {
+    if (!isAdmin) return;
+    if (activeYear) {
+      setConfirmDeactivateOpen(true);
+      return;
+    }
+    if (validPeriods.length === 0) {
+      setWarningField('name');
+      notify(
+        'Belum ada periode yang masih berlaku (hari ini atau akan datang). Buat periode baru terlebih dahulu lalu aktifkan.',
+        'error'
+      );
+      formCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
+    setHighlightList(true);
+    notify('Pilih salah satu periode yang masih berlaku di bawah untuk diaktifkan.', 'info');
+    periodListRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+  };
+
+  const handleConfirmActivate = () => {
+    if (!targetActivateYear) return;
+    if (!canActivateAcademicYear(targetActivateYear.endDate, todayISO)) {
+      notify(
+        `Periode "${targetActivateYear.name}" sudah berakhir dan tidak dapat diaktifkan.`,
+        'error'
+      );
+      setConfirmActivateId(null);
+      return;
+    }
+    const chosen = targetActivateYear;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        activeYearId: chosen.id,
+        academicYears: prev.academicYears.map((x) => ({...x, isActive: x.id === chosen.id})),
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'AKTIFKAN_TAHUN_AJARAN',
+            entityTable: 'academic_years',
+            summary: `Mengaktifkan periode ${chosen.name} (${chosen.startDate} s.d. ${chosen.endDate})`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      `Periode aktif ditetapkan ke ${chosen.name}.`
+    );
+    setConfirmActivateId(null);
+  };
+
+  const handleConfirmDeactivate = () => {
+    const prevName = activeYear?.name ?? '';
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        activeYearId: '',
+        academicYears: prev.academicYears.map((x) => ({...x, isActive: false})),
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'NONAKTIFKAN_TAHUN_AJARAN',
+            entityTable: 'academic_years',
+            summary: `Menonaktifkan pengelompokan periode ${prevName || '-'} (mode opsional OFF)`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      'Pengelompokan periode Tahun Ajaran dinonaktifkan.'
+    );
+    setConfirmDeactivateOpen(false);
+  };
 
   return (
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<CalendarRange className="h-6 w-6" />}
-        title="Tahun Ajaran"
-        description="Pengelompokan periode tagihan dan laporan tanpa mengubah riwayat tahun ajaran sebelumnya."
+        title="Tahun Ajaran (Opsional)"
+        description={
+          activeYear
+            ? `Periode "${activeYear.name}" sedang aktif. Setiap aktivitas tagihan, pembayaran, dan laporan dikelompokkan ke periode ini tanpa mengubah riwayat sebelumnya.`
+            : 'Aktifkan fitur Tahun Ajaran untuk mengelompokkan tagihan, pembayaran, dan laporan ke periode tertentu. Riwayat lama tetap aman meski fitur dinonaktifkan.'
+        }
+        action={
+          isAdmin ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(activeYear)}
+              aria-label="Aktifkan atau nonaktifkan Tahun Ajaran"
+              onClick={handleToggleMaster}
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+                activeYear
+                  ? 'border-[var(--accent-mint)]/45 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] shadow-sm'
+                  : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  activeYear ? 'bg-[var(--accent-mint)]' : 'bg-[var(--border-strong)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    activeYear ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </span>
+              <Power className="h-3.5 w-3.5" />
+              <span>{activeYear ? 'ON · Aktif' : 'OFF · Nonaktif'}</span>
+            </button>
+          ) : undefined
+        }
         stats={[
-          {label: 'Total Tahun Ajaran', value: state.academicYears.length, icon: <CalendarRange className="h-4 w-4" />},
           {
-            label: 'Tahun Aktif',
-            value: state.academicYears.find((a) => a.isActive)?.name ?? '-',
-            tone: 'mint',
+            label: 'Total Periode',
+            value: state.academicYears.length,
+            icon: <CalendarRange className="h-4 w-4" />,
+          },
+          {
+            label: 'Periode Aktif',
+            value: activeYear ? activeYear.name : 'Tidak ada',
+            tone: activeYear ? 'mint' : 'amber',
             icon: <CalendarCheck2 className="h-4 w-4" />,
+          },
+          {
+            label: 'Siap Diaktifkan',
+            value: validPeriods.length,
+            sublabel: 'Berjalan / akan datang',
+            tone: 'plum',
+            icon: <Check className="h-4 w-4" />,
           },
         ]}
       />
-      {isAdmin && (
-        <div className="bento-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-          <Field label="Nama (mis. 2027/2028)">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="2027/2028" className="input-pill" />
-          </Field>
-          <Field label="Mulai">
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          <Field label="Selesai">
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          <MagneticButton
-            onClick={() => {
-              if (!name.trim()) return;
-              onUpdate((prev) => ({
-                ...prev,
-                academicYears: [
-                  ...prev.academicYears,
-                  {id: makeId('ay'), name: name.trim(), startDate: start, endDate: end, isActive: false},
-                ],
-              }), 'Tahun ajaran baru ditambahkan.');
-              setName('');
-            }}
-          >
-            <Plus className="h-4 w-4" /> Tambah
-          </MagneticButton>
+
+      {!activeYear && (
+        <div className="rounded-2xl border border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)] px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--text-primary)]">
+          <AlertTriangle className="h-4 w-4 text-[var(--accent-amber)] shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            Saat ini <strong>tidak ada periode aktif</strong>. Aktivitas baru tetap bisa dicatat tanpa pengelompokan periode. Aktifkan salah satu periode yang masih berlaku (selesai hari ini atau di masa mendatang) untuk memaksimalkan pelaporan.
+          </p>
         </div>
       )}
 
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.academicYears.map((ay) => (
-          <div key={ay.id} className="p-4 flex items-center justify-between gap-3">
+      {isAdmin && (
+        <div ref={formCardRef} className="bento-card p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="font-display font-bold text-[var(--text-primary)]">{ay.name}</div>
-              <div className="font-mono text-xs text-[var(--text-muted)]">
-                {ay.startDate} s.d. {ay.endDate}
+              <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
+                Buat Periode Baru
+              </h2>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Nama periode harus unik. Rentang tanggal boleh sama dengan periode lain.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+            <div className={warningField === 'name' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+              <Field label="Nama Periode (mis. 2027/2028)">
+                <input
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (warningField === 'name') setWarningField(null);
+                  }}
+                  placeholder="Contoh: 2027/2028"
+                  className="input-pill"
+                />
+              </Field>
+            </div>
+            <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+              <Field label="Tanggal Mulai">
+                <input
+                  type="date"
+                  value={start}
+                  onChange={(e) => {
+                    setStart(e.target.value);
+                    if (warningField === 'startDate') setWarningField(null);
+                  }}
+                  className="input-pill font-mono"
+                />
+              </Field>
+            </div>
+            <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+              <Field label="Tanggal Selesai">
+                <input
+                  type="date"
+                  value={end}
+                  onChange={(e) => {
+                    setEnd(e.target.value);
+                    if (warningField === 'endDate') setWarningField(null);
+                  }}
+                  className="input-pill font-mono"
+                />
+              </Field>
+            </div>
+            <MagneticButton type="button" onClick={handleAddPeriod} className="w-full sm:w-auto">
+              <Plus className="h-4 w-4" /> Tambah
+            </MagneticButton>
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={periodListRef}
+        id="daftar-periode-tahun-ajaran"
+        className={`bento-card overflow-hidden transition-all ${
+          highlightList ? 'warning-highlight' : ''
+        }`}
+      >
+        <div className="px-5 py-3.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-sm sm:text-base font-bold text-[var(--text-primary)]">
+            Data Nama Periode
+          </h2>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Hanya 1 periode yang boleh aktif dalam satu waktu
+          </span>
+        </div>
+        <div className="divide-y divide-[var(--border)]">
+          {state.academicYears.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+              Belum ada nama periode yang dibuat.
+            </div>
+          ) : (
+            state.academicYears.map((ay) => {
+              const canActivate = canActivateAcademicYear(ay.endDate, todayISO);
+              const isPast = !canActivate;
+              const isFuture = ay.startDate > todayISO;
+              return (
+                <div
+                  key={ay.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-display font-bold text-[var(--text-primary)]">
+                        {ay.name}
+                      </span>
+                      {ay.isActive && (
+                        <span className="rounded-full bg-[var(--accent-mint-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-mint)]">
+                          Aktif
+                        </span>
+                      )}
+                      {isPast && (
+                        <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                          Masa Berakhir
+                        </span>
+                      )}
+                      {!ay.isActive && !isPast && isFuture && (
+                        <span className="rounded-full bg-[var(--accent-plum-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-plum)]">
+                          Akan Datang
+                        </span>
+                      )}
+                      {!ay.isActive && !isPast && !isFuture && (
+                        <span className="rounded-full bg-[var(--accent-amber-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+                          Berjalan
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-xs text-[var(--text-muted)] mt-0.5">
+                      {ay.startDate} s.d. {ay.endDate}
+                    </div>
+                  </div>
+                  {ay.isActive ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-mint)]">
+                        <Check className="h-4 w-4" /> Sedang Aktif
+                      </span>
+                      {isAdmin && (
+                        <MagneticButton
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setConfirmDeactivateOpen(true)}
+                        >
+                          Nonaktifkan
+                        </MagneticButton>
+                      )}
+                    </div>
+                  ) : isAdmin ? (
+                    <MagneticButton
+                      size="sm"
+                      variant={canActivate ? 'primary' : 'ghost'}
+                      onClick={() => {
+                        if (!canActivate) {
+                          notify(
+                            `Periode "${ay.name}" sudah lewat (${ay.endDate}). Hanya periode hari ini atau yang akan datang yang boleh diaktifkan.`,
+                            'error'
+                          );
+                          return;
+                        }
+                        setConfirmActivateId(ay.id);
+                      }}
+                    >
+                      {canActivate ? (activeYear ? 'Alihkan ke Ini' : 'Aktifkan') : 'Sudah Berakhir'}
+                    </MagneticButton>
+                  ) : (
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {isPast ? 'Arsip' : 'Nonaktif'}
+                    </span>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Modal Konfirmasi Aktifkan / Alihkan Periode */}
+      <BottomSheet
+        open={Boolean(targetActivateYear)}
+        onClose={() => setConfirmActivateId(null)}
+        title={activeYear ? 'Konfirmasi Alihkan Periode Aktif' : 'Konfirmasi Aktifkan Periode'}
+        subtitle={
+          targetActivateYear
+            ? `${targetActivateYear.name} (${targetActivateYear.startDate} s.d. ${targetActivateYear.endDate})`
+            : ''
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {targetActivateYear && (
+          <div className="space-y-4 text-sm">
+            <div className="rounded-2xl border border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)] p-4 flex items-start gap-3 text-xs leading-relaxed text-[var(--text-primary)]">
+              <AlertTriangle className="h-5 w-5 text-[var(--accent-amber)] shrink-0 mt-0.5" />
+              <div className="space-y-2">
+                {activeYear ? (
+                  <p>
+                    Anda akan mengalihkan periode aktif dari <strong>{activeYear.name}</strong> ke{' '}
+                    <strong>{targetActivateYear.name}</strong> meskipun masa periode sebelumnya belum berakhir.
+                  </p>
+                ) : (
+                  <p>
+                    Anda akan mengaktifkan periode <strong>{targetActivateYear.name}</strong>.
+                  </p>
+                )}
+                <p>
+                  Seluruh aktivitas baru (tagihan, pembayaran, dan pelaporan) akan dikategorikan ke dalam periode{' '}
+                  <strong>{targetActivateYear.name}</strong>.
+                </p>
+                <p className="text-[var(--text-secondary)]">
+                  Aktivitas dan riwayat transaksi yang sudah terdata sebelumnya <strong>tidak akan berubah</strong> dan tetap tersimpan pada periodenya masing-masing.
+                </p>
               </div>
             </div>
-            {ay.isActive ? (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-mint)]">
-                <Check className="h-4 w-4" /> Aktif
-              </span>
-            ) : isAdmin ? (
-              <MagneticButton
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  onUpdate((prev) => ({
-                    ...prev,
-                    activeYearId: ay.id,
-                    academicYears: prev.academicYears.map((x) => ({...x, isActive: x.id === ay.id})),
-                  }), `Tahun ajaran aktif diganti ke ${ay.name}.`)
-                }
-              >
-                Aktifkan
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <MagneticButton variant="ghost" onClick={() => setConfirmActivateId(null)}>
+                Batal
               </MagneticButton>
-            ) : (
-              <span className="text-xs text-[var(--text-muted)]">Arsip</span>
-            )}
+              <MagneticButton variant="mint" onClick={handleConfirmActivate}>
+                <Check className="h-4 w-4" />
+                {activeYear ? 'Ya, Alihkan Periode' : 'Ya, Aktifkan Periode'}
+              </MagneticButton>
+            </div>
           </div>
-        ))}
-      </div>
+        )}
+      </BottomSheet>
+
+      {/* Modal Konfirmasi Nonaktifkan Tahun Ajaran (Mode Opsional OFF) */}
+      <BottomSheet
+        open={confirmDeactivateOpen && Boolean(activeYear)}
+        onClose={() => setConfirmDeactivateOpen(false)}
+        title="Nonaktifkan Tahun Ajaran?"
+        subtitle={activeYear ? `Periode aktif saat ini: ${activeYear.name}` : ''}
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-muted)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] space-y-2">
+            <p>
+              Karena Tahun Ajaran bersifat <strong>opsional</strong>, menonaktifkan periode tidak akan menghapus data atau mengubah riwayat aktivitas yang sudah tercatat.
+            </p>
+            <p>
+              Aktivitas baru setelah ini akan disimpan <strong>tanpa periode aktif</strong> hingga Anda mengaktifkan kembali salah satu periode yang berlaku.
+            </p>
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+            <MagneticButton variant="ghost" onClick={() => setConfirmDeactivateOpen(false)}>
+              Batal
+            </MagneticButton>
+            <MagneticButton variant="primary" onClick={handleConfirmDeactivate}>
+              Ya, Nonaktifkan
+            </MagneticButton>
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 };
