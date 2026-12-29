@@ -15,6 +15,7 @@ import {
   ImagePlus,
   Percent,
   Plus,
+  Power,
   Printer,
   Receipt,
   Search,
@@ -50,13 +51,19 @@ import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedC
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {Field} from './StudentsModule';
 import {StudentDetailSheet} from './StudentDetailSheet';
+import {StudentSearchSelector} from './StudentSearchSelector';
 import {useActionFeedback} from './ActionFeedback';
 import {computeBillSummaryStats} from '../lib/billingStats';
 import {
+  classifyBillKind,
   computeBillStatusAfterPayment,
+  doesConcessionApplyToPeriod,
+  getLocalTodayISO,
   PRA_TERBIT_DISCLAIMER,
   resolveAppBrandName,
+  validateConcessionForm,
   validatePaymentSubmission,
+  type BillKindFilter,
   type RpcEstimatedBillInput,
 } from '../lib/paymentHelpers';
 import {uploadTransferProofFile} from '../lib/supabaseSync';
@@ -85,6 +92,8 @@ interface ModuleProps {
   preselectedStudentId?: string | null;
   onConsumePreselectedStudent?: () => void;
   onPayStudent?: (studentId: string) => void;
+  preselectedConcessionStudentId?: string | null;
+  onConsumePreselectedConcessionStudent?: () => void;
 }
 
 /* ==========================================================================
@@ -101,10 +110,12 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   // Filter daftar tagihan
   const [billSearch, setBillSearch] = useState('');
   const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas'>('all');
+  const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
 
   // Form tagihan satuan manual (modal)
   const [manualOpen, setManualOpen] = useState(false);
   const [manualStudentId, setManualStudentId] = useState(state.students.find((s) => s.status === 'aktif')?.id ?? '');
+  const [manualDetailStudent, setManualDetailStudent] = useState<Student | null>(null);
   const [manualTitle, setManualTitle] = useState('');
   const [manualAmount, setManualAmount] = useState('250000');
   const [manualDue, setManualDue] = useState(todayISO);
@@ -170,6 +181,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const filteredBills = useMemo(() => {
     const q = billSearch.trim().toLowerCase();
     return state.bills.filter((b) => {
+      if (billKindFilter !== 'all' && classifyBillKind(b) !== billKindFilter) return false;
       if (billStatusFilter === 'tunggakan' && !isBillOverdue(b)) return false;
       if (billStatusFilter === 'belum_lunas' && b.status !== 'belum_lunas') return false;
       if (billStatusFilter === 'sebagian' && b.status !== 'sebagian') return false;
@@ -180,10 +192,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         b.title.toLowerCase().includes(q) ||
         (b.periodMonth ?? '').toLowerCase().includes(q) ||
         (st?.fullName ?? '').toLowerCase().includes(q) ||
-        (st?.nis ?? '').toLowerCase().includes(q)
+        (st?.nis ?? '').toLowerCase().includes(q) ||
+        (st?.nik ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.bills, billSearch, billStatusFilter, studentMap]);
+  }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap]);
 
   const previewTargetCount = useMemo(() => {
     return state.students.filter((s) =>
@@ -583,7 +596,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   );
 
   const filterBadgeLabel =
-    billStatusFilter === 'all' && !billSearch.trim()
+    billStatusFilter === 'all' && billKindFilter === 'all' && !billSearch.trim()
       ? 'Semua cakupan aktif'
       : `Filter aktif: ${filteredStats.billCount} tagihan`;
 
@@ -670,7 +683,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         ariaLabel="Navigasi menu tagihan"
         value={tab}
         onChange={setTab}
-        fullWidthOnMobile
+        responsiveGrid
         options={[
           {id: 'daftar', label: 'Daftar Tagihan', badge: filteredStats.billCount},
           {id: 'bulanan', label: 'Aturan Bulanan', badge: state.monthlyRules.length},
@@ -681,7 +694,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
       {tab === 'daftar' && (
         <div key="tab-daftar" className="space-y-4 animate-fade-rise">
-          {/* Pencarian & Filter Status */}
+          {/* Pencarian, Filter Jenis & Filter Status */}
           <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="relative flex-1 lg:max-w-md">
@@ -689,10 +702,25 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 <input
                   value={billSearch}
                   onChange={(e) => setBillSearch(e.target.value)}
-                  placeholder="Cari santri, NIS, judul tagihan, atau bulan..."
+                  placeholder="Cari santri, NIS, NIK, judul tagihan, atau bulan..."
                   className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
                 />
               </div>
+              <SegmentedControl
+                ariaLabel="Filter jenis tagihan"
+                size="sm"
+                value={billKindFilter}
+                onChange={setBillKindFilter}
+                responsiveGrid
+                options={[
+                  {id: 'all', label: 'Semua Jenis'},
+                  {id: 'bulanan', label: 'Bulanan'},
+                  {id: 'nonbulanan', label: 'Nonbulanan'},
+                  {id: 'satuan', label: 'Tagihan Satuan'},
+                ]}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border)]/60">
               <SegmentedControl
                 ariaLabel="Filter status tagihan"
                 size="sm"
@@ -1254,25 +1282,31 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         open={manualOpen && isAdmin}
         onClose={() => setManualOpen(false)}
         title="Tambah Tagihan Satuan"
-        subtitle="Buat tagihan langsung untuk satu santri tertentu"
-        maxWidthClass="max-w-lg"
+        subtitle="Pilih santri aktif dengan pencarian Nama, NIK, atau NIS"
+        maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={createManualBill} className="space-y-3.5 text-sm">
-          <Field label="Pilih Santri Aktif">
-            <select value={manualStudentId} onChange={(e) => setManualStudentId(e.target.value)} className="input-pill" required>
-              {state.students.filter((s) => s.status === 'aktif').length === 0 ? (
-                <option value="">Belum ada santri aktif</option>
-              ) : (
-                state.students
-                  .filter((s) => s.status === 'aktif')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>{s.fullName} ({s.nis})</option>
-                  ))
+        <form onSubmit={createManualBill} className="space-y-4 text-sm">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Pilih Santri Aktif</span>
+              {manualStudentId && studentMap.get(manualStudentId) && (
+                <span className="text-[11px] font-semibold text-[var(--accent-mint)] truncate">
+                  Terpilih: {studentMap.get(manualStudentId)?.fullName}
+                </span>
               )}
-            </select>
-          </Field>
+            </div>
+            <StudentSearchSelector
+              state={state}
+              selectedId={manualStudentId}
+              onSelect={(id) => setManualStudentId(id)}
+              onViewDetail={(s) => setManualDetailStudent(s)}
+              activeOnly
+              maxHeightClass="max-h-56"
+              emptyLabel="Tidak ada santri aktif yang sesuai pencarian."
+            />
+          </div>
           <Field label="Nama Tagihan">
-            <input value={manualTitle} onChange={(e) => setManualTitle(e.target.value)} placeholder="Contoh: SPP Desember 2026 / Seragam" className="input-pill" required />
+            <input value={manualTitle} onChange={(e) => setManualTitle(e.target.value)} placeholder="Contoh: Seragam / Kitab / Kegiatan" className="input-pill" required />
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Nominal (IDR)">
@@ -1291,77 +1325,332 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         </form>
       </BottomSheet>
 
+      <StudentDetailSheet
+        student={manualDetailStudent}
+        state={state}
+        user={user}
+        onClose={() => setManualDetailStudent(null)}
+        hidePayButton
+      />
+
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </div>
   );
 };
 
 /* ==========================================================================
-   HALAMAN POTONGAN & KERINGANAN (Persentase dari NOMINAL TERBARU!)
+   HALAMAN POTONGAN & KERINGANAN (Bulanan + Nonbulanan Katalog, ON/OFF, Tabel)
    ========================================================================== */
-export const KeringananPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+interface ConcessionTargetOption {
+  key: string; // "monthly:<ruleId>" | "catalog:<catalogId>"
+  billCategory: 'bulanan' | 'nonbulanan';
+  monthlyRuleId?: string;
+  catalogId?: string;
+  label: string;
+  amount: number;
+}
+
+export const KeringananPage: React.FC<ModuleProps> = ({
+  state,
+  user,
+  onUpdate,
+  preselectedConcessionStudentId,
+  onConsumePreselectedConcessionStudent,
+}) => {
   const isAdmin = user.role === 'admin';
-  const [studentId, setStudentId] = useState(state.students.find((s) => s.status === 'aktif')?.id ?? state.students[0]?.id ?? '');
-  const [monthlyRuleId, setMonthlyRuleId] = useState(state.monthlyRules[0]?.id ?? '');
-  const [conType, setConType] = useState<ConcessionType>('persentase');
-  const [val, setVal] = useState('10');
-  const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
+  const {notify} = useActionFeedback();
+  const todayISO = useMemo(() => getLocalTodayISO(), []);
+
+  // Tampilan awal: semua kolom kosong (kecuali jika dibuka dari tombol "Tambahkan Keringanan" di Detail Santri)
+  const [studentId, setStudentId] = useState(
+    () =>
+      preselectedConcessionStudentId && state.students.some((s) => s.id === preselectedConcessionStudentId)
+        ? preselectedConcessionStudentId
+        : ''
+  );
+  const [targetKey, setTargetKey] = useState('');
+  const [conType, setConType] = useState<'' | ConcessionType>('');
+  const [val, setVal] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
 
-  useEffect(() => {
-    const firstActive = state.students.find((s) => s.status === 'aktif') ?? state.students[0];
-    if ((!studentId || !state.students.some((s) => s.id === studentId)) && firstActive) {
-      setStudentId(firstActive.id);
-    }
-  }, [state.students, studentId]);
+  const [warningField, setWarningField] = useState<
+    'student' | 'target' | 'type' | 'value' | 'startDate' | 'endDate' | 'notes' | null
+  >(null);
+  const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
+  const [detailStudent, setDetailStudent] = useState<Student | null>(null);
+
+  // Filter tabel data keringanan santri
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'aktif' | 'nonaktif'>('all');
+  const [tableCategoryFilter, setTableCategoryFilter] = useState<'all' | 'bulanan' | 'nonbulanan'>('all');
+
+  const studentCardRef = useRef<HTMLDivElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if ((!monthlyRuleId || !state.monthlyRules.some((r) => r.id === monthlyRuleId)) && state.monthlyRules[0]) {
-      setMonthlyRuleId(state.monthlyRules[0].id);
+    if (preselectedConcessionStudentId && state.students.some((s) => s.id === preselectedConcessionStudentId)) {
+      setStudentId(preselectedConcessionStudentId);
+      setTargetKey('');
+      setStartDate('');
+      setEndDate('');
+      setWarningField(null);
+      onConsumePreselectedConcessionStudent?.();
     }
-  }, [state.monthlyRules, monthlyRuleId]);
+  }, [preselectedConcessionStudentId, state.students, onConsumePreselectedConcessionStudent]);
+
+  useEffect(() => {
+    if (!warningField) return;
+    const t = window.setTimeout(() => setWarningField(null), 4200);
+    return () => window.clearTimeout(t);
+  }, [warningField]);
+
+  const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const selectedStudent = studentId ? studentMap.get(studentId) ?? null : null;
+
+  // Pilihan jenis tagihan = semua tagihan bulanan + nonbulanan katalog yang wajib dibayar santri terpilih
+  const availableTargets = useMemo<ConcessionTargetOption[]>(() => {
+    if (!selectedStudent) return [];
+    const items: ConcessionTargetOption[] = [];
+    const seenMonthly = new Set<string>();
+    const seenCatalog = new Set<string>();
+
+    // 1. Aturan bulanan aktif yang sesuai sasaran santri terpilih
+    for (const r of state.monthlyRules) {
+      if (
+        r.isActive &&
+        matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, selectedStudent)
+      ) {
+        if (!seenMonthly.has(r.id)) {
+          seenMonthly.add(r.id);
+          items.push({
+            key: `monthly:${r.id}`,
+            billCategory: 'bulanan',
+            monthlyRuleId: r.id,
+            label: `${r.name} (Bulanan · ${formatIDR(r.amount)})`,
+            amount: r.amount,
+          });
+        }
+      }
+    }
+
+    // 2. Tagihan bulanan & nonbulanan katalog milik santri terpilih yang sudah terbit (belum batal)
+    for (const b of state.bills) {
+      if (b.studentId !== selectedStudent.id || b.status === 'batal') continue;
+      if (b.category === 'bulanan' && b.monthlyRuleId && !seenMonthly.has(b.monthlyRuleId)) {
+        const rule = state.monthlyRules.find((r) => r.id === b.monthlyRuleId);
+        if (rule) {
+          seenMonthly.add(rule.id);
+          items.push({
+            key: `monthly:${rule.id}`,
+            billCategory: 'bulanan',
+            monthlyRuleId: rule.id,
+            label: `${rule.name} (Bulanan · ${formatIDR(rule.amount)})`,
+            amount: rule.amount,
+          });
+        }
+      } else if (b.category === 'nonbulanan' && b.catalogId && !seenCatalog.has(b.catalogId)) {
+        const cat = state.catalog.find((c) => c.id === b.catalogId);
+        seenCatalog.add(b.catalogId);
+        items.push({
+          key: `catalog:${b.catalogId}`,
+          billCategory: 'nonbulanan',
+          catalogId: b.catalogId,
+          label: `${cat?.name ?? b.title} (Nonbulanan · ${formatIDR(b.latestAmount)})`,
+          amount: b.latestAmount,
+        });
+      }
+    }
+
+    return items;
+  }, [selectedStudent, state.monthlyRules, state.bills, state.catalog]);
+
+  // Reset jenis tagihan bila santri berubah dan opsi sebelumnya tidak tersedia
+  useEffect(() => {
+    if (targetKey && !availableTargets.some((t) => t.key === targetKey)) {
+      setTargetKey('');
+      setStartDate('');
+      setEndDate('');
+    }
+  }, [availableTargets, targetKey]);
 
   const addConcession = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !studentId || !monthlyRuleId) return;
-    const rule = state.monthlyRules.find((r) => r.id === monthlyRuleId);
-    const st = state.students.find((s) => s.id === studentId);
-    const numVal = Number(val) || 0;
-    if (!rule || !st || numVal <= 0) return;
+    if (!isAdmin) return;
 
-    onUpdate((prev) => ({
-      ...prev,
-      concessions: [
-        {
-          id: makeId('con'),
-          billCategory: 'bulanan',
-          monthlyRuleId,
-          billName: rule.name,
-          studentId,
-          targetLabel: `${st.fullName} (${st.nis})`,
-          concessionType: conType,
-          value: conType === 'persentase' ? Math.min(numVal, 100) : Math.min(numVal, rule.amount),
-          startDate: new Date().toISOString().slice(0, 10),
-          isActive: true,
-          notes: notes || 'Keringanan aktif berdasarkan nominal terbaru',
-        },
-        ...prev.concessions.filter(
-          (c) => !(c.studentId === studentId && c.monthlyRuleId === monthlyRuleId && c.isActive)
-        ),
-      ],
-      bills: prev.bills.map((b) => {
-        if (b.studentId !== studentId || b.monthlyRuleId !== monthlyRuleId || b.status === 'lunas' || b.status === 'batal') {
+    const check = validateConcessionForm({
+      studentId,
+      targetKey,
+      concessionType: conType,
+      value: val,
+      startDate,
+      endDate,
+      notes,
+      todayISO,
+    });
+    if (!check.valid) {
+      setWarningField(check.field ?? null);
+      notify(check.message ?? 'Lengkapi seluruh kolom yang wajib diisi.', 'error');
+      if (check.field === 'student') {
+        studentCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      } else {
+        fieldsRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      }
+      return;
+    }
+
+    const chosenTarget = availableTargets.find((t) => t.key === targetKey);
+    if (!chosenTarget || !selectedStudent || !conType) return;
+    const numVal = Number(val) || 0;
+    const clampedVal =
+      conType === 'persentase' ? Math.min(numVal, 100) : Math.min(numVal, chosenTarget.amount || numVal);
+
+    onUpdate((prev) => {
+      const nextRuleId = makeId('con');
+      const billNameClean = chosenTarget.label.replace(/\s*\((Bulanan|Nonbulanan).*$/, '').trim();
+      const newRule = {
+        id: nextRuleId,
+        billCategory: chosenTarget.billCategory,
+        monthlyRuleId: chosenTarget.monthlyRuleId,
+        catalogId: chosenTarget.catalogId,
+        billName: billNameClean,
+        studentId: selectedStudent.id,
+        targetLabel: `${selectedStudent.fullName} (${selectedStudent.nis})`,
+        concessionType: conType,
+        value: clampedVal,
+        startDate,
+        endDate: endDate || undefined,
+        isActive: true,
+        notes: notes.trim(),
+      };
+
+      const nextConcessions = [
+        newRule,
+        ...prev.concessions.filter((c) => {
+          if (c.studentId !== selectedStudent.id || !c.isActive) return true;
+          if (chosenTarget.monthlyRuleId && c.monthlyRuleId === chosenTarget.monthlyRuleId) return false;
+          if (chosenTarget.catalogId && c.catalogId === chosenTarget.catalogId) return false;
+          return true;
+        }),
+      ];
+
+      const nextBills = prev.bills.map((b) => {
+        if (b.studentId !== selectedStudent.id || b.status === 'lunas' || b.status === 'batal') {
+          return b;
+        }
+        const matchMonthly = chosenTarget.monthlyRuleId && b.monthlyRuleId === chosenTarget.monthlyRuleId;
+        const matchCatalog = chosenTarget.catalogId && b.catalogId === chosenTarget.catalogId;
+        if (!matchMonthly && !matchCatalog) return b;
+        if (
+          matchMonthly &&
+          !doesConcessionApplyToPeriod({startDate, endDate: endDate || undefined, periodMonth: b.periodMonth})
+        ) {
           return b;
         }
         const disc =
           conType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (Math.min(numVal, 100) / 100)), b.latestAmount)
-            : Math.min(numVal, b.latestAmount);
+            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), b.latestAmount)
+            : Math.min(clampedVal, b.latestAmount);
         return {...b, concessionAmount: disc};
-      }),
-    }), 'Keringanan diterapkan berdasarkan nominal tagihan terbaru.');
+      });
+
+      return {
+        ...prev,
+        concessions: nextConcessions,
+        bills: nextBills,
+      };
+    }, 'Keringanan berhasil disimpan dan diterapkan sesuai masa berlaku.');
+
+    // Kembalikan seluruh kolom ke keadaan kosong
+    setStudentId('');
+    setTargetKey('');
+    setConType('');
+    setVal('');
+    setStartDate('');
+    setEndDate('');
     setNotes('');
+    setWarningField(null);
   };
+
+  const toggleConcessionActive = (conId: string) => {
+    if (!isAdmin) return;
+    const target = state.concessions.find((c) => c.id === conId);
+    if (!target) return;
+    const nextActive = !target.isActive;
+
+    onUpdate((prev) => {
+      // Saat mengaktifkan kembali, matikan aturan aktif lain yang identik (1 aktif per santri per jenis tagihan)
+      const nextConcessions = prev.concessions.map((c) => {
+        if (c.id === conId) return {...c, isActive: nextActive};
+        if (
+          nextActive &&
+          c.isActive &&
+          c.studentId &&
+          c.studentId === target.studentId &&
+          ((target.monthlyRuleId && c.monthlyRuleId === target.monthlyRuleId) ||
+            (target.catalogId && c.catalogId === target.catalogId))
+        ) {
+          return {...c, isActive: false};
+        }
+        return c;
+      });
+
+      // Hitung ulang diskon pada tagihan belum lunas santri terkait
+      const nextBills = prev.bills.map((b) => {
+        if (b.studentId !== target.studentId || b.status === 'lunas' || b.status === 'batal') {
+          return b;
+        }
+        const matchMonthly = target.monthlyRuleId && b.monthlyRuleId === target.monthlyRuleId;
+        const matchCatalog = target.catalogId && b.catalogId === target.catalogId;
+        if (!matchMonthly && !matchCatalog) return b;
+        if (!nextActive) {
+          return {...b, concessionAmount: 0};
+        }
+        if (
+          matchMonthly &&
+          !doesConcessionApplyToPeriod({
+            startDate: target.startDate,
+            endDate: target.endDate,
+            periodMonth: b.periodMonth,
+          })
+        ) {
+          return b;
+        }
+        const disc =
+          target.concessionType === 'persentase'
+            ? Math.min(Math.round(b.latestAmount * (target.value / 100)), b.latestAmount)
+            : Math.min(target.value, b.latestAmount);
+        return {...b, concessionAmount: disc};
+      });
+
+      return {
+        ...prev,
+        concessions: nextConcessions,
+        bills: nextBills,
+      };
+    }, nextActive ? `Keringanan "${target.billName}" diaktifkan.` : `Keringanan "${target.billName}" dihentikan.`);
+  };
+
+  const filteredConcessions = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    return state.concessions.filter((c) => {
+      if (tableStatusFilter === 'aktif' && !c.isActive) return false;
+      if (tableStatusFilter === 'nonaktif' && c.isActive) return false;
+      if (tableCategoryFilter !== 'all' && c.billCategory !== tableCategoryFilter) return false;
+      if (!q) return true;
+      const st = c.studentId ? studentMap.get(c.studentId) : undefined;
+      return (
+        c.targetLabel.toLowerCase().includes(q) ||
+        c.billName.toLowerCase().includes(q) ||
+        c.notes.toLowerCase().includes(q) ||
+        (st?.fullName ?? '').toLowerCase().includes(q) ||
+        (st?.nis ?? '').toLowerCase().includes(q) ||
+        (st?.nik ?? '').toLowerCase().includes(q) ||
+        (st?.address ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.concessions, tableSearch, tableStatusFilter, tableCategoryFilter, studentMap]);
 
   return (
     <div className="space-y-4 lg:space-y-5">
@@ -1391,80 +1680,344 @@ export const KeringananPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       />
 
       {isAdmin && (
-        <form onSubmit={addConcession} className="bento-card p-5 space-y-3">
-          <h2 className="font-display text-base font-bold">Tambah Keringanan Santri</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Field label="Santri">
-              <select value={studentId} onChange={(e) => setStudentId(e.target.value)} className="input-pill">
-                {state.students.filter((s) => s.status === 'aktif').map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName} ({s.nis})</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Jenis Tagihan Bulanan">
-              <select value={monthlyRuleId} onChange={(e) => setMonthlyRuleId(e.target.value)} className="input-pill">
-                {state.monthlyRules.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Jenis Potongan">
-              <select value={conType} onChange={(e) => setConType(e.target.value as ConcessionType)} className="input-pill">
-                <option value="persentase">Persentase (%)</option>
-                <option value="nominal">Nominal Tetap (IDR)</option>
-              </select>
-            </Field>
-            <Field label={conType === 'persentase' ? 'Nilai (%)' : 'Nilai (IDR)'}>
-              <input type="number" value={val} onChange={(e) => setVal(e.target.value)} className="input-pill font-mono" />
-            </Field>
+        <form onSubmit={addConcession} className="bento-card p-5 space-y-4" noValidate>
+          <div>
+            <h2 className="font-display text-base font-bold">Tambah Keringanan Santri</h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Semua kolom wajib diisi kecuali Batas Akhir (boleh dikosongkan dan dapat dihentikan kapan saja).
+            </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-            <div className="flex-1">
-              <Field label="Keterangan">
-                <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Alasan pemberian keringanan..." className="input-pill" />
-              </Field>
+
+          <div
+            ref={studentCardRef}
+            className={`space-y-2 rounded-2xl transition-all ${
+              warningField === 'student' ? 'warning-highlight p-2.5 -m-2.5' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Santri *</span>
+              {selectedStudent ? (
+                <span className="text-[11px] font-semibold text-[var(--accent-mint)] truncate">
+                  Terpilih: {selectedStudent.fullName} ({selectedStudent.nis})
+                </span>
+              ) : (
+                <span className="text-[11px] text-[var(--text-muted)]">Belum ada santri dipilih</span>
+              )}
             </div>
-            <MagneticButton type="submit">Simpan Keringanan</MagneticButton>
+            <StudentSearchSelector
+              state={state}
+              selectedId={studentId}
+              onSelect={(id) => {
+                setStudentId(id);
+                if (warningField === 'student') setWarningField(null);
+              }}
+              onViewDetail={(s) => setDetailStudent(s)}
+              activeOnly
+              maxHeightClass="max-h-60"
+            />
+          </div>
+
+          <div ref={fieldsRef} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className={warningField === 'target' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                <Field label="Jenis Tagihan (Bulanan / Nonbulanan Katalog) *">
+                  <select
+                    value={targetKey}
+                    onChange={(e) => {
+                      setTargetKey(e.target.value);
+                      if (warningField === 'target') setWarningField(null);
+                    }}
+                    className="input-pill"
+                  >
+                    <option value="">
+                      {selectedStudent
+                        ? availableTargets.length > 0
+                          ? '-- Pilih jenis tagihan --'
+                          : 'Santri belum punya tagihan bulanan/katalog'
+                        : '-- Pilih santri terlebih dahulu --'}
+                    </option>
+                    {availableTargets.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <div className={warningField === 'type' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                <Field label="Jenis Potongan *">
+                  <select
+                    value={conType}
+                    onChange={(e) => {
+                      setConType(e.target.value as '' | ConcessionType);
+                      if (warningField === 'type') setWarningField(null);
+                    }}
+                    className="input-pill"
+                  >
+                    <option value="">-- Pilih jenis potongan --</option>
+                    <option value="persentase">Persentase (%)</option>
+                    <option value="nominal">Nominal Tetap (IDR)</option>
+                  </select>
+                </Field>
+              </div>
+              <div className={warningField === 'value' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                <Field label={conType === 'nominal' ? 'Nilai Potongan (IDR) *' : 'Nilai Potongan *'}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={conType === 'persentase' ? 100 : undefined}
+                    value={val}
+                    onChange={(e) => {
+                      setVal(e.target.value);
+                      if (warningField === 'value') setWarningField(null);
+                    }}
+                    placeholder={conType === 'persentase' ? 'Contoh: 20' : conType === 'nominal' ? 'Contoh: 50000' : 'Isi nilai...'}
+                    className="input-pill font-mono"
+                  />
+                </Field>
+              </div>
+            </div>
+
+            {/* Muncul setelah Jenis Tagihan dipilih: Tanggal Mulai & Batas Akhir */}
+            {targetKey && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 animate-fade-rise">
+                <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                  <Field label="Tanggal Mulai Berlaku * (hari ini / akan datang)">
+                    <input
+                      type="date"
+                      min={todayISO}
+                      value={startDate}
+                      onChange={(e) => {
+                        setStartDate(e.target.value);
+                        if (warningField === 'startDate') setWarningField(null);
+                      }}
+                      className="input-pill font-mono"
+                    />
+                  </Field>
+                </div>
+                <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                  <Field label="Batas Akhir Keringanan (opsional)">
+                    <input
+                      type="date"
+                      min={startDate || todayISO}
+                      value={endDate}
+                      onChange={(e) => {
+                        setEndDate(e.target.value);
+                        if (warningField === 'endDate') setWarningField(null);
+                      }}
+                      className="input-pill font-mono"
+                    />
+                  </Field>
+                </div>
+                <p className="sm:col-span-2 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  Untuk tagihan bulanan, keringanan otomatis berlaku mulai bulan pertama dari tanggal mulai walaupun belum genap 1 bulan penuh. Jika Batas Akhir dikosongkan, keringanan berlaku seterusnya sampai Anda menonaktifkannya.
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+              <div className={`flex-1 ${warningField === 'notes' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}`}>
+                <Field label="Keterangan *">
+                  <input
+                    value={notes}
+                    onChange={(e) => {
+                      setNotes(e.target.value);
+                      if (warningField === 'notes') setWarningField(null);
+                    }}
+                    placeholder="Alasan pemberian keringanan (wajib diisi)..."
+                    className="input-pill"
+                  />
+                </Field>
+              </div>
+              <MagneticButton type="submit" variant="primary">
+                Simpan Keringanan
+              </MagneticButton>
+            </div>
           </div>
         </form>
       )}
 
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.concessions.map((c) => (
-          <div
-            key={c.id}
-            onClick={() =>
-              setDetailRow({
-                title: `Keringanan · ${c.targetLabel}`,
-                subtitle: c.billName,
-                highlightLabel: 'Nilai Potongan',
-                highlightValue: c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value),
-                highlightTone: 'mint',
-                badge: c.isActive ? 'Aktif' : 'Nonaktif',
-                badgeTone: c.isActive ? 'mint' : 'default',
-                fields: [
-                  {label: 'Sasaran', value: c.targetLabel},
-                  {label: 'Kategori Tagihan', value: c.billCategory === 'bulanan' ? 'Bulanan' : 'Nonbulanan'},
-                  {label: 'Nama Tagihan', value: c.billName},
-                  {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari nominal terbaru)' : 'Nominal Tetap'},
-                  {label: 'Mulai Berlaku', value: c.startDate, mono: true},
-                  {label: 'Berakhir', value: c.endDate ?? 'Seterusnya', mono: true},
-                ],
-                notes: c.notes || 'Tidak ada catatan tambahan.',
-              })
-            }
-            className="interactive-row p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
-          >
-            <div>
-              <div className="font-semibold text-[var(--text-primary)]">{c.targetLabel}</div>
-              <div className="text-[var(--text-muted)]">{c.billName} · {c.notes}</div>
-            </div>
-            <div className="font-mono font-bold text-[var(--accent-mint)]">
-              {c.concessionType === 'persentase' ? `${c.value}% nominal terbaru` : formatIDR(c.value)}
-            </div>
+      {/* Filter & Tabel Data Keringanan Santri */}
+      <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="relative flex-1 lg:max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+            <input
+              value={tableSearch}
+              onChange={(e) => setTableSearch(e.target.value)}
+              placeholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
+              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
+            />
           </div>
-        ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              ariaLabel="Filter status keringanan"
+              size="sm"
+              value={tableStatusFilter}
+              onChange={setTableStatusFilter}
+              options={[
+                {id: 'all', label: 'Semua'},
+                {id: 'aktif', label: 'Aktif'},
+                {id: 'nonaktif', label: 'Nonaktif'},
+              ]}
+            />
+            <SegmentedControl
+              ariaLabel="Filter jenis tagihan keringanan"
+              size="sm"
+              value={tableCategoryFilter}
+              onChange={setTableCategoryFilter}
+              options={[
+                {id: 'all', label: 'Semua Jenis'},
+                {id: 'bulanan', label: 'Bulanan'},
+                {id: 'nonbulanan', label: 'Nonbulanan'},
+              ]}
+            />
+          </div>
+        </div>
       </div>
+
+      <div className="bento-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                <th className="py-3 px-4 font-semibold">Santri</th>
+                <th className="py-3 px-3 font-semibold">Alamat</th>
+                <th className="py-3 px-3 font-semibold">NIS</th>
+                <th className="py-3 px-3 font-semibold">Jenis Tagihan</th>
+                <th className="py-3 px-3 font-semibold">Jenis Potongan</th>
+                <th className="py-3 px-3 font-semibold text-right">Nominal</th>
+                <th className="py-3 px-3 font-semibold">Keterangan</th>
+                <th className="py-3 px-4 font-semibold text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {filteredConcessions.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 px-4 text-center text-[var(--text-muted)]">
+                    Belum ada data keringanan yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredConcessions.map((c) => {
+                  const st = c.studentId ? studentMap.get(c.studentId) : undefined;
+                  const displayName = st?.fullName ?? c.targetLabel;
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() =>
+                        setDetailRow({
+                          title: `Keringanan · ${displayName}`,
+                          subtitle: c.billName,
+                          highlightLabel: 'Nilai Potongan',
+                          highlightValue: c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value),
+                          highlightTone: c.isActive ? 'mint' : 'default',
+                          badge: c.isActive ? 'Aktif' : 'Nonaktif',
+                          badgeTone: c.isActive ? 'mint' : 'default',
+                          fields: [
+                            {label: 'Nama Santri', value: displayName},
+                            {label: 'NIS', value: st?.nis ?? '-', mono: true},
+                            {label: 'Alamat', value: st?.address || '-'},
+                            {label: 'Jenis Tagihan', value: `${c.billName} (${c.billCategory === 'bulanan' ? 'Bulanan' : 'Nonbulanan'})`},
+                            {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari nominal terbaru)' : 'Nominal Tetap'},
+                            {label: 'Mulai Berlaku', value: c.startDate, mono: true},
+                            {label: 'Batas Akhir', value: c.endDate ?? 'Seterusnya (tanpa batas)', mono: true},
+                          ],
+                          notes: c.notes || 'Tidak ada catatan tambahan.',
+                        })
+                      }
+                      className="interactive-row cursor-pointer"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5 min-w-[160px]">
+                          {st?.photoUrl ? (
+                            <img
+                              src={st.photoUrl}
+                              alt={displayName}
+                              className="h-9 w-9 shrink-0 rounded-xl object-cover border border-[var(--border)]"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-[11px] font-bold text-[var(--accent-plum)]">
+                              {displayName
+                                .split(' ')
+                                .slice(0, 2)
+                                .map((w) => w[0])
+                                .join('')}
+                            </div>
+                          )}
+                          <span className="font-semibold text-[var(--text-primary)]">{displayName}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[180px]">
+                        <span className="line-clamp-2">{st?.address || '-'}</span>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                        {st?.nis ?? '-'}
+                      </td>
+                      <td className="py-3 px-3 min-w-[140px]">
+                        <div className="font-medium text-[var(--text-primary)]">{c.billName}</div>
+                        <div className="text-[10px] text-[var(--text-muted)] capitalize">
+                          {c.billCategory} · {c.startDate} s.d. {c.endDate ?? '∞'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-[var(--text-secondary)]">
+                        {c.concessionType === 'persentase' ? 'Persentase' : 'Nominal Tetap'}
+                      </td>
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold whitespace-nowrap ${
+                          c.isActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
+                        }`}
+                      >
+                        {c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value)}
+                      </td>
+                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[200px]">
+                        <span className="line-clamp-2">{c.notes || '-'}</span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {isAdmin ? (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={c.isActive}
+                            onClick={() => toggleConcessionActive(c.id)}
+                            title={c.isActive ? 'Nonaktifkan keringanan' : 'Aktifkan kembali keringanan'}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                              c.isActive
+                                ? 'border-[var(--accent-mint)]/40 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <Power className="h-3 w-3" />
+                            <span>{c.isActive ? 'ON' : 'OFF'}</span>
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              c.isActive
+                                ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                                : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {c.isActive ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <StudentDetailSheet
+        student={detailStudent}
+        state={state}
+        user={user}
+        onClose={() => setDetailStudent(null)}
+        hidePayButton
+      />
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </div>
