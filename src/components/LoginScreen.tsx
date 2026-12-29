@@ -309,8 +309,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </AsyncButton>
 
                 <p className="text-center text-[11px] text-[var(--text-muted)] leading-relaxed pt-1">
-                  Sesi login terisolasi per tab browser. Gunakan tombol <strong>Keluar</strong> saat selesai memakai
-                  perangkat bersama.
+                  Sesi login tersimpan aman di perangkat ini agar tidak perlu masuk berulang kali. Tekan{' '}
+                  <strong>Keluar</strong> saat selesai memakai perangkat bersama.
                 </p>
               </form>
             )
