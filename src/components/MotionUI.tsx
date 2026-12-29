@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Banknote, Download, Moon, Palette, Quote, Sun, WifiOff, X} from 'lucide-react';
 import type {ThemeMode} from '../types';
+import {registerBackOverlay} from '../lib/backNavigation';
 
 /* --------------------------------------------------------------------------
    1. Hook: prefers-reduced-motion
@@ -201,6 +202,7 @@ interface BottomSheetProps {
   maxWidthClass?: string;
   fixedHeightClass?: string;
   bodyClassName?: string;
+  disableBackHandler?: boolean;
 }
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
@@ -212,9 +214,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   maxWidthClass = 'max-w-2xl',
   fixedHeightClass = '',
   bodyClassName,
+  disableBackHandler = false,
 }) => {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const lastContentRef = useRef<{title: string; subtitle?: string; children: React.ReactNode}>({
     title,
     subtitle,
@@ -243,7 +248,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   useEffect(() => {
     if (!mounted) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -252,7 +257,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
     };
-  }, [mounted, onClose]);
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!open || disableBackHandler) return;
+    return registerBackOverlay(() => onCloseRef.current());
+  }, [open, disableBackHandler]);
 
   if (!mounted || typeof document === 'undefined') return null;
   const display = open ? {title, subtitle, children} : lastContentRef.current;
