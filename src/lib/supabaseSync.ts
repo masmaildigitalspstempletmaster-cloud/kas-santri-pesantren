@@ -564,7 +564,7 @@ export async function loadStateFromSupabase(
     endDate: String(y.end_date || ''),
     isActive: Boolean(y.is_active),
   }));
-  const activeYearId = academicYears.find((y) => y.isActive)?.id ?? academicYears[0]?.id ?? '';
+  const activeYearId = academicYears.find((y) => y.isActive)?.id ?? '';
 
   const classes: GroupItem[] = classRows.map((c) => ({
     id: String(c.id),
