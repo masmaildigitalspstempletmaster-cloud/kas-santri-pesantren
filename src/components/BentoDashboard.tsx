@@ -254,7 +254,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
     ];
   }, [filteredBills]);
 
-  const activeYearName = state.academicYears.find((y) => y.isActive)?.name ?? '2026/2027';
+  const activeYearName = state.academicYears.find((y) => y.isActive)?.name ?? 'Tanpa Periode Aktif';
 
   const openTopBillDetail = (item: {title: string; count: number; total: number; paid: number; overdue: number}) => {
     const remaining = Math.max(0, item.total - item.paid);
