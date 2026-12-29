@@ -42,6 +42,20 @@ import {
   shouldSkipDuplicateProfileFetch,
   writeCachedTabProfile,
 } from './lib/paymentHelpers';
+import {
+  commitPageHistory,
+  consumeSuppressPop,
+  createNavStack,
+  ensureRootHistoryGuard,
+  getOpenOverlayCount,
+  isExitingApp,
+  performAppExit,
+  popNavStack,
+  popTopOverlayFromBack,
+  pushNavStack,
+  rearmRootPageHistory,
+  registerBackOverlay,
+} from './lib/backNavigation';
 import {makeId} from './lib/format';
 import {EMPTY_PRODUCTION_STATE, SANDBOX_PREVIEW_STATE} from './data/initialState';
 import {
@@ -203,6 +217,10 @@ const AppShell: React.FC = () => {
 
   const [tabletExpanded, setTabletExpanded] = useState(false);
   const [menuSheetOpen, setMenuSheetOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const exitConfirmOpenRef = useRef(false);
+  exitConfirmOpenRef.current = exitConfirmOpen;
+  const navStackRef = useRef(createNavStack('dashboard', page));
   const [navTooltip, setNavTooltip] = useState<{label: string; top: number; left: number} | null>(null);
 
   // Status autentikasi nyata Supabase (terisolasi per tab melalui sessionStorage)
@@ -240,7 +258,7 @@ const AppShell: React.FC = () => {
 
   const getTabStorage = () => {
     try {
-      return typeof window !== 'undefined' ? window.sessionStorage : null;
+      return typeof window !== 'undefined' ? window.localStorage : null;
     } catch {
       return null;
     }
@@ -750,14 +768,89 @@ const AppShell: React.FC = () => {
     });
   };
 
+  const isInsideAppShell =
+    (!isSupabaseConfigured && previewLoggedIn) ||
+    (isSupabaseConfigured && Boolean(authUserId && authProfile && !passwordRecovery && !authProfile.mustChangePassword));
+
+  // Daftarkan drawer navigasi tablet ke tumpukan tombol Back
+  useEffect(() => {
+    if (!tabletExpanded) return;
+    return registerBackOverlay(() => setTabletExpanded(false), 'tablet-drawer');
+  }, [tabletExpanded]);
+
+  // Sinkronisasi global Android Back Button (History API + popstate) & Konfirmasi Keluar PWA
+  useEffect(() => {
+    if (!isInsideAppShell) return;
+    ensureRootHistoryGuard(page);
+
+    const onPopState = (event: PopStateEvent) => {
+      if (consumeSuppressPop() || isExitingApp()) return;
+
+      // Jika dialog konfirmasi keluar sedang terbuka lalu user tekan Back lagi -> tutup dialog & tetap di aplikasi
+      if (exitConfirmOpenRef.current) {
+        setExitConfirmOpen(false);
+        rearmRootPageHistory('dashboard');
+        return;
+      }
+
+      // Prioritas 1: Tutup overlay/modal/sheet/drawer paling atas
+      if (getOpenOverlayCount() > 0) {
+        popTopOverlayFromBack();
+        return;
+      }
+
+      const st = event.state && typeof event.state === 'object' ? (event.state as {__ksBack?: string; page?: NavPageId}) : null;
+
+      // Prioritas 2: Kembali ke halaman sebelumnya sesuai urutan History API
+      if (st?.__ksBack === 'page' && st.page) {
+        const target = allowedMenus.some((m) => m.id === st.page) ? st.page : 'dashboard';
+        if (target === 'dashboard') {
+          navStackRef.current = createNavStack('dashboard');
+        } else {
+          const stack = navStackRef.current.stack;
+          const prevIdx = stack.lastIndexOf(target);
+          navStackRef.current =
+            prevIdx >= 0
+              ? {rootPage: 'dashboard', stack: stack.slice(0, prevIdx + 1)}
+              : pushNavStack(navStackRef.current, target);
+        }
+        setPage(target);
+        window.scrollTo({top: 0, behavior: 'smooth'});
+        return;
+      }
+
+      // Prioritas 3: Mencapai batas guard di halaman utama
+      const popped = popNavStack(navStackRef.current);
+      if (!popped.reachedRootExit) {
+        navStackRef.current = popped.next;
+        setPage(popped.page);
+        rearmRootPageHistory(popped.page);
+        window.scrollTo({top: 0, behavior: 'smooth'});
+        return;
+      }
+
+      // Sudah di dashboard & tidak ada riwayat internal -> tampilkan konfirmasi keluar
+      rearmRootPageHistory('dashboard');
+      setExitConfirmOpen(true);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInsideAppShell, allowedMenus]);
+
   const navigateTo = (target: NavPageId) => {
-    if (!allowedMenus.some((m) => m.id === target)) {
-      setPage('dashboard');
-      return;
-    }
-    setPage(target);
+    const safeTarget: NavPageId = allowedMenus.some((m) => m.id === target) ? target : 'dashboard';
+    const nextStack = pushNavStack(navStackRef.current, safeTarget);
+    const changed = nextStack !== navStackRef.current;
+    navStackRef.current = nextStack;
+    setPage(safeTarget);
     setMenuSheetOpen(false);
     setTabletExpanded(false);
+    setExitConfirmOpen(false);
+    if (changed) {
+      commitPageHistory(safeTarget, {replace: safeTarget === 'dashboard'});
+    }
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
@@ -1545,6 +1638,48 @@ const AppShell: React.FC = () => {
           {navTooltip.label}
         </div>
       )}
+
+      {/* Dialog Konfirmasi Keluar PWA Android (hanya muncul di Dashboard tanpa riwayat internal) */}
+      <BottomSheet
+        open={exitConfirmOpen}
+        onClose={() => {
+          setExitConfirmOpen(false);
+          rearmRootPageHistory('dashboard');
+        }}
+        title="Keluar dari Aplikasi"
+        subtitle="Konfirmasi sebelum menutup aplikasi"
+        maxWidthClass="max-w-md"
+        disableBackHandler
+      >
+        <div className="space-y-5 text-sm">
+          <p className="text-[var(--text-secondary)] leading-relaxed">
+            Apakah Anda yakin ingin keluar dari aplikasi ini? Sesi login Anda tetap tersimpan sehingga Anda tidak perlu
+            login ulang saat membuka aplikasi kembali.
+          </p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setExitConfirmOpen(false);
+                rearmRootPageHistory('dashboard');
+              }}
+              className="min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+            >
+              BATAL
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setExitConfirmOpen(false);
+                performAppExit();
+              }}
+              className="min-h-[44px] rounded-xl bg-[var(--accent-danger)] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 cursor-pointer transition-all"
+            >
+              YA, KELUAR
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
 
       <OfflineIndicator />
     </div>
