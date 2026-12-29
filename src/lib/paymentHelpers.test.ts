@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   buildRegisterProfileSql,
   buildRpcPaymentPayload,
+  canActivateAcademicYear,
   canSyncAdminTableDirectly,
+  classifyBillKind,
   computeBillStatusAfterPayment,
+  doesConcessionApplyToPeriod,
+  isAcademicYearExpired,
   isSessionNearExpiry,
   readCachedTabProfile,
   resolveAppBrandName,
@@ -12,6 +16,8 @@ import {
   shouldKeepExistingProfileOnBackgroundError,
   shouldSkipDuplicateProfileFetch,
   TAB_PROFILE_CACHE_KEY,
+  validateConcessionForm,
+  validateNewAcademicYear,
   validatePaymentSubmission,
   writeCachedTabProfile,
   type SimpleStorageLike,
@@ -269,4 +275,120 @@ test('buildRpcPaymentPayload includes transfer proof URL and estimated monthly b
   assert.equal(payload.p_estimated_bills.length, 1);
   assert.equal(payload.p_estimated_bills[0].temp_id, 'pra-1');
 });
+
+test('canActivateAcademicYear and isAcademicYearExpired enforce ongoing/future rule', () => {
+  const today = '2026-12-29';
+  assert.equal(canActivateAcademicYear('2026-11-30', today), false);
+  assert.equal(canActivateAcademicYear('2027-06-30', today), true);
+  assert.equal(canActivateAcademicYear('2027-12-31', today), true);
+  assert.equal(canActivateAcademicYear('2026-12-29', today), true);
+
+  assert.equal(isAcademicYearExpired({isActive: true, endDate: '2026-12-28'}, today), true);
+  assert.equal(isAcademicYearExpired({isActive: true, endDate: '2026-12-29'}, today), false);
+  assert.equal(isAcademicYearExpired({isActive: false, endDate: '2026-11-30'}, today), false);
+});
+
+test('validateNewAcademicYear allows duplicate dates but blocks duplicate names and empty fields', () => {
+  assert.equal(
+    validateNewAcademicYear({name: ' ', startDate: '2027-01-01', endDate: '2027-12-31', existingNames: []}).field,
+    'name'
+  );
+  assert.equal(
+    validateNewAcademicYear({name: '2027/2028', startDate: '2027-07-01', endDate: '2027-07-01', existingNames: []}).field,
+    'endDate'
+  );
+  assert.equal(
+    validateNewAcademicYear({
+      name: '2026/2027',
+      startDate: '2027-01-01',
+      endDate: '2027-12-31',
+      existingNames: ['2026/2027'],
+    }).field,
+    'name'
+  );
+  assert.deepEqual(
+    validateNewAcademicYear({
+      name: '2026/2027 Gelombang B',
+      startDate: '2026-07-01',
+      endDate: '2027-06-30',
+      existingNames: ['2026/2027'],
+    }),
+    {valid: true}
+  );
+});
+
+test('classifyBillKind separates bulanan, nonbulanan catalog, and manual satuan bills safely', () => {
+  assert.equal(classifyBillKind({category: 'bulanan', catalogId: undefined}), 'bulanan');
+  assert.equal(classifyBillKind({category: 'nonbulanan', catalogId: 'cat-1'}), 'nonbulanan');
+  assert.equal(classifyBillKind({category: 'nonbulanan', catalogId: undefined}), 'satuan');
+});
+
+test('validateConcessionForm and doesConcessionApplyToPeriod enforce all rules', () => {
+  const today = '2026-12-29';
+  assert.equal(
+    validateConcessionForm({
+      studentId: '',
+      targetKey: 'mr:1',
+      concessionType: 'persentase',
+      value: '10',
+      startDate: today,
+      endDate: '',
+      notes: 'Beasiswa',
+      todayISO: today,
+    }).field,
+    'student'
+  );
+  assert.equal(
+    validateConcessionForm({
+      studentId: 's1',
+      targetKey: 'mr:1',
+      concessionType: 'persentase',
+      value: '10',
+      startDate: '2026-12-28',
+      endDate: '',
+      notes: 'Beasiswa',
+      todayISO: today,
+    }).field,
+    'startDate'
+  );
+  assert.equal(
+    validateConcessionForm({
+      studentId: 's1',
+      targetKey: 'mr:1',
+      concessionType: 'persentase',
+      value: '10',
+      startDate: today,
+      endDate: '',
+      notes: '  ',
+      todayISO: today,
+    }).field,
+    'notes'
+  );
+  assert.deepEqual(
+    validateConcessionForm({
+      studentId: 's1',
+      targetKey: 'mr:1',
+      concessionType: 'persentase',
+      value: '20',
+      startDate: today,
+      endDate: '',
+      notes: 'Beasiswa tahfidz',
+      todayISO: today,
+    }),
+    {valid: true}
+  );
+
+  // Partial first month applies immediately
+  assert.equal(doesConcessionApplyToPeriod({startDate: '2026-12-29', periodMonth: '2026-12'}), true);
+  assert.equal(doesConcessionApplyToPeriod({startDate: '2026-12-29', periodMonth: '2026-11'}), false);
+  assert.equal(
+    doesConcessionApplyToPeriod({startDate: '2026-12-29', endDate: '2027-02-05', periodMonth: '2027-02'}),
+    true
+  );
+  assert.equal(
+    doesConcessionApplyToPeriod({startDate: '2026-12-29', endDate: '2027-02-05', periodMonth: '2027-03'}),
+    false
+  );
+});
+
 
