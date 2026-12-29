@@ -448,4 +448,67 @@ export function doesConcessionApplyToPeriod(params: {
   return true;
 }
 
+export interface MonthlyPublishCheckResult {
+  allowed: boolean;
+  message?: string;
+}
 
+/**
+ * Aturan penerbitan tagihan bulanan (A.2):
+ * Hanya boleh diterbitkan bila tanggal "Berlaku Mulai" adalah hari ini atau sebelumnya.
+ */
+export function canPublishMonthlyRule(params: {
+  ruleName: string;
+  startDate: string;
+  isActive: boolean;
+  todayISO?: string;
+}): MonthlyPublishCheckResult {
+  const today = params.todayISO ?? getLocalTodayISO();
+  if (!params.isActive) {
+    return {
+      allowed: false,
+      message: `Aturan "${params.ruleName}" sedang nonaktif (diarsipkan). Aktifkan kembali terlebih dahulu jika ingin menerbitkan tagihan.`,
+    };
+  }
+  if (!params.startDate) {
+    return {
+      allowed: false,
+      message: `Tanggal "Berlaku Mulai" pada aturan "${params.ruleName}" belum diisi. Silakan periksa kembali aturan ini.`,
+    };
+  }
+  if (params.startDate > today) {
+    return {
+      allowed: false,
+      message: `Tagihan "${params.ruleName}" belum bisa diterbitkan karena tanggal "Berlaku Mulai" (${params.startDate}) masih di masa depan. Tunggu hingga tanggal tersebut tiba atau sesuaikan tanggal mulainya.`,
+    };
+  }
+  return {allowed: true};
+}
+
+export interface CatalogValidationResult {
+  valid: boolean;
+  field?: 'name' | 'code' | 'defaultAmount';
+  message?: string;
+}
+
+/**
+ * Validasi formulir Tambah Katalog Tagihan Nonbulanan (A.8):
+ * Semua kolom wajib diisi kecuali Catatan Katalog.
+ */
+export function validateNonMonthlyCatalogForm(params: {
+  name: string;
+  code: string;
+  defaultAmount: string;
+}): CatalogValidationResult {
+  if (!params.name.trim()) {
+    return {valid: false, field: 'name', message: 'Nama item katalog wajib diisi terlebih dahulu.'};
+  }
+  if (!params.code.trim()) {
+    return {valid: false, field: 'code', message: 'Kode katalog wajib diisi agar mudah dikenali di daftar dan laporan.'};
+  }
+  const amt = Number(params.defaultAmount);
+  if (!params.defaultAmount.trim() || !Number.isFinite(amt) || amt <= 0) {
+    return {valid: false, field: 'defaultAmount', message: 'Nominal default wajib diisi lebih dari Rp 0.'};
+  }
+  return {valid: true};
+}
