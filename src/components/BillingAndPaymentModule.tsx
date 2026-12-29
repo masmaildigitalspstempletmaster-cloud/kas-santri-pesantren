@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   Ban,
   Banknote,
@@ -13,6 +14,7 @@ import {
   FileSpreadsheet,
   HandCoins,
   ImagePlus,
+  Info,
   Percent,
   Plus,
   Power,
@@ -55,6 +57,7 @@ import {StudentSearchSelector} from './StudentSearchSelector';
 import {useActionFeedback} from './ActionFeedback';
 import {computeBillSummaryStats} from '../lib/billingStats';
 import {
+  canPublishMonthlyRule,
   classifyBillKind,
   computeBillStatusAfterPayment,
   doesConcessionApplyToPeriod,
@@ -62,6 +65,7 @@ import {
   PRA_TERBIT_DISCLAIMER,
   resolveAppBrandName,
   validateConcessionForm,
+  validateNonMonthlyCatalogForm,
   validatePaymentSubmission,
   type BillKindFilter,
   type RpcEstimatedBillInput,
@@ -100,16 +104,17 @@ interface ModuleProps {
    HALAMAN TAGIHAN (Bulanan, Katalog, Penugasan OR/AND, Perubahan Nominal)
    ========================================================================== */
 export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+  const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
   const [tab, setTab] = useState<'daftar' | 'bulanan' | 'nonbulanan' | 'ubah_nominal'>('daftar');
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
 
-  const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
-  const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayISO = useMemo(() => getLocalTodayISO(), []);
+  const currentMonth = useMemo(() => todayISO.slice(0, 7), [todayISO]);
 
   // Filter daftar tagihan
   const [billSearch, setBillSearch] = useState('');
-  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas'>('all');
+  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas' | 'arsip'>('all');
   const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
 
   // Form tagihan satuan manual (modal)
@@ -131,22 +136,36 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [mSelRooms, setMSelRooms] = useState<string[]>([]);
   const [mNotes, setMNotes] = useState('');
   const [mError, setMError] = useState('');
+  const [mWarnField, setMWarnField] = useState<'' | 'name' | 'code' | 'amount' | 'startDate'>('');
   const [genMonth, setGenMonth] = useState(currentMonth);
 
-  // Form tambah katalog tagihan nonbulanan
+  // Filter data aturan tagihan bulanan (A.3 & A.4)
+  const [mListSearch, setMListSearch] = useState('');
+  const [mListStatus, setMListStatus] = useState<'all' | 'aktif' | 'arsip'>('all');
+
+  // Form tambah katalog tagihan nonbulanan (A.8 & A.9)
   const [newCatName, setNewCatName] = useState('');
   const [newCatCode, setNewCatCode] = useState('');
-  const [newCatAmount, setNewCatAmount] = useState('250000');
+  const [newCatAmount, setNewCatAmount] = useState('');
   const [newCatNotes, setNewCatNotes] = useState('');
+  const [catError, setCatError] = useState('');
+  const [catWarnField, setCatWarnField] = useState<'' | 'name' | 'code' | 'defaultAmount'>('');
+  const catNameRef = useRef<HTMLInputElement>(null);
+  const catCodeRef = useRef<HTMLInputElement>(null);
+  const catAmountRef = useRef<HTMLInputElement>(null);
 
-  // Form penugasan nonbulanan OR/AND
-  const [catId, setCatId] = useState(state.catalog[0]?.id ?? '');
+  // Form penugasan massal nonbulanan (A.10 & A.11)
+  const [catId, setCatId] = useState(state.catalog.find((c) => c.isActive)?.id ?? state.catalog[0]?.id ?? '');
   const [assignTitle, setAssignTitle] = useState('');
-  const [assignAmount, setAssignAmount] = useState('250000');
+  const [assignAmount, setAssignAmount] = useState('');
   const [assignDue, setAssignDue] = useState(todayISO);
   const [targetAll, setTargetAll] = useState(true);
   const [selClasses, setSelClasses] = useState<string[]>([]);
   const [selRooms, setSelRooms] = useState<string[]>([]);
+
+  // Filter daftar tagihan nonbulanan (A.3 & A.12)
+  const [nbListSearch, setNbListSearch] = useState('');
+  const [nbListStatus, setNbListStatus] = useState<'all' | 'aktif' | 'arsip'>('all');
 
   // Form perubahan nominal (pratinjau dampak -> deposit & keringanan % terbaru)
   const [ruleId, setRuleId] = useState(state.monthlyRules[0]?.id ?? '');
@@ -154,11 +173,13 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [effFrom, setEffFrom] = useState(currentMonth);
   const [changeNotes, setChangeNotes] = useState('');
 
-  // Sinkronisasi state dropdown saat data Supabase selesai dimuat secara async
+  // Sinkronisasi state dropdown saat data Supabase selesai dimuat atau katalog diarsipkan
   useEffect(() => {
-    if ((!catId || !state.catalog.some((c) => c.id === catId)) && state.catalog[0]) {
-      setCatId(state.catalog[0].id);
-      setAssignAmount(String(state.catalog[0].defaultAmount || 0));
+    const activeItems = state.catalog.filter((c) => c.isActive);
+    if (!catId || !activeItems.some((c) => c.id === catId)) {
+      const next = activeItems[0];
+      setCatId(next?.id ?? '');
+      setAssignAmount(next ? String(next.defaultAmount || 0) : '');
     }
   }, [state.catalog, catId]);
 
@@ -181,6 +202,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const filteredBills = useMemo(() => {
     const q = billSearch.trim().toLowerCase();
     return state.bills.filter((b) => {
+      if (billStatusFilter === 'arsip') {
+        if (b.status !== 'batal') return false;
+      } else if (b.status === 'batal') {
+        return false;
+      }
       if (billKindFilter !== 'all' && classifyBillKind(b) !== billKindFilter) return false;
       if (billStatusFilter === 'tunggakan' && !isBillOverdue(b)) return false;
       if (billStatusFilter === 'belum_lunas' && b.status !== 'belum_lunas') return false;
@@ -197,6 +223,43 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       );
     });
   }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap]);
+
+  const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
+  const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
+
+  const filteredMonthlyRules = useMemo(() => {
+    const q = mListSearch.trim().toLowerCase();
+    return state.monthlyRules.filter((r) => {
+      if (mListStatus === 'aktif' && !r.isActive) return false;
+      if (mListStatus === 'arsip' && r.isActive) return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.code.toLowerCase().includes(q) ||
+        (r.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.monthlyRules, mListSearch, mListStatus]);
+
+  const filteredCatalogItems = useMemo(() => {
+    const q = nbListSearch.trim().toLowerCase();
+    return state.catalog.filter((c) => {
+      if (nbListStatus === 'aktif' && !c.isActive) return false;
+      if (nbListStatus === 'arsip' && c.isActive) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        (c.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.catalog, nbListSearch, nbListStatus]);
+
+  const activeCatalogCount = useMemo(() => state.catalog.filter((c) => c.isActive).length, [state.catalog]);
+  const archivedCatalogCount = useMemo(() => state.catalog.filter((c) => !c.isActive).length, [state.catalog]);
+  const activeRuleCount = useMemo(() => state.monthlyRules.filter((r) => r.isActive).length, [state.monthlyRules]);
+  const archivedRuleCount = useMemo(() => state.monthlyRules.filter((r) => !r.isActive).length, [state.monthlyRules]);
+  const archivedBillCount = useMemo(() => state.bills.filter((b) => b.status === 'batal').length, [state.bills]);
 
   const previewTargetCount = useMemo(() => {
     return state.students.filter((s) =>
@@ -241,21 +304,38 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     e.preventDefault();
     if (!isAdmin) return;
     if (!mName.trim()) {
-      setMError('Nama tagihan bulanan wajib diisi.');
+      const msg = 'Nama tagihan bulanan wajib diisi terlebih dahulu.';
+      setMError(msg);
+      setMWarnField('name');
+      notify(msg, 'error');
       return;
     }
     const amt = Number(mAmount) || 0;
     if (amt <= 0) {
-      setMError('Nominal tagihan harus lebih dari Rp 0.');
+      const msg = 'Nominal tagihan bulanan harus lebih dari Rp 0.';
+      setMError(msg);
+      setMWarnField('amount');
+      notify(msg, 'error');
+      return;
+    }
+    if (!mStartDate) {
+      const msg = 'Tanggal "Berlaku Mulai" wajib diisi.';
+      setMError(msg);
+      setMWarnField('startDate');
+      notify(msg, 'error');
       return;
     }
     const due = Math.min(28, Math.max(1, Number(mDueDay) || 10));
     const codeFinal = (mCode.trim() || mName.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) + '-BLN').toUpperCase();
     if (state.monthlyRules.some((r) => r.code.toUpperCase() === codeFinal)) {
-      setMError(`Kode "${codeFinal}" sudah digunakan. Silakan gunakan kode lain.`);
+      const msg = `Kode "${codeFinal}" sudah digunakan. Silakan gunakan kode lain.`;
+      setMError(msg);
+      setMWarnField('code');
+      notify(msg, 'error');
       return;
     }
     setMError('');
+    setMWarnField('');
 
     const newRule: MonthlyBillingRule = {
       id: makeId('mr'),
@@ -298,8 +378,22 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   };
 
   const generateBillsForRule = (rule: MonthlyBillingRule) => {
-    if (!isAdmin || !genMonth) return;
-    if (!rule.isActive) return;
+    if (!isAdmin) return;
+    if (!genMonth) {
+      notify('Pilih periode bulan penerbitan terlebih dahulu.', 'error');
+      return;
+    }
+    // A.2: Wajib cek tanggal "Berlaku Mulai" <= hari ini & aturan masih aktif
+    const publishCheck = canPublishMonthlyRule({
+      ruleName: rule.name,
+      startDate: rule.startDate,
+      isActive: rule.isActive,
+      todayISO,
+    });
+    if (!publishCheck.allowed) {
+      notify(publishCheck.message ?? 'Tagihan belum bisa diterbitkan saat ini.', 'error');
+      return;
+    }
 
     const eligible = state.students.filter((s) =>
       matchesStudentTarget(rule.targetAll, rule.targetClassIds, rule.targetRoomIds, s)
@@ -312,11 +406,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     const toCreate = eligible.filter((s) => !existingSet.has(s.id));
 
     if (toCreate.length === 0) {
-      onUpdate(
-        (prev) => prev,
+      notify(
         eligible.length === 0
           ? 'Belum ada santri aktif yang sesuai sasaran aturan ini.'
-          : `Semua tagihan ${rule.name} bulan ${genMonth} sudah pernah diterbitkan.`
+          : `Semua tagihan "${rule.name}" bulan ${genMonth} sudah pernah diterbitkan.`,
+        'info'
       );
       return;
     }
@@ -380,18 +474,61 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           r.id === rule.id ? {...r, isActive: !r.isActive} : r
         ),
       }),
-      `Aturan "${rule.name}" ${rule.isActive ? 'dinonaktifkan' : 'diaktifkan'}.`
+      rule.isActive
+        ? `Aturan "${rule.name}" dinonaktifkan dan dipindahkan ke Arsip.`
+        : `Aturan "${rule.name}" diaktifkan kembali dari Arsip.`
+    );
+  };
+
+  const toggleCatalogActive = (cat: BillCatalogItem) => {
+    if (!isAdmin) return;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        catalog: prev.catalog.map((c) =>
+          c.id === cat.id ? {...c, isActive: !c.isActive} : c
+        ),
+      }),
+      cat.isActive
+        ? `Katalog "${cat.name}" dinonaktifkan dan dipindahkan ke Arsip.`
+        : `Katalog "${cat.name}" diaktifkan kembali dari Arsip.`
     );
   };
 
   const createCatalogItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !newCatName.trim()) return;
+    if (!isAdmin) return;
+    // A.8: Semua kolom wajib diisi kecuali Catatan Katalog
+    const check = validateNonMonthlyCatalogForm({
+      name: newCatName,
+      code: newCatCode,
+      defaultAmount: newCatAmount,
+    });
+    if (!check.valid) {
+      setCatError(check.message ?? 'Lengkapi seluruh kolom wajib terlebih dahulu.');
+      setCatWarnField(check.field ?? '');
+      notify(check.message ?? 'Lengkapi seluruh kolom wajib terlebih dahulu.', 'error');
+      const targetRef =
+        check.field === 'name' ? catNameRef : check.field === 'code' ? catCodeRef : catAmountRef;
+      targetRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      targetRef.current?.focus();
+      return;
+    }
+    const cleanCode = newCatCode.trim().toUpperCase();
+    if (state.catalog.some((c) => c.code.toUpperCase() === cleanCode)) {
+      const msg = `Kode katalog "${cleanCode}" sudah dipakai. Gunakan kode lain.`;
+      setCatError(msg);
+      setCatWarnField('code');
+      notify(msg, 'error');
+      catCodeRef.current?.focus();
+      return;
+    }
+    setCatError('');
+    setCatWarnField('');
     const defaultAmt = Math.max(0, Number(newCatAmount) || 0);
-    const codeFinal = (newCatCode.trim() || newCatName.trim().replace(/[^a-zA-Z0-9]/g, '').slice(0, 5)).toUpperCase();
     const newItem: BillCatalogItem = {
       id: makeId('cat'),
-      code: `${codeFinal}-${Math.floor(10 + Math.random() * 89)}`.slice(0, 12),
+      code: cleanCode.slice(0, 16),
       name: newCatName.trim(),
       defaultAmount: defaultAmt,
       isActive: true,
@@ -405,18 +542,29 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       `Katalog "${newItem.name}" berhasil ditambahkan.`
     );
     setCatId(newItem.id);
-    setAssignTitle(newItem.name);
     setAssignAmount(String(newItem.defaultAmount));
     setNewCatName('');
     setNewCatCode('');
+    setNewCatAmount('');
     setNewCatNotes('');
   };
 
   const createManualBill = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !manualStudentId || !manualTitle.trim()) return;
+    if (!isAdmin) return;
+    if (!manualStudentId) {
+      notify('Pilih santri terlebih dahulu sebelum menyimpan tagihan satuan.', 'error');
+      return;
+    }
+    if (!manualTitle.trim()) {
+      notify('Nama tagihan satuan wajib diisi.', 'error');
+      return;
+    }
     const amt = Number(manualAmount) || 0;
-    if (amt <= 0) return;
+    if (amt <= 0) {
+      notify('Nominal tagihan satuan harus lebih dari Rp 0.', 'error');
+      return;
+    }
     const st = studentMap.get(manualStudentId);
     const newBill: Bill = {
       id: makeId('bl'),
@@ -453,14 +601,34 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   const assignNonMonthly = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !catId) return;
-    const amt = Number(assignAmount) || 0;
+    if (!isAdmin) return;
+    if (!catId) {
+      notify('Pilih katalog tagihan terlebih dahulu.', 'error');
+      return;
+    }
     const cat = state.catalog.find((c) => c.id === catId);
+    if (!cat || !cat.isActive) {
+      notify('Katalog yang dipilih sedang nonaktif (diarsipkan). Aktifkan kembali atau pilih katalog lain.', 'error');
+      return;
+    }
+    const amt = Number(assignAmount) || 0;
+    if (amt <= 0) {
+      notify('Nominal tagihan harus lebih dari Rp 0.', 'error');
+      return;
+    }
+    if (!assignDue) {
+      notify('Tanggal jatuh tempo wajib diisi.', 'error');
+      return;
+    }
     const targets = state.students.filter((s) =>
       matchesStudentTarget(targetAll, selClasses, selRooms, s)
     );
-    if (targets.length === 0) return;
+    if (targets.length === 0) {
+      notify('Belum ada santri aktif yang sesuai sasaran yang dipilih. Periksa pilihan kelas atau kamar.', 'error');
+      return;
+    }
 
+    const finalTitle = assignTitle.trim() || cat.name;
     onUpdate((prev) => {
       const newBills: Bill[] = targets.map((s) => ({
         id: makeId('bl'),
@@ -468,7 +636,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         academicYearId: prev.activeYearId,
         category: 'nonbulanan',
         catalogId: catId,
-        title: assignTitle.trim() || cat?.name || 'Tagihan Nonbulanan',
+        title: finalTitle,
         baseAmount: amt,
         latestAmount: amt,
         concessionAmount: 0,
@@ -486,19 +654,27 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
             actorRole: user.role,
             action: 'TUGASKAN_TAGIHAN_MASSAL',
             entityTable: 'bills',
-            summary: `Menugaskan ${assignTitle.trim() || cat?.name} ke ${newBills.length} santri (logika OR/AND)`,
+            summary: `Menugaskan ${finalTitle} ke ${newBills.length} santri`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
         ],
       };
-    }, `${targets.length} tagihan baru berhasil ditugaskan.`);
+    }, `${targets.length} tagihan "${finalTitle}" berhasil diterbitkan.`);
+    setAssignTitle('');
   };
 
   const applyNominalChange = () => {
-    if (!isAdmin || !ruleId) return;
+    if (!isAdmin) return;
+    if (!ruleId) {
+      notify('Pilih aturan tagihan bulanan terlebih dahulu.', 'error');
+      return;
+    }
     const val = Number(newAmt) || 0;
-    if (val < 0) return;
+    if (val <= 0) {
+      notify('Nominal baru harus lebih dari Rp 0.', 'error');
+      return;
+    }
 
     onUpdate((prev) => {
       const rule = prev.monthlyRules.find((r) => r.id === ruleId);
@@ -687,7 +863,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         options={[
           {id: 'daftar', label: 'Daftar Tagihan', badge: filteredStats.billCount},
           {id: 'bulanan', label: 'Aturan Bulanan', badge: state.monthlyRules.length},
-          {id: 'nonbulanan', label: 'Penugasan Nonbulanan'},
+          {id: 'nonbulanan', label: 'Tagihan Nonbulanan', badge: activeCatalogCount},
           {id: 'ubah_nominal', label: 'Ubah Nominal'},
         ]}
       />
@@ -733,6 +909,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                   {id: 'sebagian', label: 'Sebagian'},
                   {id: 'tunggakan', label: 'Tunggakan'},
                   {id: 'lunas', label: 'Lunas'},
+                  {id: 'arsip', label: 'Arsip', badge: archivedBillCount},
                 ]}
               />
             </div>
@@ -865,38 +1042,78 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       {tab === 'bulanan' && (
         <div key="tab-bulanan" className="space-y-4 animate-fade-rise">
           {isAdmin && (
-            <form onSubmit={createMonthlyRule} className="bento-card p-5 space-y-4">
+            <form onSubmit={createMonthlyRule} noValidate className="bento-card p-5 space-y-4">
               <div>
                 <h2 className="font-display text-base font-bold">Buat Aturan Tagihan Bulanan</h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Contoh: SPP Syahriah Bulanan, Iuran Makan, atau Asrama. Setelah disimpan, Anda dapat menerbitkan tagihan per bulan dalam 1 klik.
+                  Contoh: SPP Syahriah Bulanan, Iuran Makan, atau Asrama. Setelah disimpan, tagihan bisa diterbitkan setiap bulan dalam 1 klik.
                 </p>
               </div>
               {mError && (
-                <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)]">
-                  {mError}
+                <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{mError}</span>
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div className="lg:col-span-2">
-                  <Field label="Nama Tagihan">
-                    <input value={mName} onChange={(e) => setMName(e.target.value)} placeholder="Contoh: SPP Syahriah Bulanan" className="input-pill" required />
+                  <Field label="Nama Tagihan *">
+                    <input
+                      value={mName}
+                      onChange={(e) => {
+                        setMName(e.target.value);
+                        if (mWarnField === 'name') setMWarnField('');
+                      }}
+                      placeholder="Contoh: SPP Syahriah Bulanan"
+                      className={`input-pill ${mWarnField === 'name' ? 'warning-highlight' : ''}`}
+                    />
                   </Field>
                 </div>
                 <Field label="Kode (Opsional)">
-                  <input value={mCode} onChange={(e) => setMCode(e.target.value.toUpperCase())} placeholder="SPP-BLN" className="input-pill font-mono" />
+                  <input
+                    value={mCode}
+                    onChange={(e) => {
+                      setMCode(e.target.value.toUpperCase());
+                      if (mWarnField === 'code') setMWarnField('');
+                    }}
+                    placeholder="SPP-BLN"
+                    className={`input-pill font-mono ${mWarnField === 'code' ? 'warning-highlight' : ''}`}
+                  />
                 </Field>
-                <Field label="Nominal (IDR)">
-                  <input type="number" min={1} value={mAmount} onChange={(e) => setMAmount(e.target.value)} className="input-pill font-mono" required />
+                <Field label="Nominal (IDR) *">
+                  <input
+                    type="number"
+                    min={1}
+                    value={mAmount}
+                    onChange={(e) => {
+                      setMAmount(e.target.value);
+                      if (mWarnField === 'amount') setMWarnField('');
+                    }}
+                    className={`input-pill font-mono ${mWarnField === 'amount' ? 'warning-highlight' : ''}`}
+                  />
                 </Field>
                 <Field label="Jatuh Tempo (Tgl 1–28)">
                   <input type="number" min={1} max={28} value={mDueDay} onChange={(e) => setMDueDay(e.target.value)} className="input-pill font-mono" />
                 </Field>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="Berlaku Mulai">
-                  <input type="date" value={mStartDate} onChange={(e) => setMStartDate(e.target.value)} className="input-pill font-mono" />
-                </Field>
+                <div className="space-y-1">
+                  <Field label="Berlaku Mulai *">
+                    <input
+                      type="date"
+                      value={mStartDate}
+                      onChange={(e) => {
+                        setMStartDate(e.target.value);
+                        if (mWarnField === 'startDate') setMWarnField('');
+                      }}
+                      className={`input-pill font-mono ${mWarnField === 'startDate' ? 'warning-highlight' : ''}`}
+                    />
+                  </Field>
+                  {/* A.6: Penjelasan singkat "Berlaku Mulai" */}
+                  <p className="text-[11px] text-[var(--text-muted)] leading-snug px-1">
+                    Tanggal pertama aturan ini boleh diterbitkan. Jika diisi tanggal masa depan, tagihan baru bisa diterbitkan saat tanggal tersebut tiba.
+                  </p>
+                </div>
                 <div className="sm:col-span-2">
                   <Field label="Catatan (Opsional)">
                     <input value={mNotes} onChange={(e) => setMNotes(e.target.value)} placeholder="Termasuk asrama & makan..." className="input-pill" />
@@ -910,43 +1127,52 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               </label>
 
               {!mTargetAll && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                    <div className="text-xs font-semibold">Pilih Kelas (OR)</div>
-                    <div className="flex flex-wrap gap-2">
-                      {state.classes.filter((c) => c.isActive).map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => toggleArr(mSelClasses, c.id, setMSelClasses)}
-                          className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                            mSelClasses.includes(c.id)
-                              ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
-                              : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {c.name}
-                        </button>
-                      ))}
+                <div className="space-y-3">
+                  {/* A.1: Opsi 1 dengan bahasa mudah & saran penutup kekurangan */}
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--accent-primary-soft)]/50 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
+                    <Info className="h-4 w-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                    <div>
+                      Pilih <strong>Kelas saja</strong> untuk menagih semua santri di kelas tersebut, <strong>Kamar saja</strong> untuk semua santri di kamar tersebut, atau pilih <strong>keduanya</strong> untuk menagih santri yang berada di kelas <em>sekaligus</em> kamar terpilih. Jika ada 1–2 santri yang perlu dikecualikan atau berbeda tarif, gunakan menu <strong>Potongan &amp; Keringanan</strong> atau <strong>Tagihan Satuan</strong>.
                     </div>
                   </div>
-                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                    <div className="text-xs font-semibold">Pilih Kamar (OR · AND dengan Kelas)</div>
-                    <div className="flex flex-wrap gap-2">
-                      {state.rooms.filter((r) => r.isActive).map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => toggleArr(mSelRooms, r.id, setMSelRooms)}
-                          className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                            mSelRooms.includes(r.id)
-                              ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
-                              : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {r.name}
-                        </button>
-                      ))}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+                      <div className="text-xs font-semibold">Pilih Kelas (Boleh lebih dari satu)</div>
+                      <div className="flex flex-wrap gap-2">
+                        {state.classes.filter((c) => c.isActive).map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => toggleArr(mSelClasses, c.id, setMSelClasses)}
+                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                              mSelClasses.includes(c.id)
+                                ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {c.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+                      <div className="text-xs font-semibold">Pilih Kamar (Boleh lebih dari satu)</div>
+                      <div className="flex flex-wrap gap-2">
+                        {state.rooms.filter((r) => r.isActive).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => toggleArr(mSelRooms, r.id, setMSelRooms)}
+                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                              mSelRooms.includes(r.id)
+                                ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
+                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {r.name}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -963,130 +1189,275 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
             </form>
           )}
 
-          {/* Periode penerbitan tagihan bulanan */}
-          {isAdmin && state.monthlyRules.length > 0 && (
-            <div className="bento-card p-4 flex flex-wrap items-center justify-between gap-3">
+          {/* A.3, A.4 & A.5: Kartu Data Aturan Tagihan Bulanan lengkap dengan filter, Arsip & Detail */}
+          <div className="bento-card p-5 space-y-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <div className="text-xs font-semibold text-[var(--text-primary)]">Periode Penerbitan Tagihan Bulanan</div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  Tagihan yang sudah pernah diterbitkan di bulan yang sama otomatis dilewati (anti duplikat).
-                </div>
+                <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Data Aturan Tagihan Bulanan</h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Pantau aturan aktif maupun arsip nonaktif. Tagihan di bulan yang sama otomatis dilewati agar tidak ganda.
+                </p>
               </div>
-              <input
-                type="month"
-                value={genMonth}
-                onChange={(e) => setGenMonth(e.target.value)}
-                className="input-pill font-mono w-44"
+              {isAdmin && state.monthlyRules.length > 0 && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap">Periode Terbit:</span>
+                  <input
+                    type="month"
+                    value={genMonth}
+                    onChange={(e) => setGenMonth(e.target.value)}
+                    className="input-pill font-mono w-40"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+              <div className="relative flex-1 md:max-w-sm">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+                <input
+                  value={mListSearch}
+                  onChange={(e) => setMListSearch(e.target.value)}
+                  placeholder="Cari nama aturan, kode, atau catatan..."
+                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2 pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)]"
+                />
+              </div>
+              <SegmentedControl
+                ariaLabel="Filter status aturan bulanan"
+                size="sm"
+                value={mListStatus}
+                onChange={setMListStatus}
+                options={[
+                  {id: 'all', label: 'Semua', badge: state.monthlyRules.length},
+                  {id: 'aktif', label: 'Aktif', badge: activeRuleCount},
+                  {id: 'arsip', label: 'Arsip (Nonaktif)', badge: archivedRuleCount},
+                ]}
               />
             </div>
-          )}
 
-          {state.monthlyRules.length === 0 ? (
-            <div className="bento-card p-8 text-center text-xs text-[var(--text-muted)]">
-              Belum ada aturan tagihan bulanan. {isAdmin ? 'Silakan tambahkan aturan pertama menggunakan formulir di atas.' : ''}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {state.monthlyRules.map((r) => {
-                const eligibleCount = state.students.filter((s) =>
-                  matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, s)
-                ).length;
-                const alreadyCount = state.bills.filter(
-                  (b) => b.monthlyRuleId === r.id && b.periodMonth === genMonth && b.status !== 'batal'
-                ).length;
-                return (
-                  <div key={r.id} className="bento-card p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-display font-bold text-[var(--text-primary)] flex items-center gap-2">
-                          <span>{r.name}</span>
-                          {!r.isActive && (
-                            <span className="text-[10px] font-semibold text-[var(--accent-amber)]">(Nonaktif)</span>
+            {mListStatus === 'arsip' && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-center gap-2">
+                <Archive className="h-4 w-4 text-[var(--accent-amber)] shrink-0" />
+                <span>Arsip hanya menampilkan aturan tagihan bulanan yang sudah <strong>nonaktif</strong>. Anda dapat mengaktifkannya kembali kapan saja.</span>
+              </div>
+            )}
+
+            {filteredMonthlyRules.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] p-8 text-center text-xs text-[var(--text-muted)]">
+                {state.monthlyRules.length === 0
+                  ? 'Belum ada aturan tagihan bulanan. Silakan tambahkan aturan pertama menggunakan formulir di atas.'
+                  : mListStatus === 'arsip'
+                    ? 'Belum ada aturan tagihan bulanan yang masuk ke arsip (nonaktif).'
+                    : 'Tidak ada aturan tagihan bulanan yang sesuai dengan filter.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredMonthlyRules.map((r) => {
+                  const eligibleCount = state.students.filter((s) =>
+                    matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, s)
+                  ).length;
+                  const alreadyCount = state.bills.filter(
+                    (b) => b.monthlyRuleId === r.id && b.periodMonth === genMonth && b.status !== 'batal'
+                  ).length;
+                  const totalIssued = state.bills.filter(
+                    (b) => b.monthlyRuleId === r.id && b.status !== 'batal'
+                  ).length;
+                  const isFutureStart = r.startDate > todayISO;
+                  const targetClassesLabel =
+                    r.targetClassIds.length > 0
+                      ? r.targetClassIds.map((id) => classMap.get(id) ?? id).join(', ')
+                      : 'Semua Kelas';
+                  const targetRoomsLabel =
+                    r.targetRoomIds.length > 0
+                      ? r.targetRoomIds.map((id) => roomMap.get(id) ?? id).join(', ')
+                      : 'Semua Kamar';
+                  const openRuleDetail = () =>
+                    setDetailRow({
+                      title: r.name,
+                      subtitle: `${r.code} · Tagihan Bulanan`,
+                      badge: r.isActive ? (isFutureStart ? 'Menunggu Tanggal Mulai' : 'Aktif') : 'Arsip · Nonaktif',
+                      badgeTone: !r.isActive ? 'amber' : isFutureStart ? 'plum' : 'mint',
+                      fields: [
+                        {label: 'Kode Aturan', value: r.code, mono: true},
+                        {label: 'Nominal per Bulan', value: formatIDR(r.amount), mono: true},
+                        {label: 'Jatuh Tempo', value: `Tanggal ${r.dueDay} tiap bulan`},
+                        {label: 'Berlaku Mulai', value: r.startDate, mono: true},
+                        {
+                          label: 'Sasaran Santri',
+                          value: r.targetAll
+                            ? `Seluruh santri aktif (${eligibleCount} santri)`
+                            : `${eligibleCount} santri aktif terpilih`,
+                          fullWidth: true,
+                        },
+                        ...(!r.targetAll
+                          ? [
+                              {label: 'Kelas Terpilih', value: targetClassesLabel, fullWidth: true},
+                              {label: 'Kamar Terpilih', value: targetRoomsLabel, fullWidth: true},
+                            ]
+                          : []),
+                        {label: 'Total Tagihan Terbit', value: `${totalIssued} tagihan`, mono: true},
+                        {label: `Terbit Periode ${genMonth}`, value: `${alreadyCount} santri`, mono: true},
+                      ],
+                      notes: r.notes || 'Tidak ada catatan tambahan.',
+                    });
+                  return (
+                    <div
+                      key={r.id}
+                      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                        r.isActive
+                          ? 'border-[var(--border)] bg-[var(--surface-muted)]/70'
+                          : 'border-[var(--accent-amber)]/35 bg-[var(--accent-amber)]/5'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-display font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+                            <span className="truncate">{r.name}</span>
+                            {!r.isActive ? (
+                              <span className="rounded-md bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+                                Arsip · Nonaktif
+                              </span>
+                            ) : isFutureStart ? (
+                              <span className="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
+                                Mulai {r.startDate}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="font-mono text-xs text-[var(--text-muted)]">{r.code} · Jatuh tempo tgl {r.dueDay}</div>
+                        </div>
+                        <div className="font-mono text-base font-bold text-[var(--accent-plum)] shrink-0">{formatIDR(r.amount)}</div>
+                      </div>
+                      {r.notes && <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{r.notes}</p>}
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        Sasaran: {r.targetAll ? 'Semua Santri Aktif' : 'Kelas/Kamar terpilih'} ({eligibleCount} santri) · Mulai {r.startDate}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={openRuleDetail}
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Detail
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => toggleRuleActive(r)}
+                              className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
+                            >
+                              {r.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
                           )}
                         </div>
-                        <div className="font-mono text-xs text-[var(--text-muted)]">{r.code} · Jatuh tempo tgl {r.dueDay}</div>
+                        {isAdmin && (
+                          <MagneticButton
+                            size="sm"
+                            variant={isFutureStart ? 'ghost' : 'mint'}
+                            disabled={!r.isActive || !genMonth}
+                            onClick={() => generateBillsForRule(r)}
+                          >
+                            <CalendarPlus className="h-3.5 w-3.5" />
+                            Terbitkan {genMonth} ({Math.max(eligibleCount - alreadyCount, 0)})
+                          </MagneticButton>
+                        )}
                       </div>
-                      <div className="font-mono text-base font-bold text-[var(--accent-plum)]">{formatIDR(r.amount)}</div>
                     </div>
-                    {r.notes && <p className="text-xs text-[var(--text-secondary)]">{r.notes}</p>}
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      Sasaran: {r.targetAll ? 'Semua Santri Aktif' : 'Kelas/Kamar terpilih (OR/AND)'} ({eligibleCount} santri) · Mulai {r.startDate}
-                    </div>
-                    {isAdmin && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-                        <button
-                          type="button"
-                          onClick={() => toggleRuleActive(r)}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1.5 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
-                        >
-                          {r.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                        </button>
-                        <MagneticButton
-                          size="sm"
-                          variant="mint"
-                          disabled={!r.isActive || !genMonth}
-                          onClick={() => generateBillsForRule(r)}
-                        >
-                          <CalendarPlus className="h-3.5 w-3.5" />
-                          Terbitkan {genMonth} ({Math.max(eligibleCount - alreadyCount, 0)})
-                        </MagneticButton>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {tab === 'nonbulanan' && (
         <div key="tab-nonbulanan" className="space-y-4 animate-fade-rise">
           {isAdmin && (
-            <form onSubmit={createCatalogItem} className="bento-card p-5 space-y-3">
+            <form onSubmit={createCatalogItem} noValidate className="bento-card p-5 space-y-3">
               <div>
                 <h2 className="font-display text-base font-bold">1. Tambah Katalog Tagihan Nonbulanan</h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Contoh: Uang Ujian, Daftar Ulang, Seragam, Kitab, atau Kegiatan Study Tour.
+                  Daftar jenis tagihan sekali bayar seperti Uang Ujian, Daftar Ulang, Seragam, Kitab, atau Kegiatan. Semua kolom wajib diisi kecuali catatan katalog.
                 </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+              {catError && (
+                <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{catError}</span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="lg:col-span-2">
-                  <Field label="Nama Item Katalog">
-                    <input value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="Contoh: Kitab & Seragam" className="input-pill" required />
+                  <Field label="Nama Item Katalog *">
+                    <input
+                      ref={catNameRef}
+                      value={newCatName}
+                      onChange={(e) => {
+                        setNewCatName(e.target.value);
+                        if (catWarnField === 'name') setCatWarnField('');
+                      }}
+                      placeholder="Contoh: Kitab & Seragam"
+                      className={`input-pill ${catWarnField === 'name' ? 'warning-highlight' : ''}`}
+                    />
                   </Field>
                 </div>
-                <Field label="Kode (Opsional)">
-                  <input value={newCatCode} onChange={(e) => setNewCatCode(e.target.value.toUpperCase())} placeholder="KTB" className="input-pill font-mono" />
+                <Field label="Kode *">
+                  <input
+                    ref={catCodeRef}
+                    value={newCatCode}
+                    onChange={(e) => {
+                      setNewCatCode(e.target.value.toUpperCase());
+                      if (catWarnField === 'code') setCatWarnField('');
+                    }}
+                    placeholder="Contoh: KTB-01"
+                    className={`input-pill font-mono ${catWarnField === 'code' ? 'warning-highlight' : ''}`}
+                  />
                 </Field>
-                <Field label="Nominal Default (IDR)">
-                  <input type="number" min={0} value={newCatAmount} onChange={(e) => setNewCatAmount(e.target.value)} className="input-pill font-mono" />
+                <Field label="Nominal Default (IDR) *">
+                  <input
+                    ref={catAmountRef}
+                    type="number"
+                    min={1}
+                    value={newCatAmount}
+                    onChange={(e) => {
+                      setNewCatAmount(e.target.value);
+                      if (catWarnField === 'defaultAmount') setCatWarnField('');
+                    }}
+                    placeholder="Contoh: 250000"
+                    className={`input-pill font-mono ${catWarnField === 'defaultAmount' ? 'warning-highlight' : ''}`}
+                  />
                 </Field>
-                <MagneticButton type="submit" variant="mint">
-                  <Plus className="h-4 w-4" /> Tambah Katalog
-                </MagneticButton>
               </div>
               <Field label="Catatan Katalog (Opsional)">
                 <input value={newCatNotes} onChange={(e) => setNewCatNotes(e.target.value)} placeholder="Keterangan singkat..." className="input-pill" />
               </Field>
+              {/* A.9: Tombol "+ Tambah Katalog" diletakkan SETELAH catatan katalog */}
+              <div className="flex justify-end pt-1">
+                <MagneticButton type="submit" variant="mint">
+                  <Plus className="h-4 w-4" /> Tambah Katalog
+                </MagneticButton>
+              </div>
             </form>
           )}
 
           <div className="bento-card p-5 space-y-4">
-            <h2 className="font-display text-base font-bold">2. Penugasan Massal Nonbulanan (Logika OR / AND)</h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              Antar-kelas digabung <strong>OR</strong>, antar-kamar digabung <strong>OR</strong>, kombinasi kelas dan kamar digabung <strong>AND</strong>.
-            </p>
+            {/* A.10: Penjelasan mudah dipahami tanpa jargon teknis */}
+            <div>
+              <h2 className="font-display text-base font-bold">2. Penugasan Massal Nonbulanan</h2>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Gunakan formulir ini untuk menerbitkan tagihan dari katalog ke banyak santri sekaligus (misalnya satu kelas, satu kamar, atau seluruh santri aktif). Nominal bisa disesuaikan khusus untuk penugasan ini tanpa mengubah harga default katalog.
+              </p>
+            </div>
             {!isAdmin ? (
               <p className="text-xs text-[var(--accent-amber)]">Hanya Admin yang dapat membuat penugasan tagihan baru.</p>
-            ) : state.catalog.length === 0 ? (
+            ) : activeCatalogCount === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] p-5 text-xs text-[var(--text-secondary)]">
-                Belum ada item katalog. Tambahkan minimal 1 item katalog di formulir <strong>1. Tambah Katalog Tagihan Nonbulanan</strong> di atas.
+                Belum ada katalog aktif. Tambahkan minimal 1 item katalog di formulir <strong>1. Tambah Katalog Tagihan Nonbulanan</strong> di atas (atau aktifkan kembali katalog dari Arsip).
               </div>
             ) : (
-              <form onSubmit={assignNonMonthly} className="space-y-4">
+              <form onSubmit={assignNonMonthly} noValidate className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <Field label="Katalog Tagihan">
+                  <Field label="Katalog Tagihan *">
                     <select
                       value={catId}
                       onChange={(e) => {
@@ -1095,21 +1466,33 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                         const item = state.catalog.find((c) => c.id === nextId);
                         if (item) {
                           setAssignAmount(String(item.defaultAmount));
-                          if (!assignTitle.trim()) setAssignTitle(item.name);
                         }
                       }}
                       className="input-pill"
                     >
-                      {state.catalog.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {state.catalog.filter((c) => c.isActive).map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
                     </select>
                   </Field>
-                  <Field label="Judul Penugasan">
-                    <input value={assignTitle} onChange={(e) => setAssignTitle(e.target.value)} placeholder="Contoh: Ujian Semester Genap" className="input-pill" />
+                  {/* A.11: Diubah menjadi Judul Khusus (Opsional) */}
+                  <div className="space-y-1">
+                    <Field label="Judul Khusus (Opsional)">
+                      <input
+                        value={assignTitle}
+                        onChange={(e) => setAssignTitle(e.target.value)}
+                        placeholder="Contoh: Ujian Semester Genap 2026"
+                        className="input-pill"
+                      />
+                    </Field>
+                    <p className="text-[11px] text-[var(--text-muted)] px-1 leading-snug">
+                      Boleh dikosongkan. Jika kosong, judul tagihan santri otomatis mengikuti nama katalog.
+                    </p>
+                  </div>
+                  <Field label="Nominal (IDR) *">
+                    <input type="number" min={1} value={assignAmount} onChange={(e) => setAssignAmount(e.target.value)} className="input-pill font-mono" />
                   </Field>
-                  <Field label="Nominal (IDR)">
-                    <input type="number" value={assignAmount} onChange={(e) => setAssignAmount(e.target.value)} className="input-pill font-mono" />
-                  </Field>
-                  <Field label="Jatuh Tempo">
+                  <Field label="Jatuh Tempo *">
                     <input type="date" value={assignDue} onChange={(e) => setAssignDue(e.target.value)} className="input-pill font-mono" />
                   </Field>
                 </div>
@@ -1120,43 +1503,51 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </label>
 
                 {!targetAll && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                      <div className="text-xs font-semibold">Pilih Kelas (OR)</div>
-                      <div className="flex flex-wrap gap-2">
-                        {state.classes.filter((c) => c.isActive).map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => toggleArr(selClasses, c.id, setSelClasses)}
-                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                              selClasses.includes(c.id)
-                                ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
-                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {c.name}
-                          </button>
-                        ))}
-                      </div>
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--accent-primary-soft)]/50 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
+                      <Info className="h-4 w-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                      <span>
+                        Pilih <strong>Kelas saja</strong> untuk semua santri di kelas tersebut, <strong>Kamar saja</strong> untuk semua santri di kamar tersebut, atau pilih <strong>keduanya</strong> untuk santri yang berada di kelas <em>sekaligus</em> kamar terpilih.
+                      </span>
                     </div>
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                      <div className="text-xs font-semibold">Pilih Kamar (OR · AND dengan Kelas)</div>
-                      <div className="flex flex-wrap gap-2">
-                        {state.rooms.filter((r) => r.isActive).map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => toggleArr(selRooms, r.id, setSelRooms)}
-                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                              selRooms.includes(r.id)
-                                ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
-                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {r.name}
-                          </button>
-                        ))}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+                        <div className="text-xs font-semibold">Pilih Kelas (Boleh lebih dari satu)</div>
+                        <div className="flex flex-wrap gap-2">
+                          {state.classes.filter((c) => c.isActive).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => toggleArr(selClasses, c.id, setSelClasses)}
+                              className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                                selClasses.includes(c.id)
+                                  ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                                  : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {c.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
+                        <div className="text-xs font-semibold">Pilih Kamar (Boleh lebih dari satu)</div>
+                        <div className="flex flex-wrap gap-2">
+                          {state.rooms.filter((r) => r.isActive).map((r) => (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => toggleArr(selRooms, r.id, setSelRooms)}
+                              className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                                selRooms.includes(r.id)
+                                  ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
+                                  : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {r.name}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1166,11 +1557,133 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                   <div className="text-xs text-[var(--text-secondary)]">
                     Pratinjau sasaran cocok: <strong className="font-mono text-[var(--text-primary)]">{previewTargetCount} santri aktif</strong>
                   </div>
-                  <MagneticButton type="submit" disabled={previewTargetCount === 0 || !catId}>
+                  <MagneticButton type="submit">
                     Terbitkan {previewTargetCount} Tagihan
                   </MagneticButton>
                 </div>
               </form>
+            )}
+          </div>
+
+          {/* A.12 & A.3: Daftar Tagihan Nonbulanan (Katalog + Arsip Nonaktif + Detail) dengan desain serupa A.4 */}
+          <div className="bento-card p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Daftar Tagihan Nonbulanan</h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Menampilkan seluruh katalog tagihan nonbulanan aktif maupun arsip nonaktif beserta ringkasan tagihan yang sudah diterbitkan.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+              <div className="relative flex-1 md:max-w-sm">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+                <input
+                  value={nbListSearch}
+                  onChange={(e) => setNbListSearch(e.target.value)}
+                  placeholder="Cari nama katalog, kode, atau catatan..."
+                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2 pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)]"
+                />
+              </div>
+              <SegmentedControl
+                ariaLabel="Filter status katalog nonbulanan"
+                size="sm"
+                value={nbListStatus}
+                onChange={setNbListStatus}
+                options={[
+                  {id: 'all', label: 'Semua', badge: state.catalog.length},
+                  {id: 'aktif', label: 'Aktif', badge: activeCatalogCount},
+                  {id: 'arsip', label: 'Arsip (Nonaktif)', badge: archivedCatalogCount},
+                ]}
+              />
+            </div>
+
+            {nbListStatus === 'arsip' && (
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-center gap-2">
+                <Archive className="h-4 w-4 text-[var(--accent-amber)] shrink-0" />
+                <span>Arsip hanya menampilkan katalog tagihan nonbulanan yang sudah <strong>nonaktif</strong>. Anda dapat mengaktifkannya kembali kapan saja.</span>
+              </div>
+            )}
+
+            {filteredCatalogItems.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] p-8 text-center text-xs text-[var(--text-muted)]">
+                {state.catalog.length === 0
+                  ? 'Belum ada katalog tagihan nonbulanan. Tambahkan item pertama di formulir bagian 1 di atas.'
+                  : nbListStatus === 'arsip'
+                    ? 'Belum ada katalog nonbulanan yang masuk ke arsip (nonaktif).'
+                    : 'Tidak ada katalog nonbulanan yang sesuai dengan filter.'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredCatalogItems.map((cat) => {
+                  const issuedBills = state.bills.filter((b) => b.catalogId === cat.id && b.status !== 'batal');
+                  const paidCount = issuedBills.filter((b) => b.status === 'lunas').length;
+                  const openCatDetail = () =>
+                    setDetailRow({
+                      title: cat.name,
+                      subtitle: `${cat.code} · Katalog Nonbulanan`,
+                      badge: cat.isActive ? 'Aktif' : 'Arsip · Nonaktif',
+                      badgeTone: cat.isActive ? 'mint' : 'amber',
+                      fields: [
+                        {label: 'Kode Katalog', value: cat.code, mono: true},
+                        {label: 'Nominal Default', value: formatIDR(cat.defaultAmount), mono: true},
+                        {label: 'Status', value: cat.isActive ? 'Aktif' : 'Nonaktif (Arsip)'},
+                        {label: 'Tagihan Terbit', value: `${issuedBills.length} tagihan`, mono: true},
+                        {label: 'Sudah Lunas', value: `${paidCount} tagihan`, mono: true},
+                        {label: 'Belum Lunas', value: `${Math.max(0, issuedBills.length - paidCount)} tagihan`, mono: true},
+                      ],
+                      notes: cat.notes || 'Tidak ada catatan katalog.',
+                    });
+                  return (
+                    <div
+                      key={cat.id}
+                      className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                        cat.isActive
+                          ? 'border-[var(--border)] bg-[var(--surface-muted)]/70'
+                          : 'border-[var(--accent-amber)]/35 bg-[var(--accent-amber)]/5'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-display font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+                            <span className="truncate">{cat.name}</span>
+                            {!cat.isActive && (
+                              <span className="rounded-md bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
+                                Arsip · Nonaktif
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-xs text-[var(--text-muted)]">{cat.code}</div>
+                        </div>
+                        <div className="font-mono text-base font-bold text-[var(--accent-plum)] shrink-0">
+                          {formatIDR(cat.defaultAmount)}
+                        </div>
+                      </div>
+                      {cat.notes && <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{cat.notes}</p>}
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        Tagihan terbit: <strong className="font-mono text-[var(--text-primary)]">{issuedBills.length}</strong> · Lunas: <strong className="font-mono text-[var(--accent-mint)]">{paidCount}</strong>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+                        <button
+                          type="button"
+                          onClick={openCatDetail}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> Detail
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => toggleCatalogActive(cat)}
+                            className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
+                          >
+                            {cat.isActive ? 'Nonaktifkan (Arsip)' : 'Aktifkan Kembali'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
