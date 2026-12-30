@@ -60,6 +60,7 @@ import {
   getTodayWIBISO,
 } from '../lib/automationHelpers';
 import {SmoothHeight} from './SmoothMotion';
+import {AppPageShell, CompactFilterSelect, PageFilterBar} from './PageShell';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -419,78 +420,116 @@ export const SantriPage: React.FC<ModuleProps> = ({
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Users className="h-6 w-6" />}
-        title="Data Santri"
-        description={
-          isAdmin
-            ? 'Kelola biodata santri, penomoran NIS otomatis, status arsip, serta pantau tagihan dan saldo deposit masing-masing santri.'
-            : 'Mode lihat untuk menelusuri profil santri, memeriksa riwayat tagihan, dan memindai kode QR.'
-        }
-        stats={[
-          {
-            label: 'Total Santri',
-            value: <AnimatedStatValue value={filtered.length} />,
-            icon: <Users className="h-4 w-4" />,
-          },
-          {
-            label: 'Aktif',
-            value: <AnimatedStatValue value={activeCount} />,
-            tone: 'mint',
-            icon: <UserCheck className="h-4 w-4" />,
-          },
-          {
-            label: 'Arsip / Lulus',
-            value: <AnimatedStatValue value={archivedCount} />,
-            tone: 'amber',
-            icon: <Archive className="h-4 w-4" />,
-          },
-          {
-            label: 'Total Deposit',
-            value: <AnimatedStatValue value={filteredDepositTotal} formatter={formatIDR} />,
-            tone: 'plum',
-            icon: <DepositAmanahIcon className="h-4 w-4" />,
-          },
-        ]}
-        action={
-          isAdmin ? (
-            <MagneticButton variant="primary" size="sm" onClick={openAddForm}>
-              <UserPlus className="h-4 w-4" />
-              Tambah Santri
-            </MagneticButton>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-              <Eye className="h-3.5 w-3.5" /> Mode Lihat Saja
+    <AppPageShell
+      icon={<Users className="h-6 w-6" />}
+      title="Data Santri"
+      description={
+        isAdmin
+          ? 'Kelola biodata santri, penomoran NIS otomatis, status arsip, serta pantau tagihan dan saldo deposit masing-masing santri.'
+          : 'Mode lihat untuk menelusuri profil santri, memeriksa riwayat tagihan, dan memindai kode QR.'
+      }
+      stats={[
+        {
+          label: 'Total Santri',
+          value: <AnimatedStatValue value={filtered.length} />,
+          icon: <Users className="h-4 w-4" />,
+        },
+        {
+          label: 'Aktif',
+          value: <AnimatedStatValue value={activeCount} />,
+          tone: 'mint',
+          icon: <UserCheck className="h-4 w-4" />,
+        },
+        {
+          label: 'Arsip / Lulus',
+          value: <AnimatedStatValue value={archivedCount} />,
+          tone: 'amber',
+          icon: <Archive className="h-4 w-4" />,
+        },
+        {
+          label: 'Total Deposit',
+          value: <AnimatedStatValue value={filteredDepositTotal} formatter={formatIDR} />,
+          tone: 'plum',
+          icon: <DepositAmanahIcon className="h-4 w-4" />,
+        },
+      ]}
+      action={
+        isAdmin ? (
+          <MagneticButton variant="primary" size="sm" onClick={openAddForm}>
+            <UserPlus className="h-4 w-4" />
+            Tambah Santri
+          </MagneticButton>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <Eye className="h-3.5 w-3.5" /> Mode Lihat Saja
+          </span>
+        )
+      }
+      mobileAction={
+        isAdmin ? (
+          <MagneticButton variant="primary" size="sm" onClick={openAddForm}>
+            <UserPlus className="h-4 w-4" />
+            Tambah
+          </MagneticButton>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+            <Eye className="h-3.5 w-3.5" />
+          </span>
+        )
+      }
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari nama, NIS, NIK, kelas, atau kamar..."
+          meta={
+            <span>
+              <strong className="font-mono text-[var(--text-primary)]">{filtered.length}</strong> santri
             </span>
-          )
-        }
-      />
-
-      {/* Filter & Pencarian */}
-      <div className="bento-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1 max-w-md">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama, NIS, NIK, kelas, atau kamar..."
-            className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+          }
+          showReset={Boolean(search.trim() || statusFilter !== 'all')}
+          onReset={() => {
+            setSearch('');
+            setStatusFilter('all');
+          }}
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter status santri"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              {id: 'all', label: 'Semua Status'},
+              {id: 'aktif', label: 'Aktif'},
+              {id: 'arsip', label: 'Arsip'},
+            ]}
+          />
+        </PageFilterBar>
+      }
+      desktopFilterBar={
+        <div className="bento-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama, NIS, NIK, kelas, atau kamar..."
+              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+            />
+          </div>
+          <SegmentedControl
+            ariaLabel="Filter status santri"
+            size="sm"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              {id: 'all', label: 'Semua'},
+              {id: 'aktif', label: 'Aktif'},
+              {id: 'arsip', label: 'Arsip'},
+            ]}
           />
         </div>
-        <SegmentedControl
-          ariaLabel="Filter status santri"
-          size="sm"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            {id: 'all', label: 'Semua'},
-            {id: 'aktif', label: 'Aktif'},
-            {id: 'arsip', label: 'Arsip'},
-          ]}
-        />
-      </div>
-
+      }
+    >
       {/* Tabel Interaktif (Klik baris -> BottomSheet Detail 4 Tab) */}
       <SmoothHeight>
         <div key={statusFilter} className="bento-card overflow-hidden content-swap-enter">
@@ -831,7 +870,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
           </div>
         </form>
       </BottomSheet>
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1000,22 +1039,21 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Layers className="h-6 w-6" />}
-        title="Kelas dan Kamar"
-        description="Atur daftar kelas dan asrama. Menonaktifkan item hanya menyembunyikannya dari pendaftaran baru tanpa mengubah data santri maupun tagihan lama."
-        stats={[
-          {label: 'Kelas Aktif', value: activeClasses.length, icon: <Layers className="h-4 w-4" />},
-          {label: 'Kamar Aktif', value: activeRooms.length, icon: <BedDouble className="h-4 w-4" />},
-          {
-            label: 'Santri Aktif',
-            value: state.students.filter((s) => s.status === 'aktif').length,
-            tone: 'mint',
-            icon: <UserCheck className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<Layers className="h-6 w-6" />}
+      title="Kelas dan Kamar"
+      description="Atur daftar kelas dan asrama. Menonaktifkan item hanya menyembunyikannya dari pendaftaran baru tanpa mengubah data santri maupun tagihan lama."
+      stats={[
+        {label: 'Kelas Aktif', value: activeClasses.length, icon: <Layers className="h-4 w-4" />},
+        {label: 'Kamar Aktif', value: activeRooms.length, icon: <BedDouble className="h-4 w-4" />},
+        {
+          label: 'Santri Aktif',
+          value: state.students.filter((s) => s.status === 'aktif').length,
+          tone: 'mint',
+          icon: <UserCheck className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bento-card p-5 space-y-4">
@@ -1179,7 +1217,7 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
           </div>
         </div>
       )}
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1364,66 +1402,94 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<CalendarRange className="h-6 w-6" />}
-        title="Tahun Ajaran (Opsional)"
-        description={
-          activeYear
-            ? `Periode "${activeYear.name}" sedang aktif. Tagihan, pembayaran, dan laporan baru dikelompokkan ke periode ini tanpa mengubah arsip sebelumnya.`
-            : 'Aktifkan bila lembaga ingin mengelompokkan transaksi per periode akademik. Seluruh riwayat tetap aman meski fitur ini dinonaktifkan.'
-        }
-        action={
-          isAdmin ? (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(activeYear)}
-              aria-label="Aktifkan atau nonaktifkan Tahun Ajaran"
-              onClick={handleToggleMaster}
-              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
-                activeYear
-                  ? 'border-[var(--accent-mint)]/45 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] shadow-sm'
-                  : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+    <AppPageShell
+      icon={<CalendarRange className="h-6 w-6" />}
+      title="Tahun Ajaran (Opsional)"
+      description={
+        activeYear
+          ? `Periode "${activeYear.name}" sedang aktif. Tagihan, pembayaran, dan laporan baru dikelompokkan ke periode ini tanpa mengubah arsip sebelumnya.`
+          : 'Aktifkan bila lembaga ingin mengelompokkan transaksi per periode akademik. Seluruh riwayat tetap aman meski fitur ini dinonaktifkan.'
+      }
+      action={
+        isAdmin ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(activeYear)}
+            aria-label="Aktifkan atau nonaktifkan Tahun Ajaran"
+            onClick={handleToggleMaster}
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
+              activeYear
+                ? 'border-[var(--accent-mint)]/45 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] shadow-sm'
+                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                activeYear ? 'bg-[var(--accent-mint)]' : 'bg-[var(--border-strong)]'
               }`}
             >
               <span
-                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                  activeYear ? 'bg-[var(--accent-mint)]' : 'bg-[var(--border-strong)]'
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                  activeYear ? 'translate-x-[18px]' : 'translate-x-[3px]'
                 }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                    activeYear ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                  }`}
-                />
-              </span>
-              <Power className="h-3.5 w-3.5" />
-              <span>{activeYear ? 'ON · Aktif' : 'OFF · Nonaktif'}</span>
-            </button>
-          ) : undefined
-        }
-        stats={[
-          {
-            label: 'Total Periode',
-            value: state.academicYears.length,
-            icon: <CalendarRange className="h-4 w-4" />,
-          },
-          {
-            label: 'Periode Aktif',
-            value: activeYear ? activeYear.name : 'Tidak ada',
-            tone: activeYear ? 'mint' : 'amber',
-            icon: <CalendarCheck2 className="h-4 w-4" />,
-          },
-          {
-            label: 'Siap Diaktifkan',
-            value: validPeriods.length,
-            sublabel: 'Berjalan / akan datang',
-            tone: 'plum',
-            icon: <Check className="h-4 w-4" />,
-          },
-        ]}
-      />
+              />
+            </span>
+            <Power className="h-3.5 w-3.5" />
+            <span>{activeYear ? 'ON · Aktif' : 'OFF · Nonaktif'}</span>
+          </button>
+        ) : undefined
+      }
+      mobileAction={
+        isAdmin ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(activeYear)}
+            aria-label="Aktifkan atau nonaktifkan Tahun Ajaran"
+            onClick={handleToggleMaster}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+              activeYear
+                ? 'border-[var(--accent-mint)]/45 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] shadow-sm'
+                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <span
+              className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                activeYear ? 'bg-[var(--accent-mint)]' : 'bg-[var(--border-strong)]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
+                  activeYear ? 'translate-x-[13px]' : 'translate-x-[2px]'
+                }`}
+              />
+            </span>
+            <span>{activeYear ? 'ON' : 'OFF'}</span>
+          </button>
+        ) : undefined
+      }
+      stats={[
+        {
+          label: 'Total Periode',
+          value: state.academicYears.length,
+          icon: <CalendarRange className="h-4 w-4" />,
+        },
+        {
+          label: 'Periode Aktif',
+          value: activeYear ? activeYear.name : 'Tidak ada',
+          tone: activeYear ? 'mint' : 'amber',
+          icon: <CalendarCheck2 className="h-4 w-4" />,
+        },
+        {
+          label: 'Siap Diaktifkan',
+          value: validPeriods.length,
+          sublabel: 'Berjalan / akan datang',
+          tone: 'plum',
+          icon: <Check className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       {!activeYear && (
         <div className="rounded-2xl border border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)] px-4 py-3 flex items-start gap-2.5 text-xs text-[var(--text-primary)]">
@@ -1673,7 +1739,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </AppPageShell>
   );
 };
 
