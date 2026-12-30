@@ -284,26 +284,34 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Smooth theme & surface transitions */
+  /* Smooth theme transition across key surfaces */
   header, aside, nav, .bento-card, .input-pill {
-    transition-property: background-color, border-color, color, box-shadow;
-    transition-duration: var(--dur-med);
-    transition-timing-function: var(--ease-out-expo);
+    transition-property: background-color, border-color, color, box-shadow, transform;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* Calm, crisp feedback on interactive buttons — no bouncy global lift */
+  /* Interactive button hover & tactile click feedback (restored for nav & dashboard feel) */
   button:not(:disabled) {
     transition:
-      transform var(--dur-fast) var(--ease-out-expo),
-      background-color var(--dur-fast) ease,
-      color var(--dur-fast) ease,
-      border-color var(--dur-fast) ease,
-      box-shadow var(--dur-fast) ease,
-      opacity var(--dur-fast) ease;
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 180ms ease,
+      color 180ms ease,
+      border-color 180ms ease,
+      box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   button:not(:disabled):active {
-    transform: scale(0.98);
+    transform: scale(0.968);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover {
+      transform: translateY(-2px) scale(1.012);
+    }
+    button:not(:disabled):active {
+      transform: translateY(0px) scale(0.968);
+    }
   }
 
   button:focus-visible,
@@ -335,22 +343,18 @@
 
 .bento-card-hover {
   cursor: pointer;
-  transition:
-    transform var(--dur-med) var(--ease-out-expo),
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-med) var(--ease-out-expo);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .bento-card-hover:hover {
-    transform: translate3d(0, -2px, 0);
+    transform: translateY(-2px);
     border-color: var(--border-strong);
     box-shadow: var(--shadow-card-hover);
   }
 }
 
 .bento-card-hover:active {
-  transform: scale(0.99);
+  transform: scale(0.985);
 }
 
 /* Glassmorphism Header Card + Layered Stat Tiles */
@@ -366,16 +370,21 @@
 .glass-stat-tile {
   background: var(--glass-tile-bg);
   border: 1px solid var(--glass-tile-border);
-  border-radius: 0.9rem;
+  border-radius: 1rem;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   transition:
-    background-color var(--dur-fast) ease,
-    border-color var(--dur-fast) ease;
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .glass-stat-tile:hover {
-    border-color: color-mix(in srgb, var(--accent-primary) 30%, var(--glass-tile-border));
-    background: color-mix(in srgb, var(--surface-solid) 45%, var(--glass-tile-bg));
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.35);
   }
 }
 
@@ -402,9 +411,9 @@
   background: var(--seg-active-grad);
   box-shadow: var(--seg-active-shadow);
   transition:
-    transform var(--dur-slow) var(--ease-out-expo),
-    width var(--dur-slow) var(--ease-out-expo),
-    opacity var(--dur-fast) ease;
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
   pointer-events: none;
   z-index: 0;
 }
@@ -495,23 +504,28 @@
 .stagger-3 { animation-delay: 105ms; }
 .stagger-4 { animation-delay: 140ms; }
 
-/* Interactive Table Rows & Clickable List Rows — smooth wash without jitter */
+/* Interactive Table Rows & Clickable List Rows */
 .interactive-row {
   position: relative;
   cursor: pointer;
   transition:
-    background-color var(--dur-fast) ease,
-    box-shadow var(--dur-fast) ease;
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .interactive-row:hover {
     background-color: var(--row-hover);
+    transform: translateY(-1.5px);
+    box-shadow: var(--shadow-row-hover);
+    z-index: 2;
   }
 }
 
 .interactive-row:active {
   background-color: var(--surface-hover);
+  transform: scale(0.992);
 }
 
 /* Sidebar Navigation Tooltip when collapsed */
