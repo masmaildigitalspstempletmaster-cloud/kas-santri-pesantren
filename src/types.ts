@@ -122,6 +122,8 @@ export interface MonthlyBillingRule {
   startDate: string;
   deactivatedAt?: string;
   amount: number;
+  pendingAmount?: number;
+  pendingEffectiveFromMonth?: string; // YYYY-MM
   targetAll: boolean;
   targetClassIds: string[];
   targetRoomIds: string[];
@@ -185,16 +187,20 @@ export interface Bill {
   paidAmount: number;
   dueDate: string;
   status: BillStatus;
+  isEstimate?: boolean;
 }
 
 export interface BillNominalChange {
   id: string;
+  billCategory?: BillCategory;
   monthlyRuleId: string;
+  catalogId?: string;
   ruleName: string;
   oldAmount: number;
   newAmount: number;
   effectiveFromMonth: string;
   effectiveToMonth?: string;
+  effectiveReferenceLabel?: string;
   affectedBillCount: number;
   totalDepositGenerated: number;
   notes: string;
