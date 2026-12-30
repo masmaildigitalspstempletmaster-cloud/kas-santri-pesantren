@@ -271,7 +271,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
         {label: 'Jumlah Tagihan', value: `${item.count} tagihan`, mono: true},
         {label: 'Sudah Terbayar', value: formatIDR(item.paid), mono: true, tone: 'mint'},
         {label: 'Sisa Belum Terbayar', value: formatIDR(remaining), mono: true, tone: remaining > 0 ? 'amber' : 'mint'},
-        {label: 'Tagihan Lewat JT', value: `${item.overdue} tagihan`, mono: true, tone: item.overdue > 0 ? 'danger' : 'default'},
+        {label: 'Melewati Jatuh Tempo', value: `${item.overdue} tagihan`, mono: true, tone: item.overdue > 0 ? 'danger' : 'default'},
       ],
       footer: (
         <MagneticButton size="sm" variant="primary" onClick={() => { setDetailRow(null); onNavigate('tagihan'); }}>
@@ -380,7 +380,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
         {/* Hero Card with Dual Spline Area Chart */}
         <ParallaxSurface intensity={10} className="bento-card-hero p-4 sm:p-5">
           <div className="text-center">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[var(--text-on-hero-muted)]">
+            <div className="text-[11px] font-medium text-[var(--text-on-hero-muted)]">
               {isPetugas ? 'Saldo Kas Saya' : 'Total Kas & Arus Kelola'} · {rangeLabel}
             </div>
             <div className="mt-1 flex items-baseline justify-center gap-1.5">
@@ -463,7 +463,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
 
         {/* Komposisi Keuangan Donut */}
         <div className="bento-card p-4 space-y-3">
-          <div className="text-xs font-semibold tracking-wider uppercase text-[var(--text-secondary)]">
+          <div className="font-display text-sm font-bold text-[var(--text-primary)]">
             Komposisi Keuangan
           </div>
           <div className="grid grid-cols-12 items-center gap-2">
@@ -542,7 +542,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
         {/* Mobile Top Tagihan Clickable */}
         <div className="bento-card p-4 space-y-2">
           <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            <div className="font-display text-sm font-bold text-[var(--text-primary)]">
               Tagihan Terbesar
             </div>
             <button type="button" onClick={() => onNavigate('tagihan')} className="text-xs font-semibold text-[var(--accent-primary)] cursor-pointer">
@@ -586,7 +586,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
               Assalamu&apos;alaikum, {user.fullName.split(' ')[0]}
             </h1>
             <p className="text-sm text-[var(--text-secondary)]">
-              Ringkasan kondisi keuangan dan pelayanan santri · Periode {rangeLabel}
+              Ikhtisar kas, tagihan, dan layanan keuangan santri · Periode {rangeLabel}
             </p>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
