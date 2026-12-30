@@ -631,6 +631,8 @@ export async function loadStateFromSupabase(
     autoPublish: Boolean(m.auto_publish),
     autoPublishDay: m.auto_publish_day ? Number(m.auto_publish_day) : undefined,
     autoPublishUntilMonth: m.auto_publish_until_month ? String(m.auto_publish_until_month) : undefined,
+    pendingAmount: m.pending_amount !== undefined && m.pending_amount !== null ? Number(m.pending_amount) : undefined,
+    pendingEffectiveFromMonth: m.pending_effective_from_month ? String(m.pending_effective_from_month) : undefined,
   }));
   const ruleById = new Map<string, MonthlyBillingRule>();
   for (const r of monthlyRules) ruleById.set(r.id, r);
@@ -667,24 +669,35 @@ export async function loadStateFromSupabase(
     paidAmount: Number(b.paid_amount ?? 0),
     dueDate: String(b.due_date || ''),
     status: (b.status as Bill['status']) || 'belum_lunas',
+    isEstimate: Boolean(b.is_estimate) || String(b.title || '').toLowerCase().includes('(estimasi)'),
   }));
   const billById = new Map<string, Bill>();
   for (const b of bills) billById.set(b.id, b);
 
-  const nominalChanges: BillNominalChange[] = nominalChangeRows.map((n) => ({
-    id: String(n.id),
-    monthlyRuleId: String(n.monthly_rule_id || ''),
-    ruleName: ruleById.get(String(n.monthly_rule_id))?.name ?? 'Tagihan Bulanan',
-    oldAmount: Number(n.old_amount ?? 0),
-    newAmount: Number(n.new_amount ?? 0),
-    effectiveFromMonth: String(n.effective_from_month || ''),
-    effectiveToMonth: n.effective_to_month ? String(n.effective_to_month) : undefined,
-    affectedBillCount: Number(n.affected_bill_count ?? 0),
-    totalDepositGenerated: Number(n.total_deposit_generated ?? 0),
-    notes: String(n.notes || ''),
-    changedByName: userNameById.get(String(n.changed_by)) ?? 'Admin',
-    createdAt: String(n.created_at || ''),
-  }));
+  const nominalChanges: BillNominalChange[] = nominalChangeRows.map((n) => {
+    const catId = n.catalog_id ? String(n.catalog_id) : undefined;
+    const isNonMonthly = n.bill_category === 'nonbulanan' || Boolean(catId);
+    const resolvedName = isNonMonthly
+      ? catalogById.get(catId ?? '')?.name ?? 'Tagihan Nonbulanan'
+      : ruleById.get(String(n.monthly_rule_id))?.name ?? 'Tagihan Bulanan';
+    return {
+      id: String(n.id),
+      billCategory: isNonMonthly ? 'nonbulanan' : 'bulanan',
+      monthlyRuleId: String(n.monthly_rule_id || ''),
+      catalogId: catId,
+      ruleName: resolvedName,
+      oldAmount: Number(n.old_amount ?? 0),
+      newAmount: Number(n.new_amount ?? 0),
+      effectiveFromMonth: String(n.effective_from_month || ''),
+      effectiveToMonth: n.effective_to_month ? String(n.effective_to_month) : undefined,
+      effectiveReferenceLabel: n.effective_reference_label ? String(n.effective_reference_label) : undefined,
+      affectedBillCount: Number(n.affected_bill_count ?? 0),
+      totalDepositGenerated: Number(n.total_deposit_generated ?? 0),
+      notes: String(n.notes || ''),
+      changedByName: userNameById.get(String(n.changed_by)) ?? 'Admin',
+      createdAt: String(n.created_at || ''),
+    };
+  });
 
   const concessions: ConcessionRule[] = concessionRows.map((c) => {
     const stuId = c.student_id ? String(c.student_id) : undefined;
@@ -1363,9 +1376,21 @@ export async function syncStateDiffToSupabase(
           auto_publish: Boolean(m.autoPublish),
           auto_publish_day: m.autoPublish && m.autoPublishDay ? Number(m.autoPublishDay) : null,
           auto_publish_until_month: m.autoPublish && m.autoPublishUntilMonth ? m.autoPublishUntilMonth : null,
+          pending_amount:
+            m.pendingAmount !== undefined && m.pendingAmount !== null ? Math.max(0, Number(m.pendingAmount)) : null,
+          pending_effective_from_month: m.pendingEffectiveFromMonth || null,
         });
         if (res.error && /column|schema cache/i.test(res.error.message)) {
-          return db.from('monthly_billing_rules').upsert(basePayload);
+          const autoOnly = await db.from('monthly_billing_rules').upsert({
+            ...basePayload,
+            auto_publish: Boolean(m.autoPublish),
+            auto_publish_day: m.autoPublish && m.autoPublishDay ? Number(m.autoPublishDay) : null,
+            auto_publish_until_month: m.autoPublish && m.autoPublishUntilMonth ? m.autoPublishUntilMonth : null,
+          });
+          if (autoOnly.error && /column|schema cache/i.test(autoOnly.error.message)) {
+            return db.from('monthly_billing_rules').upsert(basePayload);
+          }
+          return autoOnly;
         }
         return res;
       });
@@ -1433,49 +1458,56 @@ export async function syncStateDiffToSupabase(
     const bDiff = diffById(prev.bills, next.bills);
     for (const b of bDiff.added) {
       const id = toUuid(b.id)!;
-      await run(`Tagihan (${b.title})`, () =>
-        db.from('bills').insert({
-          id,
-          student_id: toUuid(b.studentId),
-          academic_year_id: toUuid(b.academicYearId),
-          category: b.category,
-          monthly_rule_id: toUuid(b.monthlyRuleId),
-          catalog_id: toUuid(b.catalogId),
-          title: b.title,
-          period_month: b.periodMonth || null,
-          base_amount: Math.max(0, Number(b.baseAmount || 0)),
-          latest_amount: Math.max(0, Number(b.latestAmount || 0)),
-          concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
-          paid_amount: Math.max(0, Number(b.paidAmount || 0)),
-          due_date: toSqlDate(b.dueDate),
-          status: b.status,
-          updated_at: new Date().toISOString(),
-        })
-      );
+      const baseBillInsert = {
+        id,
+        student_id: toUuid(b.studentId),
+        academic_year_id: toUuid(b.academicYearId),
+        category: b.category,
+        monthly_rule_id: toUuid(b.monthlyRuleId),
+        catalog_id: toUuid(b.catalogId),
+        title: b.title,
+        period_month: b.periodMonth || null,
+        base_amount: Math.max(0, Number(b.baseAmount || 0)),
+        latest_amount: Math.max(0, Number(b.latestAmount || 0)),
+        concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
+        paid_amount: Math.max(0, Number(b.paidAmount || 0)),
+        due_date: toSqlDate(b.dueDate),
+        status: b.status,
+        updated_at: new Date().toISOString(),
+      };
+      await run(`Tagihan (${b.title})`, async () => {
+        const res = await db.from('bills').insert({...baseBillInsert, is_estimate: Boolean(b.isEstimate)});
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('bills').insert(baseBillInsert);
+        }
+        return res;
+      });
     }
     for (const b of bDiff.updated) {
       const id = toUuid(b.id)!;
-      await run(`Tagihan (${b.title})`, () =>
-        db
-          .from('bills')
-          .update({
-            student_id: toUuid(b.studentId),
-            academic_year_id: toUuid(b.academicYearId),
-            category: b.category,
-            monthly_rule_id: toUuid(b.monthlyRuleId),
-            catalog_id: toUuid(b.catalogId),
-            title: b.title,
-            period_month: b.periodMonth || null,
-            base_amount: Math.max(0, Number(b.baseAmount || 0)),
-            latest_amount: Math.max(0, Number(b.latestAmount || 0)),
-            concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
-            paid_amount: Math.max(0, Number(b.paidAmount || 0)),
-            due_date: toSqlDate(b.dueDate),
-            status: b.status,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', id)
-      );
+      const baseBillUpdate = {
+        student_id: toUuid(b.studentId),
+        academic_year_id: toUuid(b.academicYearId),
+        category: b.category,
+        monthly_rule_id: toUuid(b.monthlyRuleId),
+        catalog_id: toUuid(b.catalogId),
+        title: b.title,
+        period_month: b.periodMonth || null,
+        base_amount: Math.max(0, Number(b.baseAmount || 0)),
+        latest_amount: Math.max(0, Number(b.latestAmount || 0)),
+        concession_amount: Math.max(0, Number(b.concessionAmount || 0)),
+        paid_amount: Math.max(0, Number(b.paidAmount || 0)),
+        due_date: toSqlDate(b.dueDate),
+        status: b.status,
+        updated_at: new Date().toISOString(),
+      };
+      await run(`Tagihan (${b.title})`, async () => {
+        const res = await db.from('bills').update({...baseBillUpdate, is_estimate: Boolean(b.isEstimate)}).eq('id', id);
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('bills').update(baseBillUpdate).eq('id', id);
+        }
+        return res;
+      });
     }
   }
 
@@ -1483,21 +1515,34 @@ export async function syncStateDiffToSupabase(
   const ncDiff = diffById(prev.nominalChanges, next.nominalChanges);
   for (const nc of ncDiff.added) {
     const id = toUuid(nc.id)!;
-    await run('Riwayat Perubahan Nominal', () =>
-      db.from('bill_nominal_changes').upsert({
-        id,
-        monthly_rule_id: toUuid(nc.monthlyRuleId),
-        old_amount: Number(nc.oldAmount || 0),
-        new_amount: Number(nc.newAmount || 0),
-        effective_from_month: nc.effectiveFromMonth,
-        effective_to_month: nc.effectiveToMonth || null,
-        affected_bill_count: nc.affectedBillCount || 0,
-        total_deposit_generated: nc.totalDepositGenerated || 0,
-        notes: nc.notes || null,
-        changed_by: resolveUserUuid(activeUser.id),
-        created_at: toSqlTimestamp(nc.createdAt),
-      })
-    );
+    const baseNcPayload = {
+      id,
+      monthly_rule_id: nc.billCategory === 'nonbulanan' ? null : toUuid(nc.monthlyRuleId),
+      old_amount: Number(nc.oldAmount || 0),
+      new_amount: Number(nc.newAmount || 0),
+      effective_from_month: nc.effectiveFromMonth,
+      effective_to_month: nc.effectiveToMonth || null,
+      affected_bill_count: nc.affectedBillCount || 0,
+      total_deposit_generated: nc.totalDepositGenerated || 0,
+      notes: nc.notes || null,
+      changed_by: resolveUserUuid(activeUser.id),
+      created_at: toSqlTimestamp(nc.createdAt),
+    };
+    await run('Riwayat Perubahan Nominal', async () => {
+      const res = await db.from('bill_nominal_changes').upsert({
+        ...baseNcPayload,
+        bill_category: nc.billCategory ?? 'bulanan',
+        catalog_id: toUuid(nc.catalogId),
+        effective_reference_label: nc.effectiveReferenceLabel || null,
+      });
+      if (res.error && /column|schema cache/i.test(res.error.message)) {
+        if (nc.billCategory === 'nonbulanan') {
+          return {data: null, error: null};
+        }
+        return db.from('bill_nominal_changes').upsert(baseNcPayload);
+      }
+      return res;
+    });
   }
 
   // 11. Payments & Allocations (jangan kirim total_applied/total_allocated)
@@ -2024,7 +2069,8 @@ export async function syncStateDiffToSupabase(
     nominalChanges: next.nominalChanges.map((nc) => ({
       ...nc,
       id: mapStr(nc.id),
-      monthlyRuleId: mapStr(nc.monthlyRuleId),
+      monthlyRuleId: nc.monthlyRuleId ? mapStr(nc.monthlyRuleId) : '',
+      catalogId: mapOpt(nc.catalogId),
     })),
     concessions: next.concessions.map((cn) => ({
       ...cn,
