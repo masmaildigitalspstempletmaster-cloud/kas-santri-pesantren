@@ -2,8 +2,10 @@ import type {
   AppStateSnapshot,
   Bill,
   BillCatalogItem,
+  ConcessionRule,
   EmergencyEditRequest,
   MonthlyBillingRule,
+  Payment,
   Student,
   UserProfile,
 } from '../types';
@@ -464,6 +466,7 @@ export function computeAutoPublishCatchUpBills(params: {
     if (todayDay < rule.autoPublishDay) continue;
 
     const dueDate = `${currentMonth}-${pad2(rule.dueDay)}`;
+    const effectiveAmt = getEffectiveMonthlyAmountForMonth(rule, currentMonth);
     for (const stu of activeStudents) {
       if (!matchesStudentTarget(rule.targetAll, rule.targetClassIds, rule.targetRoomIds, stu.classId, stu.roomId)) {
         continue;
@@ -479,12 +482,13 @@ export function computeAutoPublishCatchUpBills(params: {
         monthlyRuleId: rule.id,
         title: rule.name,
         periodMonth: currentMonth,
-        baseAmount: rule.amount,
-        latestAmount: rule.amount,
+        baseAmount: effectiveAmt,
+        latestAmount: effectiveAmt,
         concessionAmount: 0,
         paidAmount: 0,
         dueDate,
         status: 'belum_lunas',
+        isEstimate: false,
       });
       monthlyCount += 1;
     }
@@ -590,3 +594,299 @@ export function formatIndonesianMonth(ym: string): string {
   ];
   return `${months[parsed.month - 1]} ${parsed.year}`;
 }
+
+/**
+ * Mengembalikan nominal efektif aturan bulanan pada bulan tertentu (`YYYY-MM`).
+ * Bila terdapat perubahan tarif masa depan (`pendingAmount`), bulan sebelum
+ * `pendingEffectiveFromMonth` tetap memakai nominal lama (`amount`).
+ */
+export function getEffectiveMonthlyAmountForMonth(
+  rule: Pick<MonthlyBillingRule, 'amount' | 'pendingAmount' | 'pendingEffectiveFromMonth'>,
+  periodMonth: string
+): number {
+  if (
+    rule.pendingAmount !== undefined &&
+    rule.pendingAmount !== null &&
+    rule.pendingEffectiveFromMonth &&
+    periodMonth >= rule.pendingEffectiveFromMonth
+  ) {
+    return Math.max(0, Number(rule.pendingAmount));
+  }
+  return Math.max(0, Number(rule.amount));
+}
+
+/**
+ * Mengecek apakah sebuah bulan (`YYYY-MM`) masuk cakupan otomatisasi terkunci
+ * dari aturan bulanan tertentu. Bulan dalam cakupan ini bersifat SAH (bukan estimasi).
+ */
+export function isPeriodCoveredByAutoPublish(
+  rule: Pick<MonthlyBillingRule, 'isActive' | 'autoPublish' | 'autoPublishDay' | 'autoPublishUntilMonth' | 'startDate' | 'dueDay'>,
+  periodMonth: string
+): boolean {
+  if (!rule.isActive || !rule.autoPublish || !rule.autoPublishDay || rule.autoPublishDay >= rule.dueDay) {
+    return false;
+  }
+  const first = computeFirstAutoPublishDate({
+    startDate: rule.startDate,
+    dueDay: rule.dueDay,
+    autoPublishDay: rule.autoPublishDay,
+  });
+  if (!first || periodMonth < first.periodMonth) return false;
+  if (rule.autoPublishUntilMonth && periodMonth > rule.autoPublishUntilMonth) return false;
+  return true;
+}
+
+/**
+ * Menghapus akhiran " (Estimasi)" bila tagihan sudah tidak lagi berstatus estimasi.
+ */
+export function formatDisplayBillTitle(rawTitle: string, isStillEstimate: boolean): string {
+  const cleaned = (rawTitle || '').replace(/\s*\(Estimasi\)\s*$/i, '').trim();
+  if (isStillEstimate) {
+    return cleaned ? `${cleaned} (Estimasi)` : 'Tagihan Bulanan (Estimasi)';
+  }
+  return cleaned || rawTitle;
+}
+
+/**
+ * Mengevaluasi secara dinamis apakah sebuah baris `Bill` masih berstatus Estimasi:
+ * - Tagihan nonbulanan / satuan tidak pernah estimasi.
+ * - Jika ditandai estimasi (via `isEstimate` atau teks `(Estimasi)`), status otomatis
+ *   hilang begitu aturan bulanan terkait mengunci otomatis bulan tersebut.
+ */
+export function isBillEstimateStatus(
+  bill: Pick<Bill, 'category' | 'monthlyRuleId' | 'periodMonth' | 'title' | 'isEstimate'>,
+  monthlyRules: Array<Pick<MonthlyBillingRule, 'id' | 'isActive' | 'autoPublish' | 'autoPublishDay' | 'autoPublishUntilMonth' | 'startDate' | 'dueDay'>>
+): boolean {
+  if (bill.category !== 'bulanan') return false;
+  const markedEstimate =
+    Boolean(bill.isEstimate) || /\(estimasi\)/i.test(bill.title || '');
+  if (!markedEstimate) return false;
+  if (bill.monthlyRuleId && bill.periodMonth) {
+    const rule = monthlyRules.find((r) => r.id === bill.monthlyRuleId);
+    if (rule && isPeriodCoveredByAutoPublish(rule, bill.periodMonth)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export interface PaymentEstimateEvaluation {
+  hasAnyEstimate: boolean;
+  allocationIsEstimate: boolean[];
+  cleanedNotes: string;
+}
+
+/**
+ * Evaluasi dinamis status estimasi pada sebuah transaksi (`Payment`) beserta alokasinya.
+ * Dipakai pada Riwayat Transaksi & PDF/Kwitansi agar label `(Estimasi)` dan peringatan
+ * otomatis hilang ketika tagihan telah masuk masa otomatisasi terkunci / terbit resmi.
+ */
+export function computePaymentEstimateState(
+  payment: Pick<Payment, 'allocations' | 'hasEstimatedMonthly' | 'notes'>,
+  bills: Array<Pick<Bill, 'id' | 'category' | 'monthlyRuleId' | 'periodMonth' | 'title' | 'isEstimate'>>,
+  monthlyRules: Array<Pick<MonthlyBillingRule, 'id' | 'isActive' | 'autoPublish' | 'autoPublishDay' | 'autoPublishUntilMonth' | 'startDate' | 'dueDay'>>
+): PaymentEstimateEvaluation {
+  const billById = new Map(bills.map((b) => [b.id, b]));
+  const allocationIsEstimate = payment.allocations.map((a) => {
+    const linkedBill = billById.get(a.billId);
+    if (linkedBill) {
+      return isBillEstimateStatus(linkedBill, monthlyRules);
+    }
+    // Fallback bila baris bill belum termuat: cek apakah ada tanda (Estimasi) di judul alokasi
+    return /\(estimasi\)/i.test(a.billTitle || '');
+  });
+  const hasAnyEstimate = allocationIsEstimate.some(Boolean);
+  const rawNotes = (payment.notes ?? '').trim();
+  const cleanedNotes = hasAnyEstimate
+    ? rawNotes.replace(/^\[ESTIMASI\]\s*/i, '').trim()
+    : rawNotes
+        .replace(/^\[ESTIMASI\]\s*/i, '')
+        .replace(/\s*·?\s*Tagihan bulanan belum diterbitkan Admin; nominal dapat menyesuaikan saat terbit resmi\.?/i, '')
+        .trim();
+
+  return {
+    hasAnyEstimate,
+    allocationIsEstimate,
+    cleanedNotes,
+  };
+}
+
+export interface MonthlyNominalChangePolicy {
+  isAutoLockedNow: boolean;
+  lockedUntilMonth?: string;
+  lastPublishedMonth?: string;
+  lastPublishedDateLabel: string;
+  minEffectiveMonth: string;
+  effectiveReferenceLabel: string;
+  confirmationSummary: string;
+}
+
+/**
+ * Menghitung kebijakan perubahan nominal tagihan bulanan (A.2, A.3, A.8):
+ * - Bila otomatisasi aktif s.d. `autoPublishUntilMonth`, perubahan nominal reguler
+ *   diizinkan TANPA persetujuan pimpinan/petugas, tetapi HANYA mulai bulan setelah
+ *   `autoPublishUntilMonth` (bulan di dalam masa otomatisasi tetap aman pakai nominal lama).
+ * - Menyertakan gabungan batas bulan DAN tanggal spesifik penerbitan terakhir.
+ */
+export function getMonthlyNominalChangePolicy(params: {
+  rule: MonthlyBillingRule;
+  bills: Bill[];
+  todayISO: string;
+}): MonthlyNominalChangePolicy {
+  const {rule, bills, todayISO} = params;
+  const currentMonth = todayISO.slice(0, 7);
+  const isAutoLockedNow = isMonthlyRuleAutoLocked(rule, todayISO);
+
+  // Cari bulan penerbitan resmi (non-estimasi) terakhir dari tagihan yang sudah ada
+  const officialBills = bills.filter(
+    (b) =>
+      b.category === 'bulanan' &&
+      b.monthlyRuleId === rule.id &&
+      b.status !== 'batal' &&
+      b.periodMonth &&
+      !Boolean(b.isEstimate) &&
+      !/\(estimasi\)/i.test(b.title || '')
+  );
+  const lastOfficialMonth = officialBills
+    .map((b) => b.periodMonth!)
+    .sort()
+    .pop();
+
+  let boundaryMonth: string | undefined;
+  let lastPublishedDateLabel = 'Belum ada penerbitan sebelumnya';
+  let minEffectiveMonth = currentMonth;
+
+  if (isAutoLockedNow && rule.autoPublishUntilMonth) {
+    boundaryMonth = rule.autoPublishUntilMonth;
+    minEffectiveMonth = addMonthsToYM(rule.autoPublishUntilMonth, 1);
+    const autoDay = pad2(rule.autoPublishDay ?? 1);
+    lastPublishedDateLabel = `${formatIndonesianDateShort(`${rule.autoPublishUntilMonth}-${autoDay}`)} (batas akhir otomatisasi)`;
+  } else if (lastOfficialMonth) {
+    boundaryMonth = lastOfficialMonth;
+    minEffectiveMonth = addMonthsToYM(lastOfficialMonth, 1);
+    const refDay = pad2(rule.autoPublish && rule.autoPublishDay ? rule.autoPublishDay : Math.min(28, Math.max(1, rule.dueDay)));
+    lastPublishedDateLabel = `${formatIndonesianDateShort(`${lastOfficialMonth}-${refDay}`)} (periode ${formatIndonesianMonth(lastOfficialMonth)})`;
+  }
+
+  const effectiveReferenceLabel = boundaryMonth
+    ? `Setelah ${formatIndonesianMonth(boundaryMonth)} (${lastPublishedDateLabel}), mulai ${formatIndonesianMonth(minEffectiveMonth)}`
+    : `Mulai ${formatIndonesianMonth(minEffectiveMonth)} (belum ada penerbitan sebelumnya)`;
+
+  const confirmationSummary = boundaryMonth
+    ? `Perubahan nominal "${rule.name}" HANYA berlaku untuk tagihan & transaksi estimasi setelah ${formatIndonesianMonth(boundaryMonth)} (penerbitan terakhir: ${lastPublishedDateLabel}), mulai periode ${formatIndonesianMonth(minEffectiveMonth)}. Tagihan yang sudah resmi diterbitkan sebelumnya tidak berubah.`
+    : `Perubahan nominal "${rule.name}" akan diterapkan untuk tagihan mulai ${formatIndonesianMonth(minEffectiveMonth)} serta transaksi yang masih berstatus estimasi.`;
+
+  return {
+    isAutoLockedNow,
+    lockedUntilMonth: rule.autoPublishUntilMonth,
+    lastPublishedMonth: boundaryMonth,
+    lastPublishedDateLabel,
+    minEffectiveMonth,
+    effectiveReferenceLabel,
+    confirmationSummary,
+  };
+}
+
+export interface CatalogNominalChangePolicy {
+  blockedByAutoSchedule: boolean;
+  blockReason?: string;
+  lastPublishedDateLabel: string;
+  effectiveReferenceLabel: string;
+  confirmationSummary: string;
+}
+
+/**
+ * Menghitung kebijakan perubahan nominal katalog Nonbulanan (A.5 + Konfirmasi #5):
+ * - Bila terjadwal otomatis dan tanggal terbit otomatisnya BELUM lewat, perubahan
+ *   nominal langsung DITOLAK sampai lewat tanggal otomatis tersebut.
+ * - Setelah itu, perubahan hanya berlaku untuk penerbitan berikutnya (tidak mengubah
+ *   tagihan yang sudah resmi terbit).
+ */
+export function getCatalogNominalChangePolicy(params: {
+  catalog: BillCatalogItem;
+  bills: Bill[];
+  todayISO: string;
+}): CatalogNominalChangePolicy {
+  const {catalog, bills, todayISO} = params;
+  if (catalog.autoPublish && catalog.autoPublishDate && todayISO <= catalog.autoPublishDate) {
+    return {
+      blockedByAutoSchedule: true,
+      blockReason: `Nominal "${catalog.name}" terkunci karena jadwal penerbitan otomatis pada ${formatIndonesianDateShort(catalog.autoPublishDate)} belum lewat. Perubahan nominal baru dapat dilakukan setelah tanggal tersebut (untuk penerbitan manual berikutnya).`,
+      lastPublishedDateLabel: formatIndonesianDateShort(catalog.autoPublishDate),
+      effectiveReferenceLabel: `Terkunci hingga ${formatIndonesianDateShort(catalog.autoPublishDate)}`,
+      confirmationSummary: '',
+    };
+  }
+
+  const issuedBills = bills.filter(
+    (b) => b.category === 'nonbulanan' && b.catalogId === catalog.id && b.status !== 'batal'
+  );
+  const lastDueDate = issuedBills
+    .map((b) => b.dueDate)
+    .filter(Boolean)
+    .sort()
+    .pop();
+
+  const lastPublishedDateLabel = catalog.autoPublish && catalog.autoPublishDate
+    ? `${formatIndonesianDateShort(catalog.autoPublishDate)} (jadwal otomatis terakhir)`
+    : lastDueDate
+    ? `${formatIndonesianDateShort(lastDueDate)} (jatuh tempo terbitan terakhir)`
+    : 'Belum ada penerbitan sebelumnya';
+
+  const effectiveReferenceLabel =
+    issuedBills.length > 0 || (catalog.autoPublish && catalog.autoPublishDate)
+      ? `Setelah ${lastPublishedDateLabel}`
+      : 'Berlaku untuk penerbitan baru berikutnya';
+
+  const confirmationSummary =
+    issuedBills.length > 0 || (catalog.autoPublish && catalog.autoPublishDate)
+      ? `Perubahan nominal katalog "${catalog.name}" HANYA berlaku untuk penerbitan yang akan datang (baik otomatis maupun manual) setelah ${lastPublishedDateLabel}. Tagihan santri yang sudah terbit sebelumnya tidak akan berubah.`
+      : `Perubahan nominal katalog "${catalog.name}" akan menjadi tarif resmi untuk penerbitan berikutnya.`;
+
+  return {
+    blockedByAutoSchedule: false,
+    lastPublishedDateLabel,
+    effectiveReferenceLabel,
+    confirmationSummary,
+  };
+}
+
+/**
+ * Menghitung potongan/keringanan aktif untuk tagihan bulanan santri pada bulan tertentu.
+ */
+export function computeMonthlyConcessionDiscount(params: {
+  concessions: ConcessionRule[];
+  monthlyRuleId: string;
+  studentId: string;
+  baseAmount: number;
+  periodMonth: string;
+}): number {
+  const {concessions, monthlyRuleId, studentId, baseAmount, periodMonth} = params;
+  const activeCon = concessions.find((c) => {
+    if (!c.isActive || c.billCategory !== 'bulanan' || c.monthlyRuleId !== monthlyRuleId) return false;
+    if (c.studentId && c.studentId !== studentId) return false;
+    const startMonth = c.startDate ? c.startDate.slice(0, 7) : '';
+    if (startMonth && periodMonth < startMonth) return false;
+    if (c.endDate && periodMonth > c.endDate.slice(0, 7)) return false;
+    return true;
+  });
+  if (!activeCon) return 0;
+  if (activeCon.concessionType === 'persentase') {
+    return Math.min(Math.round(baseAmount * (activeCon.value / 100)), baseAmount);
+  }
+  return Math.min(Math.max(0, activeCon.value), baseAmount);
+}
+
+/**
+ * Membuat daftar N bulan berturut-turut mulai dari `startYM` (format `YYYY-MM`).
+ */
+export function buildUpcomingMonthlyPeriods(startYM: string, count = 12): string[] {
+  const parsed = parseYearMonth(startYM);
+  if (!parsed || count <= 0) return [];
+  const list: string[] = [];
+  for (let i = 0; i < count; i++) {
+    list.push(addMonthsToYM(startYM, i));
+  }
+  return list;
+}
+
