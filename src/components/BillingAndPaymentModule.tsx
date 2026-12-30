@@ -53,6 +53,7 @@ import {
   matchesStudentTarget,
 } from '../lib/format';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
+import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {Field} from './StudentsModule';
 import {StudentDetailSheet} from './StudentDetailSheet';
@@ -1306,93 +1307,250 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       : `Filter aktif: ${filteredStats.billCount} tagihan`;
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<FileSpreadsheet className="h-6 w-6" />}
-        title="Tagihan dan Tunggakan"
-        description="Pantau kewajiban santri, kelola jadwal penerbitan otomatis, dan atur perubahan tarif secara tertib dan terdokumentasi."
-        stats={[
-          {
-            label: 'Total Tagihan',
-            value: formatIDR(filteredStats.totalNetAmount),
-            sublabel: `${filteredStats.billCount} baris tagihan`,
-            icon: <FileSpreadsheet className="h-4 w-4" />,
-          },
-          {
-            label: 'Sudah Terbayar',
-            value: formatIDR(filteredStats.totalPaidAmount),
-            sublabel:
-              filteredStats.totalNetAmount > 0
-                ? `${Math.round((filteredStats.totalPaidAmount / filteredStats.totalNetAmount) * 100)}% tertagih`
-                : '0% tertagih',
-            tone: 'mint',
-            icon: <CheckCircle2 className="h-4 w-4" />,
-          },
-          {
-            label: 'Tunggakan',
-            value: formatIDR(filteredStats.totalOverdueAmount),
-            sublabel: `${filteredStats.overdueStudents} santri lewat tempo`,
-            tone: filteredStats.totalOverdueAmount > 0 ? 'coral' : 'mint',
-            icon: <AlertTriangle className="h-4 w-4" />,
-          },
-          {
-            label: 'Aturan Bulanan',
-            value: state.monthlyRules.length,
-            sublabel: `${state.monthlyRules.filter((r) => r.isActive).length} aturan aktif`,
-            tone: 'plum',
-            icon: <CalendarPlus className="h-4 w-4" />,
-          },
-        ]}
-        secondaryLabel={`Ringkasan Santri Unik · ${filterBadgeLabel}`}
-        secondaryStats={[
-          {
-            label: 'Total Santri',
-            value: filteredStats.totalUniqueStudents,
-            sublabel: 'Santri unik di filter',
-            icon: <Users className="h-4 w-4" />,
-            tone: 'default',
-          },
-          {
-            label: 'Santri Menunggak',
-            value: filteredStats.overdueStudents,
-            sublabel: 'Lewat jatuh tempo',
-            icon: <AlertTriangle className="h-4 w-4" />,
-            tone: 'danger',
-          },
-          {
-            label: 'Belum Lunas',
-            value: filteredStats.unpaidStudents,
-            sublabel: 'Termasuk belum JT',
-            icon: <Clock className="h-4 w-4" />,
-            tone: 'amber',
-          },
-          {
-            label: 'Sudah Lunas',
-            value: filteredStats.paidStudents,
-            sublabel: 'Seluruh tagihan lunas',
-            icon: <CheckCircle2 className="h-4 w-4" />,
-            tone: 'mint',
-          },
-        ]}
-      />
-
-      <SegmentedControl
-        ariaLabel="Navigasi menu tagihan"
-        value={tab}
-        onChange={setTab}
-        responsiveGrid
-        options={[
-          {id: 'daftar', label: 'Daftar Tagihan', badge: filteredStats.billCount},
-          {id: 'bulanan', label: 'Aturan Bulanan', badge: state.monthlyRules.length},
-          {id: 'nonbulanan', label: 'Tagihan Nonbulanan', badge: activeCatalogCount},
-          {id: 'ubah_nominal', label: 'Ubah Nominal'},
-        ]}
-      />
-
+    <AppPageShell
+      icon={<FileSpreadsheet className="h-6 w-6" />}
+      title="Tagihan dan Tunggakan"
+      description="Pantau kewajiban santri, kelola jadwal penerbitan otomatis, dan atur perubahan tarif secara tertib dan terdokumentasi."
+      stats={[
+        {
+          label: 'Total Tagihan',
+          value: formatIDR(filteredStats.totalNetAmount),
+          sublabel: `${filteredStats.billCount} baris tagihan`,
+          icon: <FileSpreadsheet className="h-4 w-4" />,
+        },
+        {
+          label: 'Sudah Terbayar',
+          value: formatIDR(filteredStats.totalPaidAmount),
+          sublabel:
+            filteredStats.totalNetAmount > 0
+              ? `${Math.round((filteredStats.totalPaidAmount / filteredStats.totalNetAmount) * 100)}% tertagih`
+              : '0% tertagih',
+          tone: 'mint',
+          icon: <CheckCircle2 className="h-4 w-4" />,
+        },
+        {
+          label: 'Tunggakan',
+          value: formatIDR(filteredStats.totalOverdueAmount),
+          sublabel: `${filteredStats.overdueStudents} santri lewat tempo`,
+          tone: filteredStats.totalOverdueAmount > 0 ? 'coral' : 'mint',
+          icon: <AlertTriangle className="h-4 w-4" />,
+        },
+        {
+          label: 'Aturan Bulanan',
+          value: state.monthlyRules.length,
+          sublabel: `${state.monthlyRules.filter((r) => r.isActive).length} aturan aktif`,
+          tone: 'plum',
+          icon: <CalendarPlus className="h-4 w-4" />,
+        },
+      ]}
+      secondaryLabel={`Ringkasan Santri Unik · ${filterBadgeLabel}`}
+      secondaryStats={[
+        {
+          label: 'Total Santri',
+          value: filteredStats.totalUniqueStudents,
+          sublabel: 'Santri unik di filter',
+          icon: <Users className="h-4 w-4" />,
+          tone: 'default',
+        },
+        {
+          label: 'Santri Menunggak',
+          value: filteredStats.overdueStudents,
+          sublabel: 'Lewat jatuh tempo',
+          icon: <AlertTriangle className="h-4 w-4" />,
+          tone: 'danger',
+        },
+        {
+          label: 'Belum Lunas',
+          value: filteredStats.unpaidStudents,
+          sublabel: 'Termasuk belum JT',
+          icon: <Clock className="h-4 w-4" />,
+          tone: 'amber',
+        },
+        {
+          label: 'Sudah Lunas',
+          value: filteredStats.paidStudents,
+          sublabel: 'Seluruh tagihan lunas',
+          icon: <CheckCircle2 className="h-4 w-4" />,
+          tone: 'mint',
+        },
+      ]}
+      mobileScrollPaddingClass="pb-36"
+      contentKey={tab}
+      mobileSubmenu={
+        <SubmenuDropdownBar
+          ariaLabel="Navigasi menu tagihan"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {
+              id: 'daftar',
+              label: 'Daftar Tagihan',
+              description: 'Pantau semua tagihan & tunggakan santri',
+              icon: <FileSpreadsheet className="h-4 w-4" />,
+              badge: filteredStats.billCount,
+            },
+            {
+              id: 'bulanan',
+              label: 'Aturan Bulanan',
+              description: 'Iuran rutin & jadwal terbit otomatis',
+              icon: <CalendarPlus className="h-4 w-4" />,
+              badge: state.monthlyRules.length,
+            },
+            {
+              id: 'nonbulanan',
+              label: 'Tagihan Nonbulanan',
+              description: 'Katalog biaya sekali bayar',
+              icon: <Archive className="h-4 w-4" />,
+              badge: activeCatalogCount,
+            },
+            {
+              id: 'ubah_nominal',
+              label: 'Ubah Nominal',
+              description: 'Riwayat penyesuaian tarif tagihan',
+              icon: <Banknote className="h-4 w-4" />,
+            },
+          ]}
+        />
+      }
+      desktopSubmenu={
+        <SegmentedControl
+          ariaLabel="Navigasi menu tagihan"
+          value={tab}
+          onChange={setTab}
+          responsiveGrid
+          options={[
+            {id: 'daftar', label: 'Daftar Tagihan', badge: filteredStats.billCount},
+            {id: 'bulanan', label: 'Aturan Bulanan', badge: state.monthlyRules.length},
+            {id: 'nonbulanan', label: 'Tagihan Nonbulanan', badge: activeCatalogCount},
+            {id: 'ubah_nominal', label: 'Ubah Nominal'},
+          ]}
+        />
+      }
+      mobileFilterBar={
+        tab === 'daftar' ? (
+          <PageFilterBar
+            searchValue={billSearch}
+            onSearchChange={setBillSearch}
+            searchPlaceholder="Cari santri, NIS, NIK, judul, atau bulan..."
+            meta={
+              <span>
+                <strong className="font-mono text-[var(--text-primary)]">{filteredBills.length}</strong> baris
+              </span>
+            }
+            showReset={Boolean(billSearch.trim() || billStatusFilter !== 'all' || billKindFilter !== 'all')}
+            onReset={() => {
+              setBillSearch('');
+              setBillStatusFilter('all');
+              setBillKindFilter('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter jenis tagihan"
+              value={billKindFilter}
+              onChange={setBillKindFilter}
+              options={[
+                {id: 'all', label: 'Semua Jenis'},
+                {id: 'bulanan', label: 'Bulanan'},
+                {id: 'nonbulanan', label: 'Nonbulanan'},
+                {id: 'satuan', label: 'Tagihan Satuan'},
+              ]}
+            />
+            <CompactFilterSelect
+              ariaLabel="Filter status tagihan"
+              value={billStatusFilter}
+              onChange={setBillStatusFilter}
+              options={[
+                {id: 'all', label: 'Semua Status'},
+                {id: 'belum_lunas', label: 'Belum Lunas'},
+                {id: 'sebagian', label: 'Sebagian'},
+                {id: 'tunggakan', label: 'Tunggakan'},
+                {id: 'lunas', label: 'Lunas'},
+                {id: 'arsip', label: `Arsip (${archivedBillCount})`},
+              ]}
+            />
+          </PageFilterBar>
+        ) : tab === 'bulanan' ? (
+          <PageFilterBar
+            searchValue={mListSearch}
+            onSearchChange={setMListSearch}
+            searchPlaceholder="Cari nama aturan, kode, atau catatan..."
+            showReset={Boolean(mListSearch.trim() || mListStatus !== 'all')}
+            onReset={() => {
+              setMListSearch('');
+              setMListStatus('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter status aturan bulanan"
+              value={mListStatus}
+              onChange={setMListStatus}
+              options={[
+                {id: 'all', label: `Semua (${state.monthlyRules.length})`},
+                {id: 'aktif', label: `Aktif (${activeRuleCount})`},
+                {id: 'arsip', label: `Arsip (${archivedRuleCount})`},
+              ]}
+            />
+            {isAdmin && state.monthlyRules.length > 0 && (
+              <input
+                type="month"
+                aria-label="Periode terbit"
+                value={genMonth}
+                onChange={(e) => setGenMonth(e.target.value)}
+                className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              />
+            )}
+          </PageFilterBar>
+        ) : tab === 'nonbulanan' ? (
+          <PageFilterBar
+            searchValue={nbListSearch}
+            onSearchChange={setNbListSearch}
+            searchPlaceholder="Cari nama katalog, kode, atau catatan..."
+            showReset={Boolean(nbListSearch.trim() || nbListStatus !== 'all')}
+            onReset={() => {
+              setNbListSearch('');
+              setNbListStatus('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter status katalog nonbulanan"
+              value={nbListStatus}
+              onChange={setNbListStatus}
+              options={[
+                {id: 'all', label: `Semua (${state.catalog.length})`},
+                {id: 'aktif', label: `Aktif (${activeCatalogCount})`},
+                {id: 'arsip', label: `Arsip (${archivedCatalogCount})`},
+              ]}
+            />
+          </PageFilterBar>
+        ) : (
+          <PageFilterBar
+            searchValue={ncSearch}
+            onSearchChange={setNcSearch}
+            searchPlaceholder="Cari nama tagihan, catatan, periode, atau petugas..."
+            showReset={Boolean(ncSearch.trim() || ncKindFilter !== 'all')}
+            onReset={() => {
+              setNcSearch('');
+              setNcKindFilter('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter jenis perubahan nominal"
+              value={ncKindFilter}
+              onChange={setNcKindFilter}
+              options={[
+                {id: 'all', label: `Semua (${state.nominalChanges.length})`},
+                {id: 'bulanan', label: 'Bulanan'},
+                {id: 'nonbulanan', label: 'Nonbulanan'},
+              ]}
+            />
+          </PageFilterBar>
+        )
+      }
+    >
       {tab === 'daftar' && (
         <div key="tab-daftar" className="space-y-4 animate-fade-rise">
-          {/* Pencarian, Filter Jenis & Filter Status */}
-          <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3">
+          {/* Pencarian, Filter Jenis & Filter Status (Desktop & Tablet — mobile memakai sticky filter bar) */}
+          <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="relative flex-1 lg:max-w-md">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
@@ -1586,7 +1744,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </p>
               </div>
               {isAdmin && state.monthlyRules.length > 0 && (
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="hidden md:flex items-center gap-2 shrink-0">
                   <span className="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap">Periode Terbit:</span>
                   <input
                     type="month"
@@ -1598,7 +1756,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               )}
             </div>
 
-            <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+            <div className="hidden md:flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
               <div className="relative flex-1 md:max-w-sm">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
                 <input
@@ -1871,7 +2029,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               </p>
             </div>
 
-            <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+            <div className="hidden md:flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
               <div className="relative flex-1 md:max-w-sm">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
                 <input
@@ -2017,7 +2175,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
       {tab === 'ubah_nominal' && (
         <div key="tab-ubah-nominal" className="space-y-4 animate-fade-rise">
-          <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div className="relative flex-1 md:max-w-md">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
               <input
@@ -3029,7 +3187,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         />
       )}
 
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -3348,31 +3506,64 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   }, [state.concessions, tableSearch, tableStatusFilter, tableCategoryFilter, studentMap]);
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Percent className="h-6 w-6" />}
-        title="Potongan dan Keringanan"
-        description="Tetapkan keringanan biaya per santri dan jenis tagihan. Potongan persentase dihitung otomatis dari tarif terbaru yang berlaku."
-        stats={[
-          {
-            label: 'Aturan Aktif',
-            value: state.concessions.filter((c) => c.isActive).length,
-            tone: 'mint',
-            icon: <CheckCircle2 className="h-4 w-4" />,
-          },
-          {
-            label: 'Persentase',
-            value: state.concessions.filter((c) => c.concessionType === 'persentase').length,
-            tone: 'plum',
-            icon: <Percent className="h-4 w-4" />,
-          },
-          {
-            label: 'Nominal Tetap',
-            value: state.concessions.filter((c) => c.concessionType === 'nominal').length,
-            icon: <Banknote className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<Percent className="h-6 w-6" />}
+      title="Potongan dan Keringanan"
+      description="Tetapkan keringanan biaya per santri dan jenis tagihan. Potongan persentase dihitung otomatis dari tarif terbaru yang berlaku."
+      stats={[
+        {
+          label: 'Aturan Aktif',
+          value: state.concessions.filter((c) => c.isActive).length,
+          tone: 'mint',
+          icon: <CheckCircle2 className="h-4 w-4" />,
+        },
+        {
+          label: 'Persentase',
+          value: state.concessions.filter((c) => c.concessionType === 'persentase').length,
+          tone: 'plum',
+          icon: <Percent className="h-4 w-4" />,
+        },
+        {
+          label: 'Nominal Tetap',
+          value: state.concessions.filter((c) => c.concessionType === 'nominal').length,
+          icon: <Banknote className="h-4 w-4" />,
+        },
+      ]}
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={tableSearch}
+          onSearchChange={setTableSearch}
+          searchPlaceholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
+          showReset={Boolean(tableSearch.trim() || tableStatusFilter !== 'all' || tableCategoryFilter !== 'all')}
+          onReset={() => {
+            setTableSearch('');
+            setTableStatusFilter('all');
+            setTableCategoryFilter('all');
+          }}
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter status keringanan"
+            value={tableStatusFilter}
+            onChange={setTableStatusFilter}
+            options={[
+              {id: 'all', label: 'Semua Status'},
+              {id: 'aktif', label: 'Aktif'},
+              {id: 'nonaktif', label: 'Nonaktif'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter jenis tagihan keringanan"
+            value={tableCategoryFilter}
+            onChange={setTableCategoryFilter}
+            options={[
+              {id: 'all', label: 'Semua Jenis'},
+              {id: 'bulanan', label: 'Bulanan'},
+              {id: 'nonbulanan', label: 'Nonbulanan'},
+            ]}
+          />
+        </PageFilterBar>
+      }
+    >
 
       {isAdmin && (
         <form onSubmit={addConcession} className="bento-card p-5 space-y-4" noValidate>
@@ -3532,8 +3723,8 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         </form>
       )}
 
-      {/* Filter & Tabel Data Keringanan Santri */}
-      <div className="bento-card p-3.5 sm:p-4 flex flex-col gap-3">
+      {/* Filter & Tabel Data Keringanan Santri (Desktop & Tablet — mobile memakai sticky filter bar) */}
+      <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="relative flex-1 lg:max-w-md">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
@@ -3715,7 +3906,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       />
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -4244,38 +4435,60 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
     .reduce((s, p) => s + p.cashAmount, 0);
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<CreditCard className="h-6 w-6" />}
-        title="Catat Pembayaran"
-        description="Pilih santri, alokasikan tagihan satuan atau multi-bulan, gunakan saldo deposit bila tersedia, lalu terbitkan kwitansi resmi."
-        stats={[
-          {
-            label: 'Total Transaksi Sah',
-            value: validPaymentsCount,
-            icon: <Receipt className="h-4 w-4" />,
-          },
-          {
-            label: 'Tunai Masuk',
-            value: formatIDR(totalTunaiMasuk),
-            tone: 'mint',
-            icon: <Wallet className="h-4 w-4" />,
-          },
-          {
-            label: 'Transfer Masuk',
-            value: formatIDR(totalTransferMasuk),
-            tone: 'plum',
-            icon: <Banknote className="h-4 w-4" />,
-          },
-        ]}
-      />
-
-      {!canPay ? (
-        <div className="bento-card p-6 text-sm text-[var(--text-secondary)]">
-          Peran Pimpinan bersifat lihat-saja untuk transaksi pembayaran. Gunakan menu Riwayat Transaksi untuk pengawasan.
-        </div>
-      ) : (
-        <div className="space-y-4">
+    <AppPageShell
+      icon={<CreditCard className="h-6 w-6" />}
+      title="Catat Pembayaran"
+      description="Pilih santri, alokasikan tagihan satuan atau multi-bulan, gunakan saldo deposit bila tersedia, lalu terbitkan kwitansi resmi."
+      stats={[
+        {
+          label: 'Total Transaksi Sah',
+          value: validPaymentsCount,
+          icon: <Receipt className="h-4 w-4" />,
+        },
+        {
+          label: 'Tunai Masuk',
+          value: formatIDR(totalTunaiMasuk),
+          tone: 'mint',
+          icon: <Wallet className="h-4 w-4" />,
+        },
+        {
+          label: 'Transfer Masuk',
+          value: formatIDR(totalTransferMasuk),
+          tone: 'plum',
+          icon: <Banknote className="h-4 w-4" />,
+        },
+      ]}
+      contentKey={canPay ? payMode : undefined}
+      mobileSubmenu={
+        canPay ? (
+          <SubmenuDropdownBar
+            ariaLabel="Pilih mode pencatatan pembayaran"
+            value={payMode}
+            onChange={(nextMode) => {
+              setPayMode(nextMode);
+              setWarningField(null);
+              setSubmitError(null);
+              setUseDeposit(0);
+            }}
+            options={[
+              {
+                id: 'satuan',
+                label: 'Pembayaran Satuan',
+                description: 'Bayar tagihan terpilih satu per satu',
+                icon: <CreditCard className="h-4 w-4" />,
+              },
+              {
+                id: 'multi',
+                label: 'Pembayaran Bulanan Banyak',
+                description: 'Bayar hingga 12 bulan sekaligus',
+                icon: <CalendarPlus className="h-4 w-4" />,
+              },
+            ]}
+          />
+        ) : undefined
+      }
+      desktopSubmenu={
+        canPay ? (
           <SegmentedControl
             ariaLabel="Pilih mode pencatatan pembayaran"
             value={payMode}
@@ -4290,6 +4503,15 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
               {id: 'multi', label: 'Pembayaran Bulanan Banyak (s.d. 12 Bln)'},
             ]}
           />
+        ) : undefined
+      }
+    >
+      {!canPay ? (
+        <div className="bento-card p-6 text-sm text-[var(--text-secondary)]">
+          Peran Pimpinan bersifat lihat-saja untuk transaksi pembayaran. Gunakan menu Riwayat Transaksi untuk pengawasan.
+        </div>
+      ) : (
+        <div className="space-y-4">
           <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
             {/* Kolom Kiri: Pilih Santri + Tagihan + Pra-Terbit / Multi-Bulan */}
             <div className="lg:col-span-7 space-y-4">
@@ -4813,7 +5035,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
         onChangePrintMode={setPrintMode}
         onClose={() => setLastReceipt(null)}
       />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -4857,32 +5079,31 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Receipt className="h-6 w-6" />}
-        title="Riwayat Transaksi"
-        description="Seluruh bukti pembayaran tersimpan permanen. Pembatalan diproses melalui pengajuan alasan dan persetujuan Admin."
-        stats={[
-          {
-            label: 'Transaksi Sah',
-            value: rows.filter((p) => p.status === 'sah').length,
-            tone: 'mint',
-            icon: <CheckCircle2 className="h-4 w-4" />,
-          },
-          {
-            label: 'Transaksi Batal',
-            value: rows.filter((p) => p.status === 'batal').length,
-            tone: 'coral',
-            icon: <Ban className="h-4 w-4" />,
-          },
-          {
-            label: 'Pengajuan Menunggu',
-            value: state.cancellations.filter((c) => c.status === 'menunggu').length,
-            tone: 'amber',
-            icon: <Clock className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<Receipt className="h-6 w-6" />}
+      title="Riwayat Transaksi"
+      description="Seluruh bukti pembayaran tersimpan permanen. Pembatalan diproses melalui pengajuan alasan dan persetujuan Admin."
+      stats={[
+        {
+          label: 'Transaksi Sah',
+          value: rows.filter((p) => p.status === 'sah').length,
+          tone: 'mint',
+          icon: <CheckCircle2 className="h-4 w-4" />,
+        },
+        {
+          label: 'Transaksi Batal',
+          value: rows.filter((p) => p.status === 'batal').length,
+          tone: 'coral',
+          icon: <Ban className="h-4 w-4" />,
+        },
+        {
+          label: 'Pengajuan Menunggu',
+          value: state.cancellations.filter((c) => c.status === 'menunggu').length,
+          tone: 'amber',
+          icon: <Clock className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       <div className="bento-card overflow-x-auto">
         <table className="w-full text-left text-xs">
@@ -4976,7 +5197,7 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
           </MagneticButton>
         </form>
       </BottomSheet>
-    </div>
+    </AppPageShell>
   );
 };
 
