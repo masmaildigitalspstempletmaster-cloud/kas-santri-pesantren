@@ -26,36 +26,36 @@ interface FabOption {
 const FAB_OPTIONS: FabOption[] = [
   {
     id: 'manual',
-    label: 'Tambah Tagihan Satuan',
-    description: 'Denda atau tagihan insidentil 1 santri',
+    label: 'Tagihan Satuan',
+    description: 'Catat denda atau tagihan khusus satu santri',
     icon: <FilePlus2 className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]',
   },
   {
     id: 'bulanan',
-    label: 'Buat Aturan Bulanan',
-    description: 'SPP, makan, atau iuran rutin bulanan',
+    label: 'Aturan Bulanan',
+    description: 'Atur SPP, uang makan, atau iuran rutin',
     icon: <CalendarPlus className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-mint)]/15 text-[var(--accent-mint)]',
   },
   {
     id: 'katalog',
-    label: 'Tambah Katalog Nonbulanan',
-    description: 'Jenis tagihan sekali bayar di katalog',
+    label: 'Katalog Nonbulanan',
+    description: 'Tambah jenis biaya sekali bayar',
     icon: <FolderPlus className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]',
   },
   {
     id: 'terbit_nonbulanan',
-    label: 'Terbitkan Tagihan Nonbulanan',
-    description: 'Tugaskan katalog ke banyak santri sekaligus',
+    label: 'Terbitkan Nonbulanan',
+    description: 'Tugaskan biaya katalog ke banyak santri',
     icon: <Send className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]',
   },
   {
     id: 'ubah_nominal',
     label: 'Ubah Nominal',
-    description: 'Atur tarif baru bulanan atau nonbulanan',
+    description: 'Sesuaikan tarif bulanan atau nonbulanan',
     icon: <Edit3 className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]',
   },
@@ -135,21 +135,15 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
           onClick={onToggle}
           aria-expanded={open}
           aria-haspopup="menu"
-          aria-label={open ? 'Tutup menu tambah tagihan' : 'Buka menu tambah dan kelola tagihan'}
-          className={`fab-trigger relative flex h-14 w-14 items-center justify-center rounded-full shadow-2xl border border-white/20 cursor-pointer transition-all duration-300 ${
+          aria-label={open ? 'Tutup menu kelola tagihan' : 'Buka menu tambah dan kelola tagihan'}
+          className={`fab-trigger relative flex h-14 w-14 items-center justify-center rounded-full shadow-lg border cursor-pointer transition-all duration-200 ${
             open
-              ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] border-[var(--border-strong)] scale-105'
-              : 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] hover:scale-105 active:scale-95'
+              ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] border-[var(--border-strong)] shadow-xl'
+              : 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-white/15 hover:shadow-xl active:scale-95'
           }`}
         >
-          {!open && (
-            <span
-              aria-hidden="true"
-              className="fab-pulse-ring pointer-events-none absolute inset-0 rounded-full"
-            />
-          )}
           <Plus
-            className={`h-6 w-6 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+            className={`h-6 w-6 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               open ? 'rotate-45' : 'rotate-0'
             }`}
           />
