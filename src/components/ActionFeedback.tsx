@@ -108,13 +108,13 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
           role="status"
           aria-live="assertive"
           aria-busy="true"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--bg-canvas)]/55 backdrop-blur-md animate-backdrop no-print"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--canvas)]/60 backdrop-blur-md animate-backdrop no-print"
         >
           <div className="page-glass-hero px-6 py-5 flex flex-col items-center text-center gap-3 max-w-xs w-[86vw] shadow-2xl border border-[var(--border-strong)]">
             <div className="relative flex h-12 w-12 items-center justify-center">
               <div
                 aria-hidden="true"
-                className="absolute inset-0 rounded-2xl opacity-35 blur-sm"
+                className="absolute inset-0 rounded-2xl opacity-30 blur-sm"
                 style={{background: 'linear-gradient(135deg, var(--accent-primary), var(--accent-mint))'}}
               />
               <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] border border-[var(--glass-tile-border)]">
@@ -124,7 +124,7 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
             <div className="min-w-0 space-y-1">
               <div className="font-display text-sm font-bold text-[var(--text-primary)]">{activeOverlay}</div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                Mohon tunggu hingga data selesai tersimpan...
+                Mohon tunggu sebentar, data sedang diproses.
               </div>
             </div>
             <div className="h-1.5 w-40 overflow-hidden rounded-full bg-[var(--surface-muted)] border border-[var(--border)]">
@@ -160,7 +160,9 @@ export const ActionFeedbackProvider: React.FC<{children: React.ReactNode}> = ({c
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-semibold shadow-xl animate-fade-rise ${styles}`}
+              onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+              role="status"
+              className={`pointer-events-auto cursor-pointer flex items-center gap-2.5 rounded-2xl px-4 py-3 text-xs font-semibold shadow-xl toast-enter ${styles}`}
             >
               {icon}
               <span className="leading-snug">{t.message}</span>
