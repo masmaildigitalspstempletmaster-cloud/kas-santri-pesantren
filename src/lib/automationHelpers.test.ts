@@ -2,12 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildBillsForNewStudent,
+  buildUpcomingMonthlyPeriods,
   computeAutoPublishCatchUpBills,
   computeFirstAutoPublishDate,
+  computeMonthlyConcessionDiscount,
+  computePaymentEstimateState,
   evaluateEmergencyEditApproval,
+  formatDisplayBillTitle,
+  getCatalogNominalChangePolicy,
+  getEffectiveMonthlyAmountForMonth,
   getMandatoryEnrollmentBills,
+  getMonthlyNominalChangePolicy,
+  isBillEstimateStatus,
   isManualPublishBeforeAutoDay,
   isMonthlyRuleAutoLocked,
+  isPeriodCoveredByAutoPublish,
   validateCatalogAutoPublishConfig,
   validateMonthlyAutoPublishConfig,
 } from './automationHelpers';
@@ -240,3 +249,169 @@ test('evaluateEmergencyEditApproval requires ALL active pimpinan + 2 distinct ac
   });
   assert.equal(full.isReadyToExecute, true);
 });
+
+test('getEffectiveMonthlyAmountForMonth keeps locked tariff until pendingEffectiveFromMonth', () => {
+  const ruleWithPending = {
+    ...sampleRule,
+    amount: 350000,
+    pendingAmount: 400000,
+    pendingEffectiveFromMonth: '2027-07',
+  };
+  assert.equal(getEffectiveMonthlyAmountForMonth(ruleWithPending, '2027-03'), 350000);
+  assert.equal(getEffectiveMonthlyAmountForMonth(ruleWithPending, '2027-06'), 350000);
+  assert.equal(getEffectiveMonthlyAmountForMonth(ruleWithPending, '2027-07'), 400000);
+  assert.equal(getEffectiveMonthlyAmountForMonth(ruleWithPending, '2027-12'), 400000);
+});
+
+test('isPeriodCoveredByAutoPublish and dynamic estimate state clear (Estimasi) cleanly', () => {
+  const activeAutoRule: MonthlyBillingRule = {
+    ...sampleRule,
+    startDate: '2026-12-01',
+    dueDay: 10,
+    autoPublishDay: 1,
+    autoPublishUntilMonth: '2027-06',
+  };
+  assert.equal(isPeriodCoveredByAutoPublish(activeAutoRule, '2027-03'), true);
+  assert.equal(isPeriodCoveredByAutoPublish(activeAutoRule, '2027-06'), true);
+  assert.equal(isPeriodCoveredByAutoPublish(activeAutoRule, '2027-07'), false);
+
+  const billInsideAuto: Bill = {
+    id: 'b-auto',
+    studentId: 's1',
+    academicYearId: 'ay1',
+    category: 'bulanan',
+    monthlyRuleId: activeAutoRule.id,
+    title: 'SPP Bulanan (Estimasi)',
+    periodMonth: '2027-03',
+    baseAmount: 350000,
+    latestAmount: 350000,
+    concessionAmount: 0,
+    paidAmount: 350000,
+    dueDate: '2027-03-10',
+    status: 'lunas',
+    isEstimate: true,
+  };
+  const billAfterAuto: Bill = {
+    ...billInsideAuto,
+    id: 'b-future',
+    periodMonth: '2027-08',
+    dueDate: '2027-08-10',
+  };
+
+  assert.equal(isBillEstimateStatus(billInsideAuto, [activeAutoRule]), false);
+  assert.equal(isBillEstimateStatus(billAfterAuto, [activeAutoRule]), true);
+  assert.equal(formatDisplayBillTitle('SPP Bulanan (Estimasi)', false), 'SPP Bulanan');
+  assert.equal(formatDisplayBillTitle('SPP Bulanan', true), 'SPP Bulanan (Estimasi)');
+
+  const paymentOnlyAuto = computePaymentEstimateState(
+    {
+      allocations: [{billId: 'b-auto', billTitle: 'SPP Bulanan (Estimasi)', periodMonth: '2027-03', amountCash: 350000, amountDeposit: 0}],
+      hasEstimatedMonthly: true,
+      notes: '[ESTIMASI] Lunas awal · Tagihan bulanan belum diterbitkan Admin; nominal dapat menyesuaikan saat terbit resmi.',
+    },
+    [billInsideAuto, billAfterAuto],
+    [activeAutoRule]
+  );
+  assert.equal(paymentOnlyAuto.hasAnyEstimate, false);
+  assert.deepEqual(paymentOnlyAuto.allocationIsEstimate, [false]);
+  assert.equal(paymentOnlyAuto.cleanedNotes, 'Lunas awal');
+
+  const paymentMixed = computePaymentEstimateState(
+    {
+      allocations: [
+        {billId: 'b-auto', billTitle: 'SPP Bulanan (Estimasi)', periodMonth: '2027-03', amountCash: 350000, amountDeposit: 0},
+        {billId: 'b-future', billTitle: 'SPP Bulanan (Estimasi)', periodMonth: '2027-08', amountCash: 350000, amountDeposit: 0},
+      ],
+      hasEstimatedMonthly: true,
+      notes: '[ESTIMASI] Bayar 2 bulan',
+    },
+    [billInsideAuto, billAfterAuto],
+    [activeAutoRule]
+  );
+  assert.equal(paymentMixed.hasAnyEstimate, true);
+  assert.deepEqual(paymentMixed.allocationIsEstimate, [false, true]);
+});
+
+test('getMonthlyNominalChangePolicy and getCatalogNominalChangePolicy enforce A.8 and #5', () => {
+  const mPolicy = getMonthlyNominalChangePolicy({
+    rule: sampleRule,
+    bills: [],
+    todayISO: '2027-02-15',
+  });
+  assert.equal(mPolicy.isAutoLockedNow, true);
+  assert.equal(mPolicy.minEffectiveMonth, '2027-07');
+  assert.match(mPolicy.confirmationSummary, /Juni 2027/);
+  assert.match(mPolicy.confirmationSummary, /Juli 2027/);
+  assert.match(mPolicy.confirmationSummary, /1 Jun 2027/);
+
+  const blockedCat = getCatalogNominalChangePolicy({
+    catalog: {...sampleCatalog, autoPublish: true, autoPublishDate: '2027-01-20'},
+    bills: [],
+    todayISO: '2027-01-10',
+  });
+  assert.equal(blockedCat.blockedByAutoSchedule, true);
+
+  const openCat = getCatalogNominalChangePolicy({
+    catalog: {...sampleCatalog, autoPublish: true, autoPublishDate: '2026-12-20'},
+    bills: [],
+    todayISO: '2027-01-10',
+  });
+  assert.equal(openCat.blockedByAutoSchedule, false);
+  assert.match(openCat.confirmationSummary, /20 Des 2026/);
+});
+
+test('computeMonthlyConcessionDiscount and buildUpcomingMonthlyPeriods work cleanly', () => {
+  const disc = computeMonthlyConcessionDiscount({
+    concessions: [
+      {
+        id: 'c1',
+        billCategory: 'bulanan',
+        monthlyRuleId: 'mr-1',
+        billName: 'SPP Bulanan',
+        studentId: 's1',
+        targetLabel: 'Santri',
+        concessionType: 'persentase',
+        value: 20,
+        startDate: '2027-01-01',
+        endDate: '2027-06-30',
+        isActive: true,
+        notes: 'Beasiswa',
+      },
+    ],
+    monthlyRuleId: 'mr-1',
+    studentId: 's1',
+    baseAmount: 350000,
+    periodMonth: '2027-03',
+  });
+  assert.equal(disc, 70000);
+
+  const outOfRange = computeMonthlyConcessionDiscount({
+    concessions: [
+      {
+        id: 'c1',
+        billCategory: 'bulanan',
+        monthlyRuleId: 'mr-1',
+        billName: 'SPP Bulanan',
+        studentId: 's1',
+        targetLabel: 'Santri',
+        concessionType: 'persentase',
+        value: 20,
+        startDate: '2027-01-01',
+        endDate: '2027-06-30',
+        isActive: true,
+        notes: 'Beasiswa',
+      },
+    ],
+    monthlyRuleId: 'mr-1',
+    studentId: 's1',
+    baseAmount: 350000,
+    periodMonth: '2027-08',
+  });
+  assert.equal(outOfRange, 0);
+
+  const periods = buildUpcomingMonthlyPeriods('2026-12', 12);
+  assert.equal(periods.length, 12);
+  assert.equal(periods[0], '2026-12');
+  assert.equal(periods[11], '2027-11');
+});
+
