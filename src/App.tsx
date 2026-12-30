@@ -42,6 +42,7 @@ import {
   shouldSkipDuplicateProfileFetch,
   writeCachedTabProfile,
 } from './lib/paymentHelpers';
+import {computeAutoPublishCatchUpBills, getTodayWIBISO} from './lib/automationHelpers';
 import {
   commitPageHistory,
   consumeSuppressPop,
@@ -112,7 +113,7 @@ const ALL_MENUS: MenuEntry[] = [
   {id: 'pemasukan', label: 'Kas Lain & Biaya', group: 'Keuangan', icon: <ArrowUpRight className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
   {id: 'kas_setoran', label: 'Kas & Setoran', group: 'Kas', icon: <Banknote className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
   {id: 'laporan', label: 'Laporan', group: 'Kas', icon: <FileSpreadsheet className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
-  {id: 'pusat_persetujuan', label: 'Persetujuan', group: 'Sistem', icon: <ShieldCheck className="h-[18px] w-[18px]" />, roles: ['admin']},
+  {id: 'pusat_persetujuan', label: 'Persetujuan', group: 'Sistem', icon: <ShieldCheck className="h-[18px] w-[18px]" />, roles: ['admin', 'pimpinan', 'petugas']},
   {id: 'pemberitahuan', label: 'Pemberitahuan', group: 'Sistem', icon: <Bell className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
   {id: 'pengguna', label: 'Pengguna', group: 'Sistem', icon: <UserCheck className="h-[18px] w-[18px]" />, roles: ['admin']},
   {id: 'pengaturan', label: 'Pengaturan', group: 'Sistem', icon: <Settings className="h-[18px] w-[18px]" />, roles: ['admin', 'pimpinan', 'petugas']},
@@ -541,6 +542,45 @@ const AppShell: React.FC = () => {
       const loaded = await loadStateFromSupabase(profile, localOverrides);
       stateRef.current = loaded;
       setState(loaded);
+
+      // Idempotent catch-up otomatisasi (aman walau pg_cron 01:00 WIB belum aktif)
+      if (profile.role === 'admin' && isSupabaseConfigured) {
+        const todayWIB = getTodayWIBISO();
+        const catchUp = computeAutoPublishCatchUpBills({
+          state: loaded,
+          todayISO: todayWIB,
+          makeBillId: () => makeId('bl'),
+        });
+        if (catchUp.newBills.length > 0) {
+          const totalAuto = catchUp.newBills.length;
+          const nextAutoState: AppStateSnapshot = {
+            ...loaded,
+            bills: [...catchUp.newBills, ...loaded.bills],
+            auditLogs: [
+              {
+                id: makeId('au'),
+                actorName: profile.fullName,
+                actorRole: profile.role,
+                action: 'AUTO_PUBLISH_CATCHUP',
+                entityTable: 'bills',
+                summary: `Otomatisasi menerbitkan ${catchUp.monthlyCount} tagihan bulanan dan ${catchUp.nonMonthlyCount} tagihan nonbulanan (${todayWIB})`,
+                createdAt: new Date().toISOString(),
+              },
+              ...loaded.auditLogs,
+            ],
+          };
+          stateRef.current = nextAutoState;
+          setState(nextAutoState);
+          void syncStateDiffToSupabase(loaded, nextAutoState, profile).then((res) => {
+            if (res.errors.length === 0) {
+              stateRef.current = res.normalizedNext;
+              setState(res.normalizedNext);
+              notify(`${totalAuto} tagihan otomatis berhasil diterbitkan sesuai jadwal.`, 'success');
+            }
+          });
+        }
+      }
+
       if (showToast) notify('Data berhasil dimuat ulang dari Supabase.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memuat data dari Supabase.', 'error');
