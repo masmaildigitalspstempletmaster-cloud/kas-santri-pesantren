@@ -143,7 +143,7 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       <PageInfoCard
         icon={<DepositAmanahIcon className="h-6 w-6" />}
         title="Deposit Santri"
-        description="Deposit adalah hak/kredit santri (bukan pendapatan dan bukan kas bebas). Terbentuk otomatis dari kelebihan bayar akibat penurunan nominal."
+        description="Pantau saldo kredit milik santri yang terbentuk dari kelebihan pembayaran dan dapat digunakan untuk melunasi tagihan berikutnya."
         stats={[
           {
             label: 'Total Saldo Deposit',
@@ -370,7 +370,7 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
       <PageInfoCard
         icon={<ArrowUpRight className="h-6 w-6" />}
         title="Pemasukan & Pengeluaran"
-        description="Admin dapat mencatat dan mengesahkan pengeluaran langsung tanpa persetujuan Pimpinan. Seluruh riwayat perubahan wajib tersimpan."
+        description="Catat pemasukan non-tagihan dan pengeluaran operasional lembaga lengkap dengan riwayat pencatatan yang transparan."
         stats={[
           {
             label: 'Total Pemasukan Lain',
@@ -624,8 +624,8 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<Banknote className="h-6 w-6" />}
-        title="Kas, Pencocokan & Setoran Berjenjang"
-        description="Uang transfer bank tidak dihitung sebagai uang tunai Petugas. Alur setoran: Petugas → Admin → Pimpinan."
+        title="Kas & Setoran Berjenjang"
+        description="Pantau saldo kas tunai dan rekening bank secara terpisah dengan alur serah terima Petugas ke Admin hingga Pimpinan."
         stats={[
           {
             label: 'Total Saldo Kas',
@@ -1052,8 +1052,8 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
       <div className="no-print">
         <PageInfoCard
           icon={<FileSpreadsheet className="h-6 w-6" />}
-          title="Laporan & Ekspor PDF / Excel"
-          description="Saring laporan berdasarkan periode tanggal awal & akhir, jenis transaksi/pemasukan, nama santri, dan petugas transaksi. Saldo deposit dipisahkan dari pendapatan."
+          title="Laporan Keuangan"
+          description="Saring dan unduh rekap transaksi dalam format PDF atau Excel berdasarkan periode, jenis pemasukan, santri, dan petugas."
           stats={[
             {label: 'Jenis Laporan', value: reportLabel, tone: 'plum', icon: <FileSpreadsheet className="h-4 w-4" />},
             {label: 'Baris Terfilter', value: rows.length, tone: 'coral', icon: <Filter className="h-4 w-4" />},
@@ -1414,7 +1414,7 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
       <PageInfoCard
         icon={<ShieldCheck className="h-6 w-6" />}
         title="Pusat Persetujuan"
-        description="Kelola pengajuan pembatalan transaksi, persetujuan koreksi darurat tagihan otomatis, dan konfirmasi setoran."
+        description="Tinjau dan proses pengajuan pembatalan transaksi, koreksi darurat tagihan otomatis, serta konfirmasi setoran kas."
         stats={[
           {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral', icon: <ShieldAlert className="h-4 w-4" />},
           {label: 'Koreksi Darurat', value: pendingEmergencies.length, tone: 'amber', icon: <Lock className="h-4 w-4" />},
@@ -1647,8 +1647,8 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<DatabaseBackup className="h-6 w-6" />}
-        title="Backup, Arsip & Reset Aplikasi"
-        description="Reset adalah pengarsipan baca-saja (bukan hapus permanen). Wajib backup terverifikasi, persetujuan 1 Pimpinan + 2 Petugas berbeda dalam 24 jam, dan eksekusi akhir Admin."
+        title="Backup & Arsip Data"
+        description="Simpan cadangan data secara berkala dan lakukan pengarsipan terkendali dengan persetujuan berjenjang."
         stats={[
           {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
           {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
@@ -1827,8 +1827,8 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<Users className="h-6 w-6" />}
-        title="Pengguna dan Hak Akses"
-        description="Seluruh akun wajib mengganti password saat login pertama. Akun Admin pertama dilindungi permanen."
+        title="Pengguna & Hak Akses"
+        description="Kelola akun dan peran petugas. Setiap pengguna baru wajib memperbarui kata sandi saat pertama kali masuk."
         stats={[
           {label: 'Total Pengguna', value: state.users.length, icon: <Users className="h-4 w-4" />},
           {
@@ -2090,8 +2090,8 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<Settings className="h-6 w-6" />}
-        title="Pengaturan & Personalisasi"
-        description="Atur Appearance & Ambience per pengguna, identitas pesantren, serta foto dan kutipan Motivational Hero Banner."
+        title="Pengaturan & Identitas"
+        description="Sesuaikan mode tampilan, identitas pesantren, serta foto dan kutipan inspirasi pada halaman utama."
       />
 
       {/* APPEARANCE & AMBIENCE */}
@@ -2099,7 +2099,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
         <div className="flex items-center gap-2">
           <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
           <div>
-            <h2 className="font-display text-base font-bold">Appearance &amp; Ambience</h2>
+            <h2 className="font-display text-base font-bold">Mode Tampilan</h2>
             <p className="text-xs text-[var(--text-muted)]">
               Preferensi mode tampilan disimpan khusus untuk akun Anda ({user.fullName}) dan langsung diterapkan tanpa reload.
             </p>
@@ -2394,10 +2394,10 @@ export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate})
   const list = state.notifications.filter((n) => !n.roleTarget || n.roleTarget === user.role);
   return (
     <div className="space-y-4">
-      <PageInfoCard icon={<Bell className="h-6 w-6" />} title="Pemberitahuan" description="Pengingat jatuh tempo, persetujuan, dan setoran di dalam aplikasi." stats={[{label: 'Total', value: list.length, icon: <Bell className="h-4 w-4" />}]} />
+      <PageInfoCard icon={<Bell className="h-6 w-6" />} title="Pemberitahuan" description="Ringkasan pengingat jatuh tempo, pengajuan persetujuan, dan status setoran kas." stats={[{label: 'Total', value: list.length, icon: <Bell className="h-4 w-4" />}]} />
       <div className="bento-card divide-y divide-[var(--border)]">
         {list.length === 0 ? (
-          <p className="p-8 text-center text-xs text-[var(--text-muted)]">Tidak ada pemberitahuan baru.</p>
+          <p className="p-8 text-center text-xs text-[var(--text-muted)]">Belum ada pemberitahuan baru saat ini.</p>
         ) : (
           list.map((n) => (
             <div key={n.id} onClick={() => n.linkPage && onNavigate?.(n.linkPage)} className="interactive-row p-4 space-y-1 text-xs">
@@ -2416,7 +2416,7 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
   return (
     <div className="space-y-4">
-      <PageInfoCard icon={<History className="h-6 w-6" />} title="Riwayat Aktivitas & Audit" description="Jejak permanen seluruh perubahan finansial, santri, setoran, dan reset." stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]} />
+      <PageInfoCard icon={<History className="h-6 w-6" />} title="Riwayat Audit" description="Rekam jejak seluruh aktivitas perubahan data santri, keuangan, setoran, dan pengarsipan." stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]} />
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {state.auditLogs.map((l) => (
           <div
@@ -2476,8 +2476,8 @@ export const ProfilPage: React.FC<
     <div className="space-y-4">
       <PageInfoCard
         icon={<UserCheck className="h-6 w-6" />}
-        title="Profil Pengguna"
-        description="Informasi akun aktif tab browser ini. Setiap tab browser terisolasi via sessionStorage."
+        title="Profil Saya"
+        description="Informasi akun yang sedang aktif pada perangkat ini beserta pilihan mode tampilan pribadi Anda."
       />
       <div className="bento-card p-5 space-y-5 text-sm">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -2491,7 +2491,7 @@ export const ProfilPage: React.FC<
           <div className="pt-4 border-t border-[var(--border)] space-y-3">
             <div className="flex items-center gap-2">
               <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
-              <span className="font-display text-sm font-bold">Appearance &amp; Ambience</span>
+              <span className="font-display text-sm font-bold">Mode Tampilan</span>
             </div>
             <AppearanceAmbiencePicker mode={ambience} onChange={onChangeAmbience} />
           </div>
