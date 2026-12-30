@@ -10,10 +10,13 @@ import {
   Edit3,
   Eye,
   GraduationCap,
+  Info,
   Layers,
   Loader2,
+  Lock,
   Plus,
   Power,
+  Receipt,
   RotateCcw,
   Search,
   Trash2,
@@ -49,6 +52,14 @@ import {
   getLocalTodayISO,
   validateNewAcademicYear,
 } from '../lib/paymentHelpers';
+import {
+  buildBillsForNewStudent,
+  formatIndonesianDateShort,
+  formatIndonesianMonth,
+  getMandatoryEnrollmentBills,
+  getTodayWIBISO,
+} from '../lib/automationHelpers';
+import {SmoothHeight} from './SmoothMotion';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -135,7 +146,9 @@ export const SantriPage: React.FC<ModuleProps> = ({
   onPayStudent,
   onAddConcession,
 }) => {
+  const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
+  const todayWIB = useMemo(() => getTodayWIBISO(), []);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'arsip'>('all');
   const [selected, setSelected] = useState<Student | null>(null);
@@ -184,6 +197,21 @@ export const SantriPage: React.FC<ModuleProps> = ({
 
   const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
   const activeRooms = useMemo(() => state.rooms.filter((r) => r.isActive), [state.rooms]);
+
+  const mandatoryPreview = useMemo(() => {
+    if (editing || !formOpen) return [];
+    return getMandatoryEnrollmentBills({
+      state,
+      classId: formClassId,
+      roomId: formRoomId,
+      todayISO: todayWIB,
+    });
+  }, [editing, formOpen, state, formClassId, formRoomId, todayWIB]);
+
+  const mandatoryPreviewTotal = useMemo(
+    () => mandatoryPreview.reduce((sum, item) => sum + item.amount, 0),
+    [mandatoryPreview]
+  );
 
   const openAddForm = () => {
     if (!isAdmin) return;
@@ -241,22 +269,30 @@ export const SantriPage: React.FC<ModuleProps> = ({
     e.preventDefault();
     if (!isAdmin) return;
     if (formNik.trim().length < 8) {
-      setFormError('NIK wajib diisi minimal 8 karakter.');
+      const msg = 'NIK wajib diisi minimal 8 karakter.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
     if (!formName.trim()) {
-      setFormError('Nama lengkap santri wajib diisi.');
+      const msg = 'Nama lengkap santri wajib diisi.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
     const nikDup = state.students.some((s) => s.nik === formNik.trim() && s.id !== editing?.id);
     if (nikDup) {
-      setFormError('NIK tersebut sudah terdaftar pada santri lain.');
+      const msg = 'NIK tersebut sudah terdaftar pada santri lain.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
     const nisFinal = (formNis.trim() || generateNISPreview(state.settings.institutionCode, state.students)).toUpperCase();
     const nisDup = state.students.some((s) => s.nis === nisFinal && s.id !== editing?.id);
     if (nisDup) {
-      setFormError('NIS tersebut sudah digunakan.');
+      const msg = 'NIS tersebut sudah digunakan.';
+      setFormError(msg);
+      notify(msg, 'error');
       return;
     }
 
@@ -314,9 +350,16 @@ export const SantriPage: React.FC<ModuleProps> = ({
         status: 'aktif',
         depositBalance: 0,
       };
+      const autoBills = buildBillsForNewStudent({
+        student: newStudent,
+        state: prev,
+        todayISO: todayWIB,
+        makeBillId: () => makeId('bl'),
+      });
       return {
         ...prev,
         students: [newStudent, ...prev.students],
+        bills: [...autoBills, ...prev.bills],
         auditLogs: [
           {
             id: makeId('au'),
@@ -324,13 +367,20 @@ export const SantriPage: React.FC<ModuleProps> = ({
             actorRole: user.role,
             action: 'TAMBAH_SANTRI',
             entityTable: 'students',
-            summary: `Menambahkan santri baru ${newStudent.fullName} (${newStudent.nis})`,
+            summary:
+              autoBills.length > 0
+                ? `Menambahkan santri baru ${newStudent.fullName} (${newStudent.nis}) beserta ${autoBills.length} tagihan wajib otomatis`
+                : `Menambahkan santri baru ${newStudent.fullName} (${newStudent.nis})`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
         ],
       };
-    }, editing ? 'Data santri diperbarui.' : 'Santri baru berhasil ditambahkan.');
+    }, editing
+      ? 'Data santri berhasil diperbarui.'
+      : mandatoryPreview.length > 0
+      ? `Santri baru berhasil ditambahkan dengan ${mandatoryPreview.length} tagihan wajib otomatis.`
+      : 'Santri baru berhasil ditambahkan.');
 
     setFormOpen(false);
   };
@@ -442,9 +492,10 @@ export const SantriPage: React.FC<ModuleProps> = ({
       </div>
 
       {/* Tabel Interaktif (Klik baris -> BottomSheet Detail 4 Tab) */}
-      <div className="bento-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+      <SmoothHeight>
+        <div key={statusFilter} className="bento-card overflow-hidden content-swap-enter">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
                 <th className="py-3.5 px-4 font-medium">Santri</th>
@@ -548,6 +599,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
           </table>
         </div>
       </div>
+      </SmoothHeight>
 
       {/* Panel Detail Santri Terpadu — 4 TAB dengan Tinggi Tetap & Scroll Internal */}
       <StudentDetailSheet
@@ -698,10 +750,83 @@ export const SantriPage: React.FC<ModuleProps> = ({
               </Field>
             </div>
           </div>
+
+          {!editing && (
+            <SmoothHeight>
+              <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-muted)] p-4 space-y-3 content-swap-enter">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
+                      <Receipt className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="font-display text-sm font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                        Tagihan Wajib Santri Baru
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-solid)] border border-[var(--border)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                          <Lock className="h-2.5 w-2.5" />
+                          Otomatis & Terkunci
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                        Bulan pendaftaran: <strong className="text-[var(--text-primary)]">{formatIndonesianMonth(todayWIB.slice(0, 7))}</strong>. Hanya tagihan aktif yang sudah diterbitkan untuk bulan ini & tagihan nonbulanan wajib.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">Total Wajib</p>
+                    <p className="font-mono text-sm font-bold text-[var(--accent-primary)] tabular-nums">
+                      {formatIDR(mandatoryPreviewTotal)}
+                    </p>
+                  </div>
+                </div>
+
+                {mandatoryPreview.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-solid)]/60 px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                    Belum ada tagihan aktif yang sudah diterbitkan untuk kelas & kamar ini pada bulan pendaftaran ini.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/70 overflow-hidden">
+                    {mandatoryPreview.map((item) => (
+                      <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                            <span>{item.title}</span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                item.category === 'bulanan'
+                                  ? 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
+                                  : 'bg-[var(--accent-warning-soft)] text-[var(--accent-warning)]'
+                              }`}
+                            >
+                              {item.category === 'bulanan' ? 'Bulanan' : 'Nonbulanan'}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                            {item.sourceLabel} · Jatuh tempo {formatIndonesianDateShort(item.dueDate)}
+                          </p>
+                        </div>
+                        <span className="font-mono font-bold text-[var(--text-primary)] tabular-nums shrink-0">
+                          {formatIDR(item.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <p className="flex items-start gap-2 rounded-xl bg-[var(--accent-info-soft,var(--accent-plum-soft))] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[var(--accent-primary)]" />
+                  <span>
+                    Nominal di atas otomatis mengikuti penerbitan terbaru dan tidak dapat diubah di formulir pendaftaran. Bila santri memerlukan penyesuaian (misalnya mendaftar di akhir bulan), gunakan menu <strong>Potongan & Keringanan</strong> dengan alasan yang jelas setelah data santri tersimpan.
+                  </span>
+                </p>
+              </div>
+            </SmoothHeight>
+          )}
+
           <div className="pt-2 flex justify-end gap-2">
             <MagneticButton type="button" variant="ghost" onClick={() => setFormOpen(false)}>Batal</MagneticButton>
             <MagneticButton type="submit" variant="primary" disabled={photoUploading}>
-              {photoUploading ? 'Tunggu Foto...' : 'Simpan Data Santri'}
+              {photoUploading ? 'Tunggu Foto...' : editing ? 'Simpan Perubahan' : 'Simpan Data Santri'}
             </MagneticButton>
           </div>
         </form>
