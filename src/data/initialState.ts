@@ -55,6 +55,7 @@ export const EMPTY_PRODUCTION_STATE: AppStateSnapshot = {
   auditLogs: [],
   backups: [],
   resetRequests: [],
+  emergencyEditRequests: [],
   archives: [],
 };
 
@@ -813,5 +814,6 @@ export const SANDBOX_PREVIEW_STATE: AppStateSnapshot = {
     },
   ],
   resetRequests: [],
+  emergencyEditRequests: [],
   archives: [],
 };
