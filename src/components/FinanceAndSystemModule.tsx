@@ -56,6 +56,7 @@ import {createSupabaseAuthMember} from '../lib/supabaseSync';
 import {evaluateEmergencyEditApproval} from '../lib/automationHelpers';
 import {SmoothHeight} from './SmoothMotion';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
+import {AppPageShell, CompactFilterSelect, SubmenuDropdownBar} from './PageShell';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
@@ -139,31 +140,30 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<DepositAmanahIcon className="h-6 w-6" />}
-        title="Deposit Santri"
-        description="Pantau saldo kredit milik santri yang terbentuk dari kelebihan pembayaran dan dapat digunakan untuk melunasi tagihan berikutnya."
-        stats={[
-          {
-            label: 'Total Saldo Deposit',
-            value: formatIDR(totalDeposit),
-            tone: 'mint',
-            icon: <DepositAmanahIcon className="h-4 w-4" />,
-          },
-          {
-            label: 'Santri Memiliki Deposit',
-            value: withDeposit.length,
-            tone: 'plum',
-            icon: <Users className="h-4 w-4" />,
-          },
-          {
-            label: 'Jumlah Mutasi',
-            value: state.depositLedger.length,
-            icon: <History className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<DepositAmanahIcon className="h-6 w-6" />}
+      title="Deposit Santri"
+      description="Pantau saldo kredit milik santri yang terbentuk dari kelebihan pembayaran dan dapat digunakan untuk melunasi tagihan berikutnya."
+      stats={[
+        {
+          label: 'Total Saldo Deposit',
+          value: formatIDR(totalDeposit),
+          tone: 'mint',
+          icon: <DepositAmanahIcon className="h-4 w-4" />,
+        },
+        {
+          label: 'Santri Memiliki Deposit',
+          value: withDeposit.length,
+          tone: 'plum',
+          icon: <Users className="h-4 w-4" />,
+        },
+        {
+          label: 'Jumlah Mutasi',
+          value: state.depositLedger.length,
+          icon: <History className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       {isAdmin && withDeposit.length > 0 && (
         <form onSubmit={handleRefund} className="bento-card p-5 space-y-3">
@@ -255,7 +255,7 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       </div>
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -366,36 +366,58 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
   const expenseObj = state.expenses.find((x) => x.id === selectedExp);
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<ArrowUpRight className="h-6 w-6" />}
-        title="Pemasukan & Pengeluaran"
-        description="Catat pemasukan non-tagihan dan pengeluaran operasional lembaga lengkap dengan riwayat pencatatan yang transparan."
-        stats={[
-          {
-            label: 'Total Pemasukan Lain',
-            value: formatIDR(state.otherIncome.reduce((s, i) => s + i.amount, 0)),
-            tone: 'mint',
-            icon: <ArrowDownLeft className="h-4 w-4" />,
-          },
-          {
-            label: 'Total Pengeluaran Sah',
-            value: formatIDR(state.expenses.filter((e) => e.status === 'sah').reduce((s, e) => s + e.amount, 0)),
-            tone: 'coral',
-            icon: <ArrowUpRight className="h-4 w-4" />,
-          },
-        ]}
-      />
-
-      <SegmentedControl
-        ariaLabel="Pilih jenis catatan kas"
-        value={tab}
-        onChange={setTab}
-        options={[
-          {id: 'pengeluaran', label: 'Pengeluaran', icon: <ArrowUpRight className="h-3.5 w-3.5" />},
-          {id: 'pemasukan', label: 'Pemasukan Lain', icon: <ArrowDownLeft className="h-3.5 w-3.5" />},
-        ]}
-      />
+    <AppPageShell
+      icon={<ArrowUpRight className="h-6 w-6" />}
+      title="Pemasukan & Pengeluaran"
+      description="Catat pemasukan non-tagihan dan pengeluaran operasional lembaga lengkap dengan riwayat pencatatan yang transparan."
+      stats={[
+        {
+          label: 'Total Pemasukan Lain',
+          value: formatIDR(state.otherIncome.reduce((s, i) => s + i.amount, 0)),
+          tone: 'mint',
+          icon: <ArrowDownLeft className="h-4 w-4" />,
+        },
+        {
+          label: 'Total Pengeluaran Sah',
+          value: formatIDR(state.expenses.filter((e) => e.status === 'sah').reduce((s, e) => s + e.amount, 0)),
+          tone: 'coral',
+          icon: <ArrowUpRight className="h-4 w-4" />,
+        },
+      ]}
+      contentKey={tab}
+      mobileSubmenu={
+        <SubmenuDropdownBar
+          ariaLabel="Pilih jenis catatan kas"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {
+              id: 'pengeluaran',
+              label: 'Pengeluaran',
+              description: 'Catat & sahkan biaya operasional',
+              icon: <ArrowUpRight className="h-4 w-4" />,
+            },
+            {
+              id: 'pemasukan',
+              label: 'Pemasukan Lain',
+              description: 'Donasi, infaq & pemasukan non-tagihan',
+              icon: <ArrowDownLeft className="h-4 w-4" />,
+            },
+          ]}
+        />
+      }
+      desktopSubmenu={
+        <SegmentedControl
+          ariaLabel="Pilih jenis catatan kas"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {id: 'pengeluaran', label: 'Pengeluaran', icon: <ArrowUpRight className="h-3.5 w-3.5" />},
+            {id: 'pemasukan', label: 'Pemasukan Lain', icon: <ArrowDownLeft className="h-3.5 w-3.5" />},
+          ]}
+        />
+      }
+    >
 
       {isAdmin && (
         <form onSubmit={handleAdd} className="bento-card p-5 space-y-3">
@@ -521,7 +543,7 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
           </div>
         )}
       </BottomSheet>
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -621,31 +643,30 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Banknote className="h-6 w-6" />}
-        title="Kas & Setoran Berjenjang"
-        description="Pantau saldo kas tunai dan rekening bank secara terpisah dengan alur serah terima Petugas ke Admin hingga Pimpinan."
-        stats={[
-          {
-            label: 'Total Saldo Kas',
-            value: formatIDR(visibleAccounts.reduce((s, a) => s + a.currentBalance, 0)),
-            tone: 'mint',
-            icon: <Wallet className="h-4 w-4" />,
-          },
-          {
-            label: 'Setoran Menunggu',
-            value: state.handovers.filter((h) => h.status === 'menunggu').length,
-            tone: 'amber',
-            icon: <RefreshCw className="h-4 w-4" />,
-          },
-          {
-            label: 'Pencocokan Tercatat',
-            value: state.reconciliations.length,
-            icon: <Scale className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<Banknote className="h-6 w-6" />}
+      title="Kas & Setoran Berjenjang"
+      description="Pantau saldo kas tunai dan rekening bank secara terpisah dengan alur serah terima Petugas ke Admin hingga Pimpinan."
+      stats={[
+        {
+          label: 'Total Saldo Kas',
+          value: formatIDR(visibleAccounts.reduce((s, a) => s + a.currentBalance, 0)),
+          tone: 'mint',
+          icon: <Wallet className="h-4 w-4" />,
+        },
+        {
+          label: 'Setoran Menunggu',
+          value: state.handovers.filter((h) => h.status === 'menunggu').length,
+          tone: 'amber',
+          icon: <RefreshCw className="h-4 w-4" />,
+        },
+        {
+          label: 'Pencocokan Tercatat',
+          value: state.reconciliations.length,
+          icon: <Scale className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       <SmoothHeight>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-swap-enter">
@@ -752,7 +773,7 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       </div>
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1048,48 +1069,55 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
   const activeFilterCount = [startDate, endDate, studentFilter, officerFilter].filter(Boolean).length;
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <div className="no-print">
-        <PageInfoCard
-          icon={<FileSpreadsheet className="h-6 w-6" />}
-          title="Laporan Keuangan"
-          description="Saring dan unduh rekap transaksi dalam format PDF atau Excel berdasarkan periode, jenis pemasukan, santri, dan petugas."
-          stats={[
-            {label: 'Jenis Laporan', value: reportLabel, tone: 'plum', icon: <FileSpreadsheet className="h-4 w-4" />},
-            {label: 'Baris Terfilter', value: rows.length, tone: 'coral', icon: <Filter className="h-4 w-4" />},
-            {label: 'Total Nominal', value: formatIDR(totalNominal), tone: 'mint', icon: <Banknote className="h-4 w-4" />},
-            {
-              label: 'Deposit Terpisah',
-              value: formatIDR(state.students.reduce((s, x) => s + x.depositBalance, 0)),
-              icon: <DepositAmanahIcon className="h-4 w-4" />,
-            },
-          ]}
-          action={
-            <>
-              <MagneticButton size="sm" variant="mint" onClick={handleExportExcel} disabled={rows.length === 0}>
-                <Download className="h-4 w-4" /> Ekspor Excel (.xlsx)
-              </MagneticButton>
-              <MagneticButton size="sm" variant="primary" onClick={() => window.print()}>
-                <Printer className="h-4 w-4" /> Cetak / Simpan PDF
-              </MagneticButton>
-            </>
-          }
-        />
-      </div>
-
-      {/* PANEL FILTER LENGKAP (Tanggal Awal, Akhir, Jenis, Santri, Petugas) */}
-      <div className="bento-card p-5 space-y-4 no-print">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-display font-bold text-[var(--text-primary)]">
-            <Filter className="h-4 w-4 text-[var(--accent-primary)]" />
-            <span>Filter Laporan</span>
-            {activeFilterCount > 0 && (
-              <span className="rounded-full bg-[var(--accent-primary-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-primary)]">
-                {activeFilterCount} filter aktif
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+    <AppPageShell
+      noPrintHeader
+      icon={<FileSpreadsheet className="h-6 w-6" />}
+      title="Laporan Keuangan"
+      description="Saring dan unduh rekap transaksi dalam format PDF atau Excel berdasarkan periode, jenis pemasukan, santri, dan petugas."
+      stats={[
+        {label: 'Jenis Laporan', value: reportLabel, tone: 'plum', icon: <FileSpreadsheet className="h-4 w-4" />},
+        {label: 'Baris Terfilter', value: rows.length, tone: 'coral', icon: <Filter className="h-4 w-4" />},
+        {label: 'Total Nominal', value: formatIDR(totalNominal), tone: 'mint', icon: <Banknote className="h-4 w-4" />},
+        {
+          label: 'Deposit Terpisah',
+          value: formatIDR(state.students.reduce((s, x) => s + x.depositBalance, 0)),
+          icon: <DepositAmanahIcon className="h-4 w-4" />,
+        },
+      ]}
+      action={
+        <>
+          <MagneticButton size="sm" variant="mint" onClick={handleExportExcel} disabled={rows.length === 0}>
+            <Download className="h-4 w-4" /> Ekspor Excel (.xlsx)
+          </MagneticButton>
+          <MagneticButton size="sm" variant="primary" onClick={() => window.print()}>
+            <Printer className="h-4 w-4" /> Cetak / Simpan PDF
+          </MagneticButton>
+        </>
+      }
+      mobileAction={
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={rows.length === 0}
+            aria-label="Ekspor Excel"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-mint)] text-[var(--accent-mint-text)] disabled:opacity-40 cursor-pointer"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            aria-label="Cetak PDF"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-primary)] text-[var(--accent-primary-text)] cursor-pointer"
+          >
+            <Printer className="h-4 w-4" />
+          </button>
+        </div>
+      }
+      mobileFilterBar={
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-2.5 backdrop-blur-xl space-y-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {([
               {id: 'semua', label: 'Semua'},
               {id: 'hari_ini', label: 'Hari Ini'},
@@ -1101,7 +1129,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
                 key={p.id}
                 type="button"
                 onClick={() => applyPreset(p.id)}
-                className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] cursor-pointer"
+                className="submenu-trigger-reset shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer"
               >
                 {p.label}
               </button>
@@ -1110,72 +1138,162 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-danger-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
+                className="submenu-trigger-reset shrink-0 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-danger-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" /> Reset
               </button>
             )}
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          <Field label="Jenis Laporan">
-            <select
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            <CompactFilterSelect
+              ariaLabel="Jenis Laporan"
               value={reportType}
-              onChange={(e) => setReportType(e.target.value as ReportCategory)}
-              className="input-pill"
-            >
-              {REPORT_TYPE_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Tanggal Awal">
+              onChange={(v) => setReportType(v)}
+              activeWhen={() => false}
+              options={REPORT_TYPE_OPTIONS}
+            />
             <input
               type="date"
+              aria-label="Tanggal Awal"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="input-pill font-mono text-xs"
+              className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
             />
-          </Field>
-          <Field label="Tanggal Akhir">
             <input
               type="date"
+              aria-label="Tanggal Akhir"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="input-pill font-mono text-xs"
+              className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
             />
-          </Field>
-          <Field label="Nama Santri">
-            <select
-              value={studentFilter}
-              onChange={(e) => setStudentFilter(e.target.value)}
-              className="input-pill"
-              disabled={reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran'}
-            >
-              <option value="">Semua Santri</option>
-              {state.students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.fullName} ({s.nis})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Petugas Transaksi">
-            <select
-              value={officerFilter}
-              onChange={(e) => setOfficerFilter(e.target.value)}
-              className="input-pill"
-              disabled={reportType === 'tunggakan'}
-            >
-              <option value="">Semua Petugas</option>
-              {officerOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          </Field>
+            {!(reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran') && (
+              <CompactFilterSelect
+                ariaLabel="Filter Nama Santri"
+                value={studentFilter}
+                onChange={setStudentFilter}
+                activeWhen={(v) => Boolean(v)}
+                options={[
+                  {id: '', label: 'Semua Santri'},
+                  ...state.students.map((s) => ({id: s.id, label: `${s.fullName} (${s.nis})`})),
+                ]}
+              />
+            )}
+            {reportType !== 'tunggakan' && (
+              <CompactFilterSelect
+                ariaLabel="Filter Petugas"
+                value={officerFilter}
+                onChange={setOfficerFilter}
+                activeWhen={(v) => Boolean(v)}
+                options={[
+                  {id: '', label: 'Semua Petugas'},
+                  ...officerOptions.map((name) => ({id: name, label: name})),
+                ]}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      }
+      desktopFilterBar={
+        <div className="bento-card p-5 space-y-4 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-display font-bold text-[var(--text-primary)]">
+              <Filter className="h-4 w-4 text-[var(--accent-primary)]" />
+              <span>Filter Laporan</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-[var(--accent-primary-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent-primary)]">
+                  {activeFilterCount} filter aktif
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([
+                {id: 'semua', label: 'Semua'},
+                {id: 'hari_ini', label: 'Hari Ini'},
+                {id: '7_hari', label: '7 Hari'},
+                {id: 'bulan_ini', label: 'Bulan Ini'},
+                {id: 'tahun_ini', label: 'Tahun Ini'},
+              ] as const).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPreset(p.id)}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  {p.label}
+                </button>
+              ))}
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-danger-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <Field label="Jenis Laporan">
+              <select
+                value={reportType}
+                onChange={(e) => setReportType(e.target.value as ReportCategory)}
+                className="input-pill"
+              >
+                {REPORT_TYPE_OPTIONS.map((o) => (
+                  <option key={o.id} value={o.id}>{o.label}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Tanggal Awal">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="input-pill font-mono text-xs"
+              />
+            </Field>
+            <Field label="Tanggal Akhir">
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="input-pill font-mono text-xs"
+              />
+            </Field>
+            <Field label="Nama Santri">
+              <select
+                value={studentFilter}
+                onChange={(e) => setStudentFilter(e.target.value)}
+                className="input-pill"
+                disabled={reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran'}
+              >
+                <option value="">Semua Santri</option>
+                {state.students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.fullName} ({s.nis})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Petugas Transaksi">
+              <select
+                value={officerFilter}
+                onChange={(e) => setOfficerFilter(e.target.value)}
+                className="input-pill"
+                disabled={reportType === 'tunggakan'}
+              >
+                <option value="">Semua Petugas</option>
+                {officerOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </div>
+      }
+    >
 
       {/* HEADER CETAK PDF (hanya tampil saat window.print) */}
       <div className="hidden print-only mb-4 border-b border-black pb-3 text-black">
@@ -1272,7 +1390,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
       </div>
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1410,28 +1528,27 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<ShieldCheck className="h-6 w-6" />}
-        title="Pusat Persetujuan"
-        description="Tinjau dan proses pengajuan pembatalan transaksi, koreksi darurat tagihan otomatis, serta konfirmasi setoran kas."
-        stats={[
-          {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral', icon: <ShieldAlert className="h-4 w-4" />},
-          {label: 'Koreksi Darurat', value: pendingEmergencies.length, tone: 'amber', icon: <Lock className="h-4 w-4" />},
-          {
-            label: 'Setoran Menunggu',
-            value: state.handovers.filter((h) => h.status === 'menunggu').length,
-            tone: 'mint',
-            icon: <RefreshCw className="h-4 w-4" />,
-          },
-          {
-            label: 'Permintaan Reset Aktif',
-            value: state.resetRequests.filter((r) => r.status !== 'selesai').length,
-            tone: 'plum',
-            icon: <RotateCcw className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<ShieldCheck className="h-6 w-6" />}
+      title="Pusat Persetujuan"
+      description="Tinjau dan proses pengajuan pembatalan transaksi, koreksi darurat tagihan otomatis, serta konfirmasi setoran kas."
+      stats={[
+        {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral', icon: <ShieldAlert className="h-4 w-4" />},
+        {label: 'Koreksi Darurat', value: pendingEmergencies.length, tone: 'amber', icon: <Lock className="h-4 w-4" />},
+        {
+          label: 'Setoran Menunggu',
+          value: state.handovers.filter((h) => h.status === 'menunggu').length,
+          tone: 'mint',
+          icon: <RefreshCw className="h-4 w-4" />,
+        },
+        {
+          label: 'Permintaan Reset Aktif',
+          value: state.resetRequests.filter((r) => r.status !== 'selesai').length,
+          tone: 'plum',
+          icon: <RotateCcw className="h-4 w-4" />,
+        },
+      ]}
+    >
 
       {/* B.7: Koreksi Darurat Aturan Otomatis */}
       <SmoothHeight>
@@ -1540,7 +1657,7 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
           ))
         )}
       </div>
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1644,23 +1761,29 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<DatabaseBackup className="h-6 w-6" />}
-        title="Backup & Arsip Data"
-        description="Simpan cadangan data secara berkala dan lakukan pengarsipan terkendali dengan persetujuan berjenjang."
-        stats={[
-          {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
-          {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
-        ]}
-        action={
-          user.role === 'admin' && (
-            <MagneticButton size="sm" variant="mint" onClick={createBackup}>
-              <Download className="h-4 w-4" /> Buat Backup JSON
-            </MagneticButton>
-          )
-        }
-      />
+    <AppPageShell
+      icon={<DatabaseBackup className="h-6 w-6" />}
+      title="Backup & Arsip Data"
+      description="Simpan cadangan data secara berkala dan lakukan pengarsipan terkendali dengan persetujuan berjenjang."
+      stats={[
+        {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
+        {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
+      ]}
+      action={
+        user.role === 'admin' && (
+          <MagneticButton size="sm" variant="mint" onClick={createBackup}>
+            <Download className="h-4 w-4" /> Buat Backup JSON
+          </MagneticButton>
+        )
+      }
+      mobileAction={
+        user.role === 'admin' && (
+          <MagneticButton size="sm" variant="mint" onClick={createBackup}>
+            <Download className="h-4 w-4" /> Backup
+          </MagneticButton>
+        )
+      }
+    >
 
       {user.role === 'admin' && (
         <form onSubmit={requestReset} className="bento-card p-5 space-y-3">
@@ -1728,7 +1851,7 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
           </div>
         )}
       </div>
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -1824,27 +1947,26 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Users className="h-6 w-6" />}
-        title="Pengguna & Hak Akses"
-        description="Kelola akun dan peran petugas. Setiap pengguna baru wajib memperbarui kata sandi saat pertama kali masuk."
-        stats={[
-          {label: 'Total Pengguna', value: state.users.length, icon: <Users className="h-4 w-4" />},
-          {
-            label: 'Admin',
-            value: state.users.filter((u) => u.role === 'admin').length,
-            tone: 'plum',
-            icon: <ShieldCheck className="h-4 w-4" />,
-          },
-          {
-            label: 'Petugas',
-            value: state.users.filter((u) => u.role === 'petugas').length,
-            tone: 'mint',
-            icon: <UserCheck className="h-4 w-4" />,
-          },
-        ]}
-      />
+    <AppPageShell
+      icon={<Users className="h-6 w-6" />}
+      title="Pengguna & Hak Akses"
+      description="Kelola akun dan peran petugas. Setiap pengguna baru wajib memperbarui kata sandi saat pertama kali masuk."
+      stats={[
+        {label: 'Total Pengguna', value: state.users.length, icon: <Users className="h-4 w-4" />},
+        {
+          label: 'Admin',
+          value: state.users.filter((u) => u.role === 'admin').length,
+          tone: 'plum',
+          icon: <ShieldCheck className="h-4 w-4" />,
+        },
+        {
+          label: 'Petugas',
+          value: state.users.filter((u) => u.role === 'petugas').length,
+          tone: 'mint',
+          icon: <UserCheck className="h-4 w-4" />,
+        },
+      ]}
+    >
       {user.role === 'admin' && (
         <form onSubmit={addUser} className="bento-card p-5 space-y-3">
           {formError && (
@@ -1986,7 +2108,7 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
       </div>
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -2087,12 +2209,11 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
   };
 
   return (
-    <div className="space-y-4 lg:space-y-5">
-      <PageInfoCard
-        icon={<Settings className="h-6 w-6" />}
-        title="Pengaturan & Identitas"
-        description="Sesuaikan mode tampilan, identitas pesantren, serta foto dan kutipan inspirasi pada halaman utama."
-      />
+    <AppPageShell
+      icon={<Settings className="h-6 w-6" />}
+      title="Pengaturan & Identitas"
+      description="Sesuaikan mode tampilan, identitas pesantren, serta foto dan kutipan inspirasi pada halaman utama."
+    >
 
       {/* APPEARANCE & AMBIENCE */}
       <div className="bento-card p-5 space-y-3.5">
@@ -2386,15 +2507,19 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
           </div>
         </>
       )}
-    </div>
+    </AppPageShell>
   );
 };
 
 export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate}) => {
   const list = state.notifications.filter((n) => !n.roleTarget || n.roleTarget === user.role);
   return (
-    <div className="space-y-4">
-      <PageInfoCard icon={<Bell className="h-6 w-6" />} title="Pemberitahuan" description="Ringkasan pengingat jatuh tempo, pengajuan persetujuan, dan status setoran kas." stats={[{label: 'Total', value: list.length, icon: <Bell className="h-4 w-4" />}]} />
+    <AppPageShell
+      icon={<Bell className="h-6 w-6" />}
+      title="Pemberitahuan"
+      description="Ringkasan pengingat jatuh tempo, pengajuan persetujuan, dan status setoran kas."
+      stats={[{label: 'Total', value: list.length, icon: <Bell className="h-4 w-4" />}]}
+    >
       <div className="bento-card divide-y divide-[var(--border)]">
         {list.length === 0 ? (
           <p className="p-8 text-center text-xs text-[var(--text-muted)]">Belum ada pemberitahuan baru saat ini.</p>
@@ -2408,15 +2533,19 @@ export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate})
           ))
         )}
       </div>
-    </div>
+    </AppPageShell>
   );
 };
 
 export const AuditPage: React.FC<ModuleProps> = ({state}) => {
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
   return (
-    <div className="space-y-4">
-      <PageInfoCard icon={<History className="h-6 w-6" />} title="Riwayat Audit" description="Rekam jejak seluruh aktivitas perubahan data santri, keuangan, setoran, dan pengarsipan." stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]} />
+    <AppPageShell
+      icon={<History className="h-6 w-6" />}
+      title="Riwayat Audit"
+      description="Rekam jejak seluruh aktivitas perubahan data santri, keuangan, setoran, dan pengarsipan."
+      stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]}
+    >
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {state.auditLogs.map((l) => (
           <div
@@ -2448,7 +2577,7 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
         ))}
       </div>
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </div>
+    </AppPageShell>
   );
 };
 
@@ -2473,12 +2602,11 @@ export const ProfilPage: React.FC<
   };
 
   return (
-    <div className="space-y-4">
-      <PageInfoCard
-        icon={<UserCheck className="h-6 w-6" />}
-        title="Profil Saya"
-        description="Informasi akun yang sedang aktif pada perangkat ini beserta pilihan mode tampilan pribadi Anda."
-      />
+    <AppPageShell
+      icon={<UserCheck className="h-6 w-6" />}
+      title="Profil Saya"
+      description="Informasi akun yang sedang aktif pada perangkat ini beserta pilihan mode tampilan pribadi Anda."
+    >
       <div className="bento-card p-5 space-y-5 text-sm">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="rounded-xl bg-[var(--surface-muted)] p-3"><div className="text-[var(--text-muted)]">Nama</div><div className="font-semibold mt-0.5">{user.fullName}</div></div>
@@ -2544,7 +2672,7 @@ export const ProfilPage: React.FC<
           </div>
         )}
       </div>
-    </div>
+    </AppPageShell>
   );
 };
 
