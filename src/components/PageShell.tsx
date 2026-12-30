@@ -1,13 +1,45 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Check, ChevronDown, LayoutGrid, Search, X} from 'lucide-react';
+import {Check, ChevronDown, LayoutGrid, RotateCcw, Search, X} from 'lucide-react';
 import {PageInfoCard, type PageStat} from './MotionUI';
 import {registerBackOverlay} from '../lib/backNavigation';
 
 /* --------------------------------------------------------------------------
-   1. SubmenuDropdownBar — Navigasi submenu 1 baris modern
-      - Kiri: Hanya nama submenu yang sedang aktif (Vertical Text Slide Transition)
-      - Kanan: Ikon menu modern (LayoutGrid, BUKAN hamburger 3 garis)
-      - Dropdown: Fade-in + Slide-down perlahan & elegan, hanya submenu nyata
+   Helpers — Format nilai nominal ringkas khusus kartu KPI 1-baris di HP
+   -------------------------------------------------------------------------- */
+function formatCompactMobileValue(val: React.ReactNode): React.ReactNode {
+  if (typeof val !== 'string') return val;
+  const match = val.trim().match(/^(-?)Rp\s*([\d.]+)(?:,\d+)?$/);
+  if (!match) return val;
+  const sign = match[1] ? '-' : '';
+  const num = Number(match[2].replace(/\./g, ''));
+  if (!Number.isFinite(num)) return val;
+  if (num >= 1_000_000_000) {
+    const short = (num / 1_000_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    return `${sign}Rp ${short} M`;
+  }
+  if (num >= 1_000_000) {
+    const short = (num / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    return `${sign}Rp ${short} jt`;
+  }
+  if (num >= 10_000) {
+    const short = Math.round(num / 1_000);
+    return `${sign}Rp ${short} rb`;
+  }
+  return val;
+}
+
+function extractCompactSublabel(sublabel?: string): string | null {
+  if (!sublabel) return null;
+  const pct = sublabel.match(/(\d+(?:[.,]\d+)?%)/);
+  if (pct) return pct[1];
+  return null;
+}
+
+/* --------------------------------------------------------------------------
+   1. SubmenuDropdownBar — Navigasi submenu 1 baris modern (sesuai sketsa)
+      - Kiri: Kotak ikon submenu aktif + nama submenu (animasi geser vertikal bersamaan)
+      - Kanan: Tombol ikon modern (LayoutGrid ↔ X dengan morph halus saat dibuka/tutup)
+      - Dropdown: Fade-in + Slide-down halus, opsi aktif beraksen gradien jelas
    -------------------------------------------------------------------------- */
 export interface SubmenuOption<T extends string> {
   id: T;
@@ -36,7 +68,7 @@ export function SubmenuDropdownBar<T extends string>({
 
   const activeOpt = options.find((o) => o.id === value) ?? options[0];
 
-  // State for synchronized Vertical Text Slide Transition (no layout shift)
+  // State for synchronized Vertical Slide Transition (icon tile + label move together)
   const [displayOpt, setDisplayOpt] = useState<SubmenuOption<T>>(activeOpt);
   const [exitingOpt, setExitingOpt] = useState<SubmenuOption<T> | null>(null);
   const [slideKey, setSlideKey] = useState(0);
@@ -44,10 +76,8 @@ export function SubmenuDropdownBar<T extends string>({
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Sync label transition when `value` changes (from dropdown OR external programmatic switch)
   useEffect(() => {
     if (prevValueRef.current === value) {
-      // Keep badge/text up to date even when staying on the same tab
       if (activeOpt) setDisplayOpt(activeOpt);
       return;
     }
@@ -64,7 +94,6 @@ export function SubmenuDropdownBar<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, activeOpt?.badge, activeOpt?.label]);
 
-  // Smooth mount / unmount animation for dropdown panel
   useEffect(() => {
     if (open) {
       setRenderedOpen(true);
@@ -80,7 +109,6 @@ export function SubmenuDropdownBar<T extends string>({
     return () => window.clearTimeout(timer);
   }, [open, renderedOpen]);
 
-  // Click outside & Escape key
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
@@ -101,7 +129,6 @@ export function SubmenuDropdownBar<T extends string>({
     };
   }, [open]);
 
-  // Mobile hardware back closes submenu dropdown first
   useEffect(() => {
     if (!open) return;
     return registerBackOverlay(() => setOpen(false));
@@ -121,64 +148,65 @@ export function SubmenuDropdownBar<T extends string>({
       <div
         role="region"
         aria-label={ariaLabel}
-        className={`flex items-center justify-between gap-3 rounded-2xl border bg-[var(--surface)]/95 px-3.5 sm:px-4 h-12 backdrop-blur-xl transition-colors duration-200 ${
-          open ? 'border-[var(--border-strong)] shadow-sm' : 'border-[var(--border)]'
+        className={`flex items-center justify-between gap-2.5 rounded-2xl border px-2.5 h-[50px] backdrop-blur-xl transition-all duration-200 ${
+          open
+            ? 'border-[var(--border-strong)] bg-[var(--surface-solid)] shadow-lg'
+            : 'border-[var(--glass-hero-border)] bg-[var(--surface)]/95 shadow-sm'
         }`}
       >
-        {/* Left: Active submenu name with Vertical Text Slide Transition */}
+        {/* Left: Active submenu icon tile + label moving together */}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-haspopup="menu"
-          className="flex-1 min-w-0 h-full flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none submenu-trigger-reset"
+          className="flex-1 min-w-0 h-full flex items-center text-left cursor-pointer focus-visible:outline-none submenu-trigger-reset"
         >
-          <div className="relative flex-1 min-w-0 h-6 overflow-hidden">
+          <div className="relative flex-1 min-w-0 h-9 overflow-hidden">
             {exitingOpt && (
               <div
                 key={`exit-${slideKey}`}
                 aria-hidden="true"
-                className="submenu-text-exit absolute inset-0 flex items-center gap-2 min-w-0"
+                className="submenu-text-exit absolute inset-0 flex items-center gap-2.5 min-w-0"
               >
                 {exitingOpt.icon && (
-                  <span className="shrink-0 text-[var(--accent-primary)] flex items-center">
-                    {exitingOpt.icon}
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)]">
+                    <span className="[&>svg]:h-4 [&>svg]:w-4 flex items-center justify-center">
+                      {exitingOpt.icon}
+                    </span>
                   </span>
                 )}
-                <span className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
+                <span className="font-display text-[13.5px] font-bold text-[var(--text-primary)] truncate">
                   {exitingOpt.label}
                 </span>
-                {exitingOpt.badge !== undefined && (
-                  <span className="font-mono text-xs font-medium text-[var(--text-muted)] tabular-nums shrink-0">
-                    · {exitingOpt.badge}
-                  </span>
-                )}
               </div>
             )}
             <div
               key={`enter-${slideKey}`}
               className={`${
                 exitingOpt ? 'submenu-text-enter' : ''
-              } absolute inset-0 flex items-center gap-2 min-w-0`}
+              } absolute inset-0 flex items-center gap-2.5 min-w-0`}
             >
               {displayOpt.icon && (
-                <span className="shrink-0 text-[var(--accent-primary)] flex items-center">
-                  {displayOpt.icon}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)]">
+                  <span className="[&>svg]:h-4 [&>svg]:w-4 flex items-center justify-center">
+                    {displayOpt.icon}
+                  </span>
                 </span>
               )}
-              <span className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
+              <span className="font-display text-[13.5px] font-bold text-[var(--text-primary)] truncate">
                 {displayOpt.label}
               </span>
               {displayOpt.badge !== undefined && (
-                <span className="font-mono text-xs font-medium text-[var(--text-muted)] tabular-nums shrink-0">
-                  · {displayOpt.badge}
+                <span className="ml-auto mr-1 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {displayOpt.badge}
                 </span>
               )}
             </div>
           </div>
         </button>
 
-        {/* Right: Modern menu icon button (NOT hamburger) */}
+        {/* Right: Morphing LayoutGrid ↔ X button */}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -186,80 +214,81 @@ export function SubmenuDropdownBar<T extends string>({
           aria-haspopup="menu"
           aria-label={open ? 'Tutup daftar submenu' : `Pilih submenu (${ariaLabel})`}
           title={open ? 'Tutup submenu' : 'Pilih submenu'}
-          className={`submenu-icon-btn shrink-0 flex h-8 w-8 items-center justify-center rounded-xl border cursor-pointer transition-all duration-200 ${
+          className={`submenu-icon-btn relative shrink-0 flex h-8 w-8 items-center justify-center rounded-xl border cursor-pointer transition-all duration-200 ${
             open
-              ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-              : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              ? 'border-[var(--border-strong)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+              : 'border-[var(--glass-tile-border)] bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
           }`}
         >
           <LayoutGrid
-            className={`h-4 w-4 transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-              open ? 'rotate-45 scale-95' : 'rotate-0 scale-100'
+            className={`absolute h-4 w-4 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              open ? 'opacity-0 scale-50 rotate-90' : 'opacity-100 scale-100 rotate-0'
+            }`}
+          />
+          <X
+            className={`absolute h-4 w-4 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+              open ? 'opacity-100 scale-100 rotate-0' : 'opacity-0 scale-50 -rotate-90'
             }`}
           />
         </button>
       </div>
 
-      {/* Dropdown Submenu Panel (fade-in + slide-down) */}
+      {/* Dropdown Submenu Panel (fade-in + slide-down + gradient active highlight) */}
       {renderedOpen && (
         <div
           role="menu"
           aria-label={ariaLabel}
-          className={`absolute left-0 right-0 top-[calc(100%+0.4rem)] z-40 rounded-2xl border border-[var(--border-strong)] bg-[var(--sheet-bg)]/98 p-1.5 shadow-2xl backdrop-blur-2xl origin-top ${
+          className={`absolute left-0 right-0 top-[calc(100%+0.45rem)] z-40 rounded-2xl border border-[var(--border-strong)] bg-[var(--sheet-bg)]/98 p-2 shadow-2xl backdrop-blur-2xl origin-top ${
             closing ? 'submenu-panel-out' : 'submenu-panel-in'
           }`}
         >
-          <div className="grid grid-cols-1 gap-1">
+          <div className="divide-y divide-[var(--border)]/60">
             {options.map((opt) => {
               const active = opt.id === value;
               return (
-                <button
-                  key={opt.id}
-                  role="menuitem"
-                  type="button"
-                  onClick={() => handleSelect(opt.id)}
-                  className={`submenu-option-btn w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left cursor-pointer transition-colors duration-150 ${
-                    active
-                      ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] font-semibold'
-                      : 'text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {opt.icon && (
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                          active
-                            ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-text)]'
-                            : 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {opt.icon}
-                      </span>
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs sm:text-[13px] truncate">
-                        <span className="truncate">{opt.label}</span>
-                        {opt.badge !== undefined && (
-                          <span
-                            className={`font-mono text-[11px] tabular-nums shrink-0 ${
-                              active ? 'text-[var(--accent-primary)]/90' : 'text-[var(--text-muted)]'
-                            }`}
-                          >
-                            {opt.badge}
+                <div key={opt.id} className="py-1 first:pt-0 last:pb-0">
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => handleSelect(opt.id)}
+                    className={`submenu-option-btn w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left cursor-pointer transition-all duration-150 ${
+                      active
+                        ? 'submenu-option-active text-white font-semibold'
+                        : 'text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {opt.icon && (
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <span className="[&>svg]:h-4 [&>svg]:w-4 flex items-center justify-center">
+                            {opt.icon}
                           </span>
-                        )}
-                      </div>
-                      {opt.description && (
-                        <div className="text-[11px] font-normal text-[var(--text-muted)] truncate">
-                          {opt.description}
-                        </div>
+                        </span>
                       )}
+                      <span className="text-[13.5px] font-semibold truncate">{opt.label}</span>
                     </div>
-                  </div>
-                  {active && (
-                    <Check className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-                  )}
-                </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {opt.badge !== undefined && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                            active
+                              ? 'bg-white/20 text-white'
+                              : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {opt.badge}
+                        </span>
+                      )}
+                      {active && <Check className="h-4 w-4 text-white" aria-hidden="true" />}
+                    </div>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -270,16 +299,11 @@ export function SubmenuDropdownBar<T extends string>({
 }
 
 /* --------------------------------------------------------------------------
-   2. PageStatsStrip — Kartu ringkasan statistik di puncak area scroll
-      (Tetap utuh & informatif saat halaman dibuka, lalu menggulir rapi ke atas
-      ketika pengguna menelusuri daftar agar ruang data maksimal!)
+   2. MobileCompactKpiRow — 1 baris KPI ringkas (hingga 4 kolom sejajar)
+      seperti sketsa (Total Tagihan · Terbayar · Tunggakan · Aturan)
    -------------------------------------------------------------------------- */
-export const PageStatsStrip: React.FC<{
-  stats?: PageStat[];
-  secondaryLabel?: string;
-  secondaryStats?: PageStat[];
-}> = ({stats = [], secondaryLabel, secondaryStats = []}) => {
-  if (stats.length === 0 && secondaryStats.length === 0) return null;
+const MobileCompactKpiRow: React.FC<{stats: PageStat[]}> = ({stats}) => {
+  if (!stats.length) return null;
 
   const toneColor: Record<string, string> = {
     default: 'text-[var(--text-primary)]',
@@ -299,96 +323,140 @@ export const PageStatsStrip: React.FC<{
     danger: 'bg-[var(--accent-danger-soft)]',
   };
 
+  const colsClass =
+    stats.length === 1
+      ? 'grid-cols-1'
+      : stats.length === 2
+      ? 'grid-cols-2'
+      : stats.length === 3
+      ? 'grid-cols-3'
+      : 'grid-cols-4';
+
+  const shortLabel = (label: string) =>
+    label
+      .replace(/^Sudah\s+/i, '')
+      .replace(/^Aturan\s+Bulanan$/i, 'Aturan')
+      .replace(/^Arsip\s*\/\s*Lulus$/i, 'Arsip')
+      .replace(/^Total\s+Transaksi\s+Sah$/i, 'Transaksi')
+      .replace(/^Total\s+Pemasukan\s+Lain$/i, 'Pemasukan')
+      .replace(/^Total\s+Pengeluaran\s+Sah$/i, 'Pengeluaran')
+      .replace(/^Total\s+Deposit$/i, 'Deposit');
+
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-3 sm:p-3.5 space-y-2.5">
-      {stats.length > 0 && (
-        <div
-          className={`grid grid-cols-2 ${
-            stats.length === 2
-              ? 'sm:grid-cols-2'
-              : stats.length === 3
-              ? 'lg:grid-cols-3'
-              : 'lg:grid-cols-4'
-          } gap-2 sm:gap-2.5`}
-        >
-          {stats.map((st, idx) => {
-            const spanOddLast =
-              stats.length % 2 === 1 && idx === stats.length - 1 ? 'col-span-2 lg:col-span-1' : '';
-            return (
-              <div
-                key={idx}
-                className={`glass-stat-tile px-3 py-2 sm:px-3.5 sm:py-2.5 min-w-0 flex items-center justify-between gap-2 ${spanOddLast}`}
+    <div className={`grid ${colsClass} gap-1.5`}>
+      {stats.slice(0, 4).map((st, idx) => {
+        const compactVal = formatCompactMobileValue(st.value);
+        const pct = extractCompactSublabel(st.sublabel);
+        const fullTitle =
+          typeof st.value === 'string'
+            ? `${st.label}: ${st.value}${st.sublabel ? ` (${st.sublabel})` : ''}`
+            : st.label;
+
+        return (
+          <div
+            key={idx}
+            title={fullTitle}
+            className="rounded-xl border border-[var(--glass-hero-border)] bg-[var(--surface)]/85 px-1.5 py-2 flex flex-col items-center justify-center text-center min-w-0 backdrop-blur-md"
+          >
+            {st.icon && (
+              <span
+                className={`mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                  toneSoftBg[st.tone ?? 'default']
+                } ${toneColor[st.tone ?? 'default']}`}
+                aria-hidden="true"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] text-[var(--text-muted)] truncate">{st.label}</div>
-                  <div
-                    className={`mt-0.5 font-mono text-sm sm:text-base lg:text-lg font-bold tabular-nums tracking-tight whitespace-nowrap truncate ${
-                      toneColor[st.tone ?? 'default']
-                    }`}
-                  >
-                    {st.value}
-                  </div>
-                  {st.sublabel && (
-                    <div className="text-[10px] text-[var(--text-muted)] truncate">{st.sublabel}</div>
-                  )}
-                </div>
+                <span className="[&>svg]:h-3.5 [&>svg]:w-3.5 flex items-center justify-center">
+                  {st.icon}
+                </span>
+              </span>
+            )}
+            <span className="w-full truncate text-[9.5px] font-medium leading-tight text-[var(--text-muted)]">
+              {shortLabel(st.label)}
+            </span>
+            <span
+              className={`mt-0.5 w-full truncate font-mono text-[11px] font-bold leading-tight tabular-nums ${
+                toneColor[st.tone ?? 'default']
+              }`}
+            >
+              {compactVal}
+            </span>
+            {pct && (
+              <span className="mt-0.5 font-mono text-[9px] font-semibold leading-none text-[var(--accent-mint)] tabular-nums">
+                {pct}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/* --------------------------------------------------------------------------
+   2B. PageStatsStrip — Baris statistik sekunder di puncak area scroll
+       (Hanya dipakai untuk secondaryStats agar tidak ada info yang hilang)
+   -------------------------------------------------------------------------- */
+export const PageStatsStrip: React.FC<{
+  stats?: PageStat[];
+  secondaryLabel?: string;
+  secondaryStats?: PageStat[];
+}> = ({stats = [], secondaryLabel, secondaryStats = []}) => {
+  if (stats.length === 0 && secondaryStats.length === 0) return null;
+
+  const toneColor: Record<string, string> = {
+    default: 'text-[var(--text-primary)]',
+    mint: 'text-[var(--accent-mint)]',
+    coral: 'text-[var(--accent-primary)]',
+    plum: 'text-[var(--accent-plum)]',
+    amber: 'text-[var(--accent-amber)]',
+    danger: 'text-[var(--accent-danger)]',
+  };
+
+  return (
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/85 p-2.5 space-y-2">
+      {secondaryLabel && (
+        <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate">
+          {secondaryLabel}
+        </div>
+      )}
+      {secondaryStats.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5">
+          {secondaryStats.map((st, idx) => (
+            <div
+              key={idx}
+              className="glass-stat-tile px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
                 {st.icon && (
-                  <span
-                    className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-tile-border)] ${
-                      toneSoftBg[st.tone ?? 'default']
-                    } ${toneColor[st.tone ?? 'default']}`}
-                    aria-hidden="true"
-                  >
+                  <span className={`shrink-0 [&>svg]:h-3.5 [&>svg]:w-3.5 ${toneColor[st.tone ?? 'default']}`}>
                     {st.icon}
                   </span>
                 )}
+                <span className="text-[10.5px] font-medium text-[var(--text-secondary)] truncate">
+                  {st.label}
+                </span>
               </div>
-            );
-          })}
+              <span
+                className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                  toneColor[st.tone ?? 'default']
+                }`}
+              >
+                {st.value}
+              </span>
+            </div>
+          ))}
         </div>
       )}
-
-      {secondaryStats.length > 0 && (
-        <div className={stats.length > 0 ? 'pt-2.5 border-t border-[var(--border)]/70' : ''}>
-          {secondaryLabel && (
-            <div className="mb-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate">
-              {secondaryLabel}
-            </div>
-          )}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            {secondaryStats.map((st, idx) => (
-              <div
-                key={idx}
-                className="glass-stat-tile px-2.5 py-1.5 sm:px-3 flex items-center justify-between gap-2 min-w-0"
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {st.icon && (
-                    <span className={`shrink-0 ${toneColor[st.tone ?? 'default']}`}>{st.icon}</span>
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[var(--text-secondary)] truncate">
-                      {st.label}
-                    </div>
-                  </div>
-                </div>
-                <div
-                  className={`font-mono text-sm sm:text-base font-bold tabular-nums shrink-0 ${
-                    toneColor[st.tone ?? 'default']
-                  }`}
-                >
-                  {st.value}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {stats.length > 0 && secondaryStats.length === 0 && (
+        <MobileCompactKpiRow stats={stats} />
       )}
     </div>
   );
 };
 
 /* --------------------------------------------------------------------------
-   3. PageFilterBar & CompactFilterSelect — Pencarian di atas, Filter ringkas di bawah
+   3. PageFilterBar & CompactFilterSelect — Pencarian & Filter tanpa box ganda
+      (Pencarian full-width di atas, dropdown equal-width sejajar di bawah)
    -------------------------------------------------------------------------- */
 interface PageFilterBarProps {
   searchValue?: string;
@@ -414,26 +482,26 @@ export const PageFilterBar: React.FC<PageFilterBarProps> = ({
   const hasSearch = onSearchChange !== undefined;
 
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-2.5 sm:p-3 backdrop-blur-xl space-y-2">
-      {/* Baris Atas: Kolom Pencarian (+ aksi/meta opsional di kanan pada desktop) */}
+    <div className="space-y-2">
+      {/* Baris Atas: Kolom Pencarian ringkas tanpa bingkai ganda */}
       {hasSearch && (
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={searchValue ?? ''}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] pl-9 pr-8 text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
+              className="w-full h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 pl-10 pr-9 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
             />
             {searchValue && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Hapus pencarian"
-                className="submenu-icon-btn absolute right-2 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                className="submenu-icon-btn absolute right-2 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -441,25 +509,26 @@ export const PageFilterBar: React.FC<PageFilterBarProps> = ({
         </div>
       )}
 
-      {/* Baris Bawah: Kontrol Filter horizontal ringkas tepat di bawah pencarian */}
-      {(children || meta || showReset) && (
-        <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar max-w-full min-w-0 flex-1 py-0.5">
-            {children}
-          </div>
-          {(meta || showReset) && (
-            <div className="flex items-center gap-2.5 shrink-0 text-[11px] text-[var(--text-muted)] whitespace-nowrap">
-              {meta && <span>{meta}</span>}
-              {showReset && onReset && (
-                <button
-                  type="button"
-                  onClick={onReset}
-                  className="submenu-trigger-reset font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
+      {/* Baris Bawah: Kontrol Filter 1 baris rapi (equal-width dropdowns + reset ringkas) */}
+      {(children || showReset || meta) && (
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-1 min-w-0">{children}</div>
+          {showReset && onReset ? (
+            <button
+              type="button"
+              onClick={onReset}
+              aria-label="Reset filter"
+              title="Reset filter"
+              className="submenu-icon-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            meta && (
+              <span className="shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 h-9 inline-flex items-center text-[10.5px] text-[var(--text-muted)] whitespace-nowrap">
+                {meta}
+              </span>
+            )
           )}
         </div>
       )}
@@ -486,7 +555,7 @@ export function CompactFilterSelect<T extends string>({
 }: CompactFilterSelectProps<T>) {
   const isActive = activeWhen(value);
   return (
-    <div className="relative shrink-0 inline-flex items-center">
+    <div className="relative flex-1 min-w-0 inline-flex items-center">
       {prefix && (
         <span className="pointer-events-none absolute left-2.5 text-[11px] text-[var(--text-muted)]">
           {prefix}
@@ -496,12 +565,12 @@ export function CompactFilterSelect<T extends string>({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className={`h-8 appearance-none rounded-xl border text-xs font-medium pr-7 cursor-pointer transition-colors focus:outline-none focus:border-[var(--accent-primary)] ${
-          prefix ? 'pl-11' : 'pl-2.5'
+        className={`w-full h-9 appearance-none rounded-xl border text-[12px] font-medium pr-7 cursor-pointer truncate transition-colors focus:outline-none focus:border-[var(--accent-primary)] ${
+          prefix ? 'pl-11' : 'pl-3'
         } ${
           isActive
-            ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
-            : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+            ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+            : 'border-[var(--border)] bg-[var(--surface)]/95 text-[var(--text-primary)] hover:border-[var(--border-strong)]'
         }`}
       >
         {options.map((opt) => (
@@ -512,7 +581,7 @@ export function CompactFilterSelect<T extends string>({
       </select>
       <ChevronDown
         aria-hidden="true"
-        className={`pointer-events-none absolute right-2 h-3.5 w-3.5 ${
+        className={`pointer-events-none absolute right-2.5 h-3.5 w-3.5 ${
           isActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
         }`}
       />
@@ -522,10 +591,13 @@ export function CompactFilterSelect<T extends string>({
 
 /* --------------------------------------------------------------------------
    4. AppPageShell — Kerangka Terpadu MOBILE-ONLY (< 768px)
-      - HP (< 768px): Sticky Header ringkas + Submenu 1 baris + Filter ringkas
-        + Independent Nested Scroll Container (ruang data maksimal).
-      - Tablet & Desktop (≥ 768px): 100% mempertahankan tampilan, jarak,
-        navigasi, filter, dan scroll asli tanpa perubahan sedikit pun.
+      - HP (< 768px):
+          * Header Bar gradien plum-accent (klik/chevron untuk lipat/buka KPI)
+          * 1-baris KPI stats ringkas (hingga 4 kolom sejajar)
+          * Submenu 1 baris (ikon + nama aktif | LayoutGrid ↔ X)
+          * Pencarian & Filter ringkas tanpa box ganda
+          * Independent Nested Scroll Container untuk daftar/konten
+      - Tablet & Desktop (≥ 768px): 100% mempertahankan tampilan asli!
    -------------------------------------------------------------------------- */
 
 interface AppPageShellProps {
@@ -569,32 +641,68 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
   mobileScrollPaddingClass = 'pb-24',
   children,
 }) => {
-  const hasStats = Boolean((stats && stats.length > 0) || (secondaryStats && secondaryStats.length > 0));
+  const hasPrimaryStats = Boolean(stats && stats.length > 0);
+  const hasSecondaryStats = Boolean(secondaryStats && secondaryStats.length > 0);
+  const [kpiOpen, setKpiOpen] = useState(true);
 
   return (
     <div className="page-shell flex flex-col flex-1 min-h-0 h-full md:block md:h-auto md:space-y-4 lg:space-y-5">
       {/* ================================================================
           MOBILE STICKY ZONE (< 768px ONLY)
-          Header + Submenu 1 baris + Pencarian & Filter ringkas
+          Header Bar + 1-Row KPI Strip + Submenu 1 baris + Search & Filter
           ================================================================ */}
-      <div className="md:hidden page-sticky-zone shrink-0 space-y-2 pb-2.5 z-20 no-print">
-        <div className="page-glass-hero !rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)]">
-              <span className="[&>svg]:h-[18px] [&>svg]:w-[18px] flex items-center justify-center">
+      <div className="md:hidden page-sticky-zone shrink-0 space-y-2 pb-2 z-20 no-print">
+        {/* Header Bar Gradien (bisa lipat/buka KPI dengan chevron) */}
+        <div className="page-mobile-header rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => hasPrimaryStats && setKpiOpen((v) => !v)}
+            aria-expanded={hasPrimaryStats ? kpiOpen : undefined}
+            className={`flex items-center gap-2.5 min-w-0 flex-1 text-left submenu-trigger-reset ${
+              hasPrimaryStats ? 'cursor-pointer' : 'cursor-default'
+            }`}
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/18 text-[var(--text-on-hero)] border border-white/20">
+              <span className="[&>svg]:h-[17px] [&>svg]:w-[17px] flex items-center justify-center">
                 {icon}
               </span>
             </div>
-            <div className="min-w-0">
-              <h1 className="font-display text-[15px] font-bold tracking-tight text-[var(--text-primary)] truncate leading-snug">
-                {title}
-              </h1>
+            <h1 className="font-display text-[14.5px] font-bold tracking-tight text-[var(--text-on-hero)] truncate leading-tight">
+              {title}
+            </h1>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(mobileAction ?? action) && (
+              <div className="flex items-center gap-1.5">{mobileAction ?? action}</div>
+            )}
+            {hasPrimaryStats && (
+              <button
+                type="button"
+                onClick={() => setKpiOpen((v) => !v)}
+                aria-expanded={kpiOpen}
+                aria-label={kpiOpen ? 'Sembunyikan ringkasan angka' : 'Tampilkan ringkasan angka'}
+                title={kpiOpen ? 'Sembunyikan ringkasan' : 'Tampilkan ringkasan'}
+                className="submenu-icon-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/14 text-[var(--text-on-hero)] border border-white/18 cursor-pointer"
+              >
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    kpiOpen ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 1-Baris KPI Stats Strip (dapat dilipat halus untuk ruang data lebih lega) */}
+        {hasPrimaryStats && stats && (
+          <div className="detail-collapse" data-open={kpiOpen}>
+            <div className="detail-collapse-inner">
+              <MobileCompactKpiRow stats={stats} />
             </div>
           </div>
-          {(mobileAction ?? action) && (
-            <div className="flex shrink-0 items-center gap-1.5">{mobileAction ?? action}</div>
-          )}
-        </div>
+        )}
 
         {mobileSubmenu}
 
@@ -628,10 +736,9 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
       <div
         className={`page-nested-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain pt-0.5 pr-0.5 md:flex-none md:overflow-visible md:pt-0 md:pr-0 md:pb-0 ${mobileScrollPaddingClass}`}
       >
-        {hasStats && (
-          <div className="md:hidden mb-3.5">
+        {hasSecondaryStats && (
+          <div className="md:hidden mb-3">
             <PageStatsStrip
-              stats={stats}
               secondaryLabel={secondaryLabel}
               secondaryStats={secondaryStats}
             />
