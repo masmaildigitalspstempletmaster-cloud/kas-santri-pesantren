@@ -1235,8 +1235,16 @@ const AppShell: React.FC = () => {
     );
   }
 
+  const isNestedPage = page !== 'dashboard';
+
   return (
-    <div className="min-h-screen flex">
+    <div
+      className={
+        isNestedPage
+          ? 'h-dvh overflow-hidden flex md:h-auto md:min-h-screen md:overflow-visible print:h-auto print:overflow-visible'
+          : 'min-h-screen flex'
+      }
+    >
       {/* ==================================================================
           1. DESKTOP SIDEBAR PERMANEN (≥ lg / 1024px) — Expanded / Collapsed
           ================================================================== */}
@@ -1407,7 +1415,13 @@ const AppShell: React.FC = () => {
       {/* ==================================================================
           3. KOLOM KANAN (HEADER + KONTEN UTAMA)
           ================================================================== */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div
+        className={
+          isNestedPage
+            ? 'flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden md:overflow-visible print:overflow-visible'
+            : 'flex-1 min-w-0 flex flex-col'
+        }
+      >
         {/* MOBILE HEADER (< 768px) */}
         <header className="sticky top-0 z-20 md:hidden border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md no-print">
           <div className="flex h-14 items-center justify-between px-4">
@@ -1520,14 +1534,27 @@ const AppShell: React.FC = () => {
         </header>
 
         {/* MAIN CONTENT dengan modern Page Transition Animation */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6">
+        <main
+          className={
+            isNestedPage
+              ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:block md:overflow-visible md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:h-auto print:overflow-visible'
+              : 'mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6'
+          }
+        >
           {isSupabaseConfigured && dataLoading && (
-            <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-[var(--accent-primary)]/30 bg-[var(--accent-primary-soft)] px-4 py-2.5 text-xs font-medium text-[var(--accent-primary)]">
+            <div className="mb-3 shrink-0 flex items-center gap-2.5 rounded-2xl border border-[var(--accent-primary)]/30 bg-[var(--accent-primary-soft)] px-4 py-2 text-xs font-medium text-[var(--accent-primary)]">
               <Loader2 className="h-4 w-4 animate-spin shrink-0" />
               <span>Memuat data terbaru dari Supabase...</span>
             </div>
           )}
-          <div key={page} className="animate-page-enter">
+          <div
+            key={page}
+            className={
+              isNestedPage
+                ? 'flex-1 min-h-0 flex flex-col md:block animate-page-enter print:h-auto'
+                : 'animate-page-enter'
+            }
+          >
             {renderPage()}
           </div>
         </main>
