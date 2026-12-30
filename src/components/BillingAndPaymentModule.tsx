@@ -5,9 +5,11 @@ import {
   ArrowRight,
   Ban,
   Banknote,
+  Calendar,
   CalendarClock,
   CalendarPlus,
   CheckCircle2,
+  ChevronRight,
   Clock,
   CreditCard,
   Eye,
@@ -1491,13 +1493,20 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               ]}
             />
             {isAdmin && state.monthlyRules.length > 0 && (
-              <input
-                type="month"
-                aria-label="Periode terbit"
-                value={genMonth}
-                onChange={(e) => setGenMonth(e.target.value)}
-                className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-              />
+              <label
+                title={`Periode terbit: ${genMonth}`}
+                className="relative shrink-0 flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 text-[11.5px] font-mono font-medium text-[var(--text-primary)] cursor-pointer hover:border-[var(--border-strong)]"
+              >
+                <Calendar className="h-3.5 w-3.5 text-[var(--accent-plum)] shrink-0" />
+                <span>{genMonth}</span>
+                <input
+                  type="month"
+                  aria-label="Periode terbit"
+                  value={genMonth}
+                  onChange={(e) => setGenMonth(e.target.value)}
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                />
+              </label>
             )}
           </PageFilterBar>
         ) : tab === 'nonbulanan' ? (
@@ -1615,9 +1624,9 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           </div>
 
           <SmoothHeight>
-            <div key={`${billStatusFilter}-${billKindFilter}`} className="bento-card overflow-x-auto content-swap-enter">
+            <div key={`${billStatusFilter}-${billKindFilter}`} className="md:rounded-[1.25rem] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:shadow-[var(--shadow-card)] md:backdrop-blur-[14px] overflow-x-auto content-swap-enter">
             {filteredBills.length === 0 ? (
-              <div className="py-12 px-6 text-center space-y-3">
+              <div className="bento-card md:border-0 md:shadow-none md:bg-transparent py-12 px-6 text-center space-y-3">
                 <p className="text-sm font-semibold text-[var(--text-primary)]">
                   {state.bills.length === 0 ? 'Belum ada tagihan yang diterbitkan' : 'Tidak ada tagihan yang cocok dengan filter'}
                 </p>
@@ -1638,36 +1647,54 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 )}
               </div>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
-                    <th className="py-3 px-4 font-medium">Santri</th>
-                    <th className="py-3 px-4 font-medium">Tagihan</th>
-                    <th className="py-3 px-4 font-medium text-right">Terbaru</th>
-                    <th className="py-3 px-4 font-medium text-right hidden sm:table-cell">Keringanan</th>
-                    <th className="py-3 px-4 font-medium text-right">Sisa</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
+              <>
+                {/* MOBILE CARD LIST (< 768px) — sesuai sketsa */}
+                <div className="md:hidden space-y-2 py-0.5">
                   {filteredBills.map((b) => {
                     const st = studentMap.get(b.studentId);
                     const rem = getBillRemaining(b);
+                    const overdue = isBillOverdue(b);
                     const stillEst = isBillEstimateStatus(b, state.monthlyRules);
                     const displayTitle = formatDisplayBillTitle(b.title, stillEst);
+                    const initials = (st?.fullName ?? '?')
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((p) => p[0] ?? '')
+                      .join('')
+                      .toUpperCase();
+                    const statusLabel = overdue
+                      ? 'Tunggakan'
+                      : b.status === 'lunas'
+                        ? 'Lunas'
+                        : b.status === 'sebagian'
+                          ? 'Sebagian'
+                          : 'Belum Lunas';
+                    const statusClass =
+                      b.status === 'lunas'
+                        ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                        : overdue
+                          ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]'
+                          : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]';
+                    const avatarClass =
+                      b.status === 'lunas'
+                        ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] border-[var(--accent-mint)]/25'
+                        : overdue
+                          ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border-[var(--accent-danger)]/25'
+                          : 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border-[var(--accent-plum)]/25';
+
                     return (
-                      <tr
+                      <button
                         key={b.id}
-                        tabIndex={0}
+                        type="button"
                         onClick={() =>
                           setDetailRow({
                             title: displayTitle,
                             subtitle: `${st?.fullName ?? '-'} (${st?.nis ?? '-'})`,
                             highlightLabel: 'Sisa Tagihan',
                             highlightValue: formatIDR(rem),
-                            highlightTone: rem === 0 ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
-                            badge: isBillOverdue(b) ? 'Tunggakan' : stillEst ? 'Estimasi' : b.status.replace('_', ' '),
-                            badgeTone: b.status === 'lunas' ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
+                            highlightTone: rem === 0 ? 'mint' : overdue ? 'danger' : 'amber',
+                            badge: overdue ? 'Tunggakan' : stillEst ? 'Estimasi' : b.status.replace('_', ' '),
+                            badgeTone: b.status === 'lunas' ? 'mint' : overdue ? 'danger' : 'amber',
                             fields: [
                               {label: 'Nama Santri', value: st?.fullName ?? '-'},
                               {label: 'NIS', value: st?.nis ?? '-', mono: true},
@@ -1682,48 +1709,140 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             ],
                           })
                         }
-                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
-                        className="interactive-row"
+                        className="submenu-trigger-reset w-full text-left rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)]/80 px-3 py-2.5 flex items-center gap-3 active:scale-[0.99] transition-transform cursor-pointer"
                       >
-                        <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{st?.fullName ?? '-'}</td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span>{displayTitle}</span>
-                            {stillEst && (
-                              <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
-                                <Sparkles className="h-2.5 w-2.5" /> Estimasi
-                              </span>
-                            )}
+                        <div
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold ${avatarClass}`}
+                          aria-hidden="true"
+                        >
+                          {initials}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-bold text-[var(--text-primary)] truncate">
+                              {st?.fullName ?? '-'}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${statusClass}`}
+                            >
+                              {statusLabel}
+                            </span>
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)]">
-                            {b.periodMonth ?? 'Nonbulanan'} · Jatuh tempo {b.dueDate}
+                          <div className="mt-0.5 flex items-end justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[11px] text-[var(--text-secondary)] truncate flex items-center gap-1">
+                                <span className="truncate">{displayTitle}</span>
+                                {stillEst && (
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0 text-[var(--accent-amber)]" />
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)] font-mono truncate">
+                                NIS: {st?.nis ?? '-'}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="font-mono text-[12px] font-bold text-[var(--text-primary)] tabular-nums leading-tight">
+                                {formatIDR(rem > 0 ? rem : b.latestAmount)}
+                              </div>
+                              <div className="text-[9.5px] font-mono text-[var(--text-muted)] leading-tight mt-0.5">
+                                {b.dueDate}
+                              </div>
+                            </div>
                           </div>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums">{formatIDR(b.latestAmount)}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums hidden sm:table-cell text-[var(--accent-mint)]">
-                          {b.concessionAmount > 0 ? `-${formatIDR(b.concessionAmount)}` : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
-                          {formatIDR(rem)}
-                        </td>
-                        <td className="py-3 px-4 capitalize">
-                          <span
-                            className={
-                              b.status === 'lunas'
-                                ? 'text-[var(--accent-mint)] font-medium'
-                                : isBillOverdue(b)
-                                  ? 'text-[var(--accent-danger)] font-medium'
-                                  : 'text-[var(--accent-amber)] font-medium'
-                            }
-                          >
-                            {isBillOverdue(b) ? 'Tunggakan' : b.status.replace('_', ' ')}
-                          </span>
-                        </td>
-                      </tr>
+                        </div>
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
+                </div>
+
+                {/* DESKTOP & TABLET ORIGINAL TABLE (≥ 768px — 100% UTUH!) */}
+                <table className="hidden md:table w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
+                      <th className="py-3 px-4 font-medium">Santri</th>
+                      <th className="py-3 px-4 font-medium">Tagihan</th>
+                      <th className="py-3 px-4 font-medium text-right">Terbaru</th>
+                      <th className="py-3 px-4 font-medium text-right hidden sm:table-cell">Keringanan</th>
+                      <th className="py-3 px-4 font-medium text-right">Sisa</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {filteredBills.map((b) => {
+                      const st = studentMap.get(b.studentId);
+                      const rem = getBillRemaining(b);
+                      const stillEst = isBillEstimateStatus(b, state.monthlyRules);
+                      const displayTitle = formatDisplayBillTitle(b.title, stillEst);
+                      return (
+                        <tr
+                          key={b.id}
+                          tabIndex={0}
+                          onClick={() =>
+                            setDetailRow({
+                              title: displayTitle,
+                              subtitle: `${st?.fullName ?? '-'} (${st?.nis ?? '-'})`,
+                              highlightLabel: 'Sisa Tagihan',
+                              highlightValue: formatIDR(rem),
+                              highlightTone: rem === 0 ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
+                              badge: isBillOverdue(b) ? 'Tunggakan' : stillEst ? 'Estimasi' : b.status.replace('_', ' '),
+                              badgeTone: b.status === 'lunas' ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
+                              fields: [
+                                {label: 'Nama Santri', value: st?.fullName ?? '-'},
+                                {label: 'NIS', value: st?.nis ?? '-', mono: true},
+                                {label: 'Kategori', value: b.category === 'bulanan' ? 'Bulanan' : 'Nonbulanan'},
+                                {label: 'Periode / Bulan', value: b.periodMonth ?? 'Sekali bayar', mono: true},
+                                {label: 'Jatuh Tempo', value: b.dueDate, mono: true},
+                                {label: 'Nominal Awal', value: formatIDR(b.baseAmount), mono: true},
+                                {label: 'Nominal Terbaru', value: formatIDR(b.latestAmount), mono: true, tone: 'plum'},
+                                {label: 'Keringanan', value: b.concessionAmount > 0 ? `-${formatIDR(b.concessionAmount)}` : 'Rp 0', mono: true, tone: 'mint'},
+                                {label: 'Nominal Bersih', value: formatIDR(getBillNetAmount(b)), mono: true},
+                                {label: 'Sudah Dibayar', value: formatIDR(b.paidAmount), mono: true, tone: 'mint'},
+                              ],
+                            })
+                          }
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
+                          className="interactive-row"
+                        >
+                          <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{st?.fullName ?? '-'}</td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span>{displayTitle}</span>
+                              {stillEst && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
+                                  <Sparkles className="h-2.5 w-2.5" /> Estimasi
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {b.periodMonth ?? 'Nonbulanan'} · Jatuh tempo {b.dueDate}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums">{formatIDR(b.latestAmount)}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums hidden sm:table-cell text-[var(--accent-mint)]">
+                            {b.concessionAmount > 0 ? `-${formatIDR(b.concessionAmount)}` : '-'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
+                            {formatIDR(rem)}
+                          </td>
+                          <td className="py-3 px-4 capitalize">
+                            <span
+                              className={
+                                b.status === 'lunas'
+                                  ? 'text-[var(--accent-mint)] font-medium'
+                                  : isBillOverdue(b)
+                                    ? 'text-[var(--accent-danger)] font-medium'
+                                    : 'text-[var(--accent-amber)] font-medium'
+                              }
+                            >
+                              {isBillOverdue(b) ? 'Tunggakan' : b.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </>
             )}
             </div>
           </SmoothHeight>
@@ -1731,15 +1850,46 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       )}
 
       {tab === 'bulanan' && (
-        <div key="tab-bulanan" className="space-y-4 animate-fade-rise">
-
+        <div key="tab-bulanan" className="space-y-3 md:space-y-4 animate-fade-rise">
+          {/* MOBILE HERO ACTION CARD (< 768px) — sesuai sketsa Frame 3 & 4 */}
+          <div className="md:hidden page-mobile-header rounded-2xl p-4 text-[var(--text-on-hero)] space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <h2 className="font-display text-base font-bold leading-snug text-white">
+                  Aturan Bulanan
+                </h2>
+                <p className="text-[11.5px] leading-relaxed text-white/80">
+                  Kelola aturan pembayaran bulanan santri dengan mudah dan fleksibel.
+                </p>
+              </div>
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 border border-white/20 text-white">
+                <CalendarPlus className="h-6 w-6" />
+              </div>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMError('');
+                  setMonthlyFormOpen(true);
+                }}
+                className="submenu-option-active w-full h-10 rounded-full text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Buat Aturan Baru</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+          </div>
 
           {/* A.3, A.4 & A.5: Kartu Data Aturan Tagihan Bulanan lengkap dengan filter, Arsip & Detail */}
-          <div className="bento-card p-5 space-y-4">
+          <div className="bento-card p-3.5 md:p-5 space-y-3.5 md:space-y-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Data Aturan Tagihan Bulanan</h2>
-                <p className="text-xs text-[var(--text-muted)]">
+                <h2 className="font-display text-sm md:text-base font-bold text-[var(--text-primary)]">
+                  <span className="md:hidden">Daftar Aturan Aktif</span>
+                  <span className="hidden md:inline">Data Aturan Tagihan Bulanan</span>
+                </h2>
+                <p className="hidden md:block text-xs text-[var(--text-muted)]">
                   Pantau aturan aktif maupun arsip nonaktif. Tagihan di bulan yang sama otomatis dilewati agar tidak ganda.
                 </p>
               </div>
