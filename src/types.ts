@@ -127,6 +127,9 @@ export interface MonthlyBillingRule {
   targetRoomIds: string[];
   notes: string;
   isActive: boolean;
+  autoPublish?: boolean;
+  autoPublishDay?: number;
+  autoPublishUntilMonth?: string; // YYYY-MM
 }
 
 export interface BillCatalogItem {
@@ -136,6 +139,35 @@ export interface BillCatalogItem {
   defaultAmount: number;
   isActive: boolean;
   notes: string;
+  autoPublish?: boolean;
+  autoPublishDate?: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
+  targetAll?: boolean;
+  targetClassIds?: string[];
+  targetRoomIds?: string[];
+}
+
+export interface EmergencyEditApproval {
+  approverId: string;
+  approverName: string;
+  approverRole: UserRole;
+  approvedAt: string;
+}
+
+export interface EmergencyEditRequest {
+  id: string;
+  targetType: 'monthly_rule' | 'bill_catalog';
+  targetId: string;
+  targetName: string;
+  currentAmount: number;
+  proposedAmount: number;
+  reason: string;
+  status: 'menunggu_persetujuan' | 'siap_eksekusi' | 'selesai' | 'dibatalkan';
+  requestedById?: string;
+  requestedByName: string;
+  approvals: EmergencyEditApproval[];
+  executedAt?: string;
+  createdAt: string;
 }
 
 export interface Bill {
@@ -421,5 +453,6 @@ export interface AppStateSnapshot {
   auditLogs: AuditLog[];
   backups: BackupRecord[];
   resetRequests: ResetRequest[];
+  emergencyEditRequests?: EmergencyEditRequest[];
   archives: HistoricalArchive[];
 }
