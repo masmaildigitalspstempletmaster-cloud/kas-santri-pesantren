@@ -45,6 +45,7 @@ import {
 import {DepositAmanahIcon, MagneticButton, ParallaxSurface} from './MotionUI';
 import {HeroMotivationBanner} from './HeroMotivationBanner';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
+import {SmoothHeight} from './SmoothMotion';
 
 interface BentoDashboardProps {
   state: AppStateSnapshot;
@@ -370,6 +371,8 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
       {/* Filter Tanggal Awal & Akhir (Berlaku untuk HP, Tablet, dan Desktop) */}
       {dateFilterBar}
 
+      <SmoothHeight>
+        <div key={`${preset}-${startDate}-${endDate}`} className="space-y-4 lg:space-y-5 content-swap-enter">
       {/* ==================================================================
           1. HP & TABLET POTRET (< lg)
           ================================================================== */}
@@ -998,6 +1001,9 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
           </div>
         </div>
       </div>
+
+      </div>
+      </SmoothHeight>
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </div>
