@@ -17,36 +17,36 @@ interface OptionDef {
 const AMBIENCE_OPTIONS: OptionDef[] = [
   {
     id: 'light',
-    label: 'Light Mode',
-    desc: 'Terang, bersih, profesional',
+    label: 'Mode Terang',
+    desc: 'Cerah dan bersih untuk ruang terang',
     icon: <Sun className="h-4 w-4" />,
     previewBg: '#FAF3EE',
     previewSidebar: '#FFFFFF',
     previewCard: '#FFFFFF',
     previewAccent: '#E86F5A',
-    previewText: '#2F152D',
+    previewText: '#2B1329',
   },
   {
     id: 'dim',
-    label: 'Dim Mode',
-    desc: 'Redup lembut, nyaman lama',
+    label: 'Mode Redup',
+    desc: 'Lembut di mata untuk pemakaian lama',
     icon: <Contrast className="h-4 w-4" />,
     previewBg: '#221E26',
     previewSidebar: '#1E1A23',
     previewCard: '#2E2834',
     previewAccent: '#F28570',
-    previewText: '#F0EAF3',
+    previewText: '#F2ECF5',
   },
   {
     id: 'dark',
-    label: 'Dark Mode',
-    desc: 'Gelap premium, kontras tajam',
+    label: 'Mode Gelap',
+    desc: 'Kontras tajam di ruangan redup',
     icon: <Moon className="h-4 w-4" />,
     previewBg: '#150914',
     previewSidebar: '#1A0B18',
     previewCard: '#281125',
     previewAccent: '#F27B66',
-    previewText: '#FDF2F8',
+    previewText: '#FDF4F9',
   },
 ];
 
@@ -59,7 +59,7 @@ export const AppearanceAmbiencePicker: React.FC<{
     return (
       <div
         role="group"
-        aria-label="Appearance and Ambience"
+        aria-label="Pilih mode tampilan"
         className="inline-flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-1"
       >
         {AMBIENCE_OPTIONS.map((opt) => {
@@ -87,7 +87,7 @@ export const AppearanceAmbiencePicker: React.FC<{
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Appearance and Ambience">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Pilih mode tampilan">
       {AMBIENCE_OPTIONS.map((opt) => {
         const active = mode === opt.id;
         return (
