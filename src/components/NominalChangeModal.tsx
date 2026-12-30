@@ -234,7 +234,7 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
       open={open}
       onClose={onClose}
       title="Ubah Nominal Tagihan"
-      subtitle="Perubahan hanya berdampak pada tagihan yang belum resmi diterbitkan & transaksi estimasi"
+      subtitle="Hanya berlaku untuk tagihan yang belum terbit resmi dan transaksi estimasi sementara"
       maxWidthClass="max-w-2xl"
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
