@@ -472,7 +472,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
             Tambah
           </MagneticButton>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+          <span className="inline-flex items-center gap-1 text-[11px] text-white/85 whitespace-nowrap px-1.5">
             <Eye className="h-3.5 w-3.5" />
           </span>
         )
@@ -1450,13 +1450,13 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
             onClick={handleToggleMaster}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
               activeYear
-                ? 'border-[var(--accent-mint)]/45 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] shadow-sm'
-                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                ? 'border-[var(--accent-mint)]/60 bg-[var(--accent-mint)]/25 text-white shadow-sm'
+                : 'border-white/25 bg-white/12 text-white/85'
             }`}
           >
             <span
               className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
-                activeYear ? 'bg-[var(--accent-mint)]' : 'bg-[var(--border-strong)]'
+                activeYear ? 'bg-[var(--accent-mint)]' : 'bg-white/25'
               }`}
             >
               <span
