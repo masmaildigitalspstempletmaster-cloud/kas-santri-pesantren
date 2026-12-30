@@ -189,18 +189,18 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/70 p-3 text-[11px] text-[var(--text-secondary)] flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)] px-1">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-primary)]" />
-          <strong>Sudah Terbit</strong> (Resmi)
+          <span className="h-2 w-2 rounded-full bg-[var(--accent-primary)]" />
+          Sudah Terbit
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-mint)]" />
-          <strong>Terjadwal Otomatis</strong> (Terkunci / Sah)
+          <span className="h-2 w-2 rounded-full bg-[var(--accent-mint)]" />
+          Terjadwal Otomatis (Sah)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-amber)]" />
-          <strong>Estimasi</strong> (Di luar otomatisasi)
+          <span className="h-2 w-2 rounded-full bg-[var(--accent-amber)]" />
+          Estimasi Sementara
         </span>
       </div>
 
@@ -221,7 +221,7 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
         return (
           <div
             key={rule.id}
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3.5 sm:p-4 space-y-3"
+            className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/35 p-3.5 sm:p-4 space-y-3"
           >
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="min-w-0">
@@ -244,7 +244,7 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
                     key={n}
                     type="button"
                     onClick={() => applyQuickRangeForRule(entries, n)}
-                    className="rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors"
                   >
                     {n} Bln
                   </button>
@@ -253,9 +253,9 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => clearRule(entries)}
-                    className="rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] cursor-pointer transition-colors"
+                    className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] cursor-pointer transition-colors"
                   >
-                    Reset
+                    Hapus Pilihan
                   </button>
                 )}
               </div>
