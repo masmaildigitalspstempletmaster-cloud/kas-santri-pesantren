@@ -70,7 +70,7 @@ interface MagneticButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEleme
 export const MagneticButton: React.FC<MagneticButtonProps> = ({
   variant = 'primary',
   size = 'md',
-  strength = 0.12,
+  strength = 0.22,
   className = '',
   children,
   onMouseMove,
@@ -87,8 +87,8 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
       const dx = e.clientX - (rect.left + rect.width / 2);
       const dy = e.clientY - (rect.top + rect.height / 2);
       setOffset({
-        x: Math.max(-5, Math.min(5, dx * strength)),
-        y: Math.max(-3.5, Math.min(3.5, dy * strength)),
+        x: Math.max(-10, Math.min(10, dx * strength)),
+        y: Math.max(-6, Math.min(6, dy * strength)),
       });
     }
     onMouseMove?.(e);
@@ -101,12 +101,12 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
 
   const variantClasses: Record<string, string> = {
     primary:
-      'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-text)] shadow-sm hover:shadow-md',
-    mint: 'bg-[var(--accent-mint)] hover:brightness-95 text-[var(--accent-mint-text)] font-semibold shadow-sm hover:shadow-md',
+      'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-[var(--accent-primary-text)] shadow-sm',
+    mint: 'bg-[var(--accent-mint)] hover:brightness-95 text-[var(--accent-mint-text)] font-semibold shadow-sm',
     hero: 'bg-white/15 hover:bg-white/25 text-white border border-white/20 backdrop-blur-sm',
     ghost:
       'bg-[var(--surface-solid)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] border border-[var(--border)]',
-    danger: 'bg-[var(--accent-danger)] hover:brightness-95 text-white shadow-sm hover:shadow-md',
+    danger: 'bg-[var(--accent-danger)] hover:brightness-95 text-white shadow-sm',
   };
 
   const sizeClasses: Record<string, string> = {
@@ -124,10 +124,10 @@ export const MagneticButton: React.FC<MagneticButtonProps> = ({
         transform: `translate3d(${offset.x.toFixed(2)}px, ${offset.y.toFixed(2)}px, 0)`,
         transition:
           offset.x === 0 && offset.y === 0
-            ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, box-shadow 160ms ease'
-            : 'transform 90ms linear, background-color 160ms ease, box-shadow 160ms ease',
+            ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease'
+            : 'transform 80ms linear, background-color 180ms ease',
       }}
-      className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
       {...rest}
     >
       {children}
@@ -603,11 +603,20 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
     danger: 'text-[var(--accent-danger)]',
   };
 
+  const toneDot: Record<string, string> = {
+    default: 'bg-[var(--text-muted)]',
+    mint: 'bg-[var(--accent-mint)]',
+    coral: 'bg-[var(--accent-primary)]',
+    plum: 'bg-[var(--accent-plum)]',
+    amber: 'bg-[var(--accent-amber)]',
+    danger: 'bg-[var(--accent-danger)]',
+  };
+
   return (
     <ParallaxSurface className="page-glass-hero p-4 sm:p-5 lg:p-6 animate-fade-rise">
       <div className="flex flex-col gap-3.5 sm:gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3 sm:gap-4 min-w-0">
-          <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)]">
+        <div className="flex items-start gap-3 sm:gap-3.5 min-w-0">
+          <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border border-[var(--glass-tile-border)] shadow-sm">
             {icon}
           </div>
           <div className="min-w-0">
@@ -626,7 +635,7 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
         <div
           className={`mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-2 ${
             stats.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
-          } gap-2.5 sm:gap-3`}
+          } gap-2.5 sm:gap-3 lg:gap-3.5`}
         >
           {stats.map((st, idx) => {
             const toneSoftBg: Record<string, string> = {
@@ -642,14 +651,15 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
             return (
               <div
                 key={idx}
-                className={`glass-stat-tile px-3.5 py-3 min-w-0 flex items-start justify-between gap-2 ${spanOddLast}`}
+                className={`glass-stat-tile px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0 flex items-start justify-between gap-2 ${spanOddLast}`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] sm:text-xs font-medium text-[var(--text-muted)] leading-tight sm:truncate">
-                    {st.label}
+                  <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[var(--text-muted)]">
+                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${toneDot[st.tone ?? 'default']}`} />
+                    <span className="leading-tight sm:truncate">{st.label}</span>
                   </div>
                   <div
-                    className={`mt-1.5 font-mono text-sm sm:text-base lg:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap ${
+                    className={`mt-1 font-mono text-sm sm:text-base lg:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap ${
                       toneColor[st.tone ?? 'default']
                     }`}
                   >
@@ -663,7 +673,7 @@ export const PageInfoCard: React.FC<PageInfoCardProps> = ({
                 </div>
                 {st.icon && (
                   <span
-                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl ${
+                    className={`flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-tile-border)] ${
                       toneSoftBg[st.tone ?? 'default']
                     } ${toneColor[st.tone ?? 'default']}`}
                     aria-hidden="true"
