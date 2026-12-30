@@ -173,46 +173,38 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
         alt={institutionName}
         className="absolute inset-0 h-full w-full object-cover object-center scale-[1.02]"
       />
-      {/* Overlay gradasi gelap agar tipografi selalu terbaca tajam di tema Light/Dim/Dark */}
+      {/* Overlay gradasi gelap agar tipografi selalu terbaca tajam di tema Terang/Redup/Gelap */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(115deg, rgba(26, 9, 25, 0.88) 0%, rgba(52, 18, 48, 0.72) 52%, rgba(18, 8, 20, 0.62) 100%)',
+            'linear-gradient(112deg, rgba(26, 9, 25, 0.90) 0%, rgba(52, 18, 48, 0.72) 56%, rgba(18, 8, 20, 0.60) 100%)',
         }}
-      />
-      {/* Ambient accent light */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full opacity-25 blur-3xl"
-        style={{background: 'var(--accent-primary)'}}
       />
 
       {/* Top row: greeting & controls */}
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-white/85">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 backdrop-blur-sm">
-            <Quote className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-          </span>
-          <span className="font-semibold tracking-wide">
+        <div className="flex items-center gap-2 text-xs text-white/90">
+          <Quote className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
+          <span className="font-semibold">
             Assalamu&apos;alaikum, {userName.split(' ')[0]}
           </span>
-          <span className="text-white/50">·</span>
+          <span className="text-white/45" aria-hidden="true">·</span>
           <span className="text-white/75 truncate max-w-[200px] sm:max-w-xs">{institutionName}</span>
         </div>
 
         <div className="flex items-center gap-2">
           {rotationMode === 'random' && fallbackList.length > 1 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur-sm">
-              <Shuffle className="h-3 w-3" /> Acak
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-white/75">
+              <Shuffle className="h-3 w-3" /> Urutan acak
             </span>
           )}
           {role === 'admin' && onManageBanner && (
             <button
               type="button"
               onClick={onManageBanner}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/12 hover:bg-white/22 border border-white/20 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm cursor-pointer"
             >
               <ImagePlus className="h-3.5 w-3.5" />
               <span>Atur Banner</span>
@@ -222,16 +214,16 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
       </div>
 
       {/* Main Quote with crossfade animation */}
-      <div className="relative z-10 my-4 max-w-3xl">
+      <div className="relative z-10 my-5 max-w-3xl">
         <blockquote
           key={current.id + '-' + idx}
           className="animate-quote-fade space-y-2"
         >
-          <p className="font-display text-lg sm:text-xl lg:text-2xl font-bold leading-snug text-white text-balance">
+          <p className="font-display text-lg sm:text-xl lg:text-[1.6rem] font-bold leading-snug tracking-tight text-white text-balance">
             &ldquo;{current.quoteText}&rdquo;
           </p>
           {current.author && (
-            <footer className="text-xs sm:text-sm font-medium text-[#F7C6B9]">
+            <footer className="text-xs sm:text-sm font-medium text-[#F5C9BC]">
               — {current.author}
             </footer>
           )}
@@ -248,10 +240,10 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
                 type="button"
                 aria-label={`Tampilkan kutipan ${i + 1}`}
                 onClick={() => setIdx(i)}
-                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                className={`h-1.5 rounded-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer ${
                   i === idx % fallbackList.length
-                    ? 'w-7 bg-[var(--accent-primary)]'
-                    : 'w-2 bg-white/35 hover:bg-white/60'
+                    ? 'w-6 bg-[var(--accent-primary)]'
+                    : 'w-1.5 bg-white/35 hover:bg-white/60'
                 }`}
               />
             ))}
