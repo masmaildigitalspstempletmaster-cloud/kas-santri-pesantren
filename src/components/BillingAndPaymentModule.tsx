@@ -1310,7 +1310,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       <PageInfoCard
         icon={<FileSpreadsheet className="h-6 w-6" />}
         title="Tagihan dan Tunggakan"
-        description="Kelola tagihan santri, atur jadwal pembayaran, lakukan penugasan tagihan, dan pantau pembayaran serta tunggakan dengan mudah."
+        description="Pantau kewajiban santri, kelola jadwal penerbitan otomatis, dan atur perubahan tarif secara tertib dan terdokumentasi."
         stats={[
           {
             label: 'Total Tagihan',
@@ -1538,7 +1538,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             )}
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)]">
-                            {b.periodMonth ?? 'Nonbulanan'} · JT {b.dueDate}
+                            {b.periodMonth ?? 'Nonbulanan'} · Jatuh tempo {b.dueDate}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums">{formatIDR(b.latestAmount)}</td>
@@ -1928,7 +1928,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                         {
                           label: 'Penerbitan Otomatis',
                           value: cat.autoPublish && cat.autoPublishDate
-                            ? `Terbit ${formatIndonesianDateShort(cat.autoPublishDate)} · JT ${cat.dueDate ? formatIndonesianDateShort(cat.dueDate) : '-'}`
+                            ? `Terbit ${formatIndonesianDateShort(cat.autoPublishDate)} · Jatuh tempo ${cat.dueDate ? formatIndonesianDateShort(cat.dueDate) : '—'}`
                             : 'Tidak aktif (manual)',
                           fullWidth: true,
                         },
@@ -3352,7 +3352,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       <PageInfoCard
         icon={<Percent className="h-6 w-6" />}
         title="Potongan dan Keringanan"
-        description="Maksimal 1 keringanan aktif per santri per jenis tagihan. Persentase selalu dihitung dari nominal tagihan terbaru yang berlaku."
+        description="Tetapkan keringanan biaya per santri dan jenis tagihan. Potongan persentase dihitung otomatis dari tarif terbaru yang berlaku."
         stats={[
           {
             label: 'Aturan Aktif',
@@ -4248,7 +4248,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
       <PageInfoCard
         icon={<CreditCard className="h-6 w-6" />}
         title="Catat Pembayaran"
-        description="Pilih santri, alokasikan tagihan, gunakan deposit jika ada, lalu terbitkan bukti pembayaran resmi."
+        description="Pilih santri, alokasikan tagihan satuan atau multi-bulan, gunakan saldo deposit bila tersedia, lalu terbitkan kwitansi resmi."
         stats={[
           {
             label: 'Total Transaksi Sah',
@@ -4474,7 +4474,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
                               )}
                             </div>
                             <div className="text-[11px] text-[var(--text-muted)]">
-                              JT {b.dueDate} · Sisa {formatIDR(rem)}
+                              Jatuh tempo {b.dueDate} · Sisa {formatIDR(rem)}
                               {isBillOverdue(b) ? ' · Tunggakan' : ''}
                             </div>
                           </button>
@@ -4861,7 +4861,7 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
       <PageInfoCard
         icon={<Receipt className="h-6 w-6" />}
         title="Riwayat Transaksi"
-        description="Transaksi tidak pernah dihapus permanen. Pembatalan dilakukan lewat pengajuan alasan dan persetujuan Admin."
+        description="Seluruh bukti pembayaran tersimpan permanen. Pembatalan diproses melalui pengajuan alasan dan persetujuan Admin."
         stats={[
           {
             label: 'Transaksi Sah',
@@ -4959,7 +4959,7 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
         <form onSubmit={submitCancel} className="space-y-4">
           <div className="flex items-start gap-2 rounded-2xl bg-[var(--accent-amber-soft)] p-3 text-xs text-[var(--text-primary)]">
             <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent-amber)]" />
-            <span>Transaksi tidak dihapus. Jika disetujui Admin, bukti tetap tersimpan dengan tanda BATAL dan kewajiban santri dipulihkan.</span>
+            <span>Bukti transaksi tidak dihapus. Bila disetujui Admin, kwitansi tetap tersimpan dengan penanda Batal dan tagihan santri dipulihkan.</span>
           </div>
           <Field label="Alasan Pembatalan (Wajib)">
             <textarea
@@ -5021,8 +5021,8 @@ const ReceiptSheet: React.FC<{
               <div className="font-display text-base font-bold">{settings.institutionName}</div>
               <div className="text-neutral-500">{settings.address}</div>
               {payment.status === 'batal' && (
-                <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-red-100 px-3 py-0.5 text-xs font-bold text-red-700">
-                  <Ban className="h-3 w-3" /> TRANSAKSI DIBATALKAN
+                <div className="mt-2 inline-flex items-center gap-1 rounded-md bg-red-100 px-2.5 py-0.5 text-[11px] font-bold text-red-700">
+                  <Ban className="h-3 w-3" /> Transaksi Dibatalkan
                 </div>
               )}
             </div>
