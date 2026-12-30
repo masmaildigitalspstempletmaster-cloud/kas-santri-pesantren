@@ -425,8 +425,8 @@ export const SantriPage: React.FC<ModuleProps> = ({
         title="Data Santri"
         description={
           isAdmin
-            ? 'Kelola profil santri, format NIS otomatis, arsip, serta pantau 4 tab detail termasuk deposit.'
-            : 'Akses baca-saja (read-only) untuk melihat profil, mencari santri, dan memindai QR Code.'
+            ? 'Kelola biodata santri, penomoran NIS otomatis, status arsip, serta pantau tagihan dan saldo deposit masing-masing santri.'
+            : 'Mode lihat untuk menelusuri profil santri, memeriksa riwayat tagihan, dan memindai kode QR.'
         }
         stats={[
           {
@@ -1004,7 +1004,7 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       <PageInfoCard
         icon={<Layers className="h-6 w-6" />}
         title="Kelas dan Kamar"
-        description="Menghapus kelas/kamar hanya menyembunyikannya dari pilihan formulir santri baru; data santri & tagihan yang sudah ada tetap aman."
+        description="Atur daftar kelas dan asrama. Menonaktifkan item hanya menyembunyikannya dari pendaftaran baru tanpa mengubah data santri maupun tagihan lama."
         stats={[
           {label: 'Kelas Aktif', value: activeClasses.length, icon: <Layers className="h-4 w-4" />},
           {label: 'Kamar Aktif', value: activeRooms.length, icon: <BedDouble className="h-4 w-4" />},
@@ -1370,8 +1370,8 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
         title="Tahun Ajaran (Opsional)"
         description={
           activeYear
-            ? `Periode "${activeYear.name}" sedang aktif. Setiap aktivitas tagihan, pembayaran, dan laporan dikelompokkan ke periode ini tanpa mengubah riwayat sebelumnya.`
-            : 'Aktifkan fitur Tahun Ajaran untuk mengelompokkan tagihan, pembayaran, dan laporan ke periode tertentu. Riwayat lama tetap aman meski fitur dinonaktifkan.'
+            ? `Periode "${activeYear.name}" sedang aktif. Tagihan, pembayaran, dan laporan baru dikelompokkan ke periode ini tanpa mengubah arsip sebelumnya.`
+            : 'Aktifkan bila lembaga ingin mengelompokkan transaksi per periode akademik. Seluruh riwayat tetap aman meski fitur ini dinonaktifkan.'
         }
         action={
           isAdmin ? (
