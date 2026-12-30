@@ -120,19 +120,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   return (
-    <div className="relative min-h-screen w-full flex flex-col justify-between overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Background image with dark gradient overlay */}
+    <div className="relative min-h-screen w-full flex flex-col justify-between overflow-hidden bg-[var(--canvas)]">
+      {/* Background image with refined ambient scrim */}
       <img
         src={BASE_HERO_BG}
         alt={institutionName}
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center opacity-25 dark:opacity-20"
+        className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center opacity-22 dark:opacity-18"
       />
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0"
         style={{
           background:
-            'radial-gradient(circle at 18% 15%, rgba(255, 138, 122, 0.16), transparent 42%), radial-gradient(circle at 82% 85%, rgba(61, 214, 140, 0.14), transparent 44%)',
+            'radial-gradient(circle at 18% 14%, var(--canvas-glow-1), transparent 44%), radial-gradient(circle at 82% 86%, var(--canvas-glow-3), transparent 46%)',
         }}
       />
 
@@ -159,15 +159,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
               {forgotMode ? <KeyRound className="h-6 w-6" /> : <ShieldCheck className="h-6 w-6" />}
             </span>
-            <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">
-              {forgotMode ? 'Reset Password' : 'Masuk ke Aplikasi'}
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              {forgotMode ? 'Atur Ulang Kata Sandi' : 'Selamat Datang'}
             </h1>
-            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
               {forgotMode
                 ? 'Masukkan email terdaftar untuk menerima tautan pemulihan kata sandi.'
                 : isSupabaseConfigured
-                  ? 'Silakan masuk menggunakan email dan password akun pesantren Anda.'
-                  : 'Mode pratinjau lokal — pilih peran untuk mencoba aplikasi.'}
+                  ? 'Silakan masuk dengan akun resmi pesantren untuk mengelola administrasi keuangan.'
+                  : 'Mode pratinjau lokal — pilih peran di bawah untuk mencoba aplikasi.'}
             </p>
           </div>
 
@@ -260,7 +260,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label htmlFor="login-password" className="block text-xs font-semibold text-[var(--text-secondary)]">
-                      Password
+                      Kata Sandi
                     </label>
                     <button
                       type="button"
@@ -271,7 +271,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       }}
                       className="text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
                     >
-                      Lupa password?
+                      Lupa kata sandi?
                     </button>
                   </div>
                   <div className="relative">
@@ -283,13 +283,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Masukkan password"
+                      placeholder="Masukkan kata sandi"
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] pl-10 pr-11 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-1"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -309,8 +309,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 </AsyncButton>
 
                 <p className="text-center text-[11px] text-[var(--text-muted)] leading-relaxed pt-1">
-                  Sesi login tersimpan aman di perangkat ini agar tidak perlu masuk berulang kali. Tekan{' '}
-                  <strong>Keluar</strong> saat selesai memakai perangkat bersama.
+                  Sesi tersimpan di perangkat ini agar Anda tidak perlu masuk berulang kali. Tekan{' '}
+                  <strong>Keluar</strong> bila selesai menggunakan perangkat bersama.
                 </p>
               </form>
             )
@@ -392,7 +392,7 @@ export const MissingProfileScreen: React.FC<MissingProfileScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--bg-canvas)]">
+    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--canvas)]">
       <div className="w-full max-w-lg rounded-[1.75rem] border border-[var(--border-strong)] bg-[var(--sheet-bg)] p-6 sm:p-8 shadow-2xl space-y-5">
         <div className="flex items-start gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
@@ -473,7 +473,7 @@ export const AuthErrorScreen: React.FC<AuthErrorScreenProps> = ({
   onRetry,
   onLogout,
 }) => (
-  <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--bg-canvas)]">
+  <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--canvas)]">
     <div className="w-full max-w-lg rounded-[1.75rem] border border-[var(--accent-danger)]/40 bg-[var(--sheet-bg)] p-6 sm:p-8 shadow-2xl space-y-5">
       <div className="flex items-start gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-danger)]/15 text-[var(--accent-danger)]">
@@ -579,7 +579,7 @@ export const ChangePasswordScreen: React.FC<ChangePasswordScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--bg-canvas)]">
+    <div className="min-h-screen flex items-center justify-center px-4 py-8 bg-[var(--canvas)]">
       <div className="w-full max-w-md rounded-[1.75rem] border border-[var(--border-strong)] bg-[var(--sheet-bg)] p-6 sm:p-8 shadow-2xl space-y-5">
         <div className="text-center space-y-2">
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]">
