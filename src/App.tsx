@@ -1535,7 +1535,7 @@ const AppShell: React.FC = () => {
         {/* FOOTER DESKTOP & TABLET */}
         <footer className="hidden md:block border-t border-[var(--border)] py-3.5 text-center text-xs text-[var(--text-muted)] no-print">
           {state.settings.institutionName} · {activeYearLabel} ·{' '}
-          {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Pratinjau Lokal (SQL produksi siap dipasang)'}
+          {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Pratinjau Lokal'}
         </footer>
       </div>
 
@@ -1594,7 +1594,7 @@ const AppShell: React.FC = () => {
           {!isSupabaseConfigured && (
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
               <div className="text-xs font-medium text-[var(--text-secondary)]">
-                Simulasi Peran (Tab ini terisolasi via sessionStorage)
+                Simulasi Peran (berlaku khusus di tab ini)
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {(['pimpinan', 'admin', 'petugas'] as UserRole[]).map((r) => (
@@ -1622,7 +1622,7 @@ const AppShell: React.FC = () => {
 
           {groupedMenus.map(([group, entries]) => (
             <div key={group} className="space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1">
+              <div className="text-[11px] font-semibold text-[var(--text-muted)] px-1">
                 {group}
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1649,7 +1649,7 @@ const AppShell: React.FC = () => {
           ))}
 
           <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
-            <div className="text-xs font-semibold text-[var(--text-secondary)]">Appearance &amp; Ambience</div>
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">Mode Tampilan</div>
             <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact={false} />
           </div>
 
@@ -1687,14 +1687,14 @@ const AppShell: React.FC = () => {
           rearmRootPageHistory('dashboard');
         }}
         title="Keluar dari Aplikasi"
-        subtitle="Konfirmasi sebelum menutup aplikasi"
+        subtitle="Konfirmasi sebelum menutup"
         maxWidthClass="max-w-md"
         disableBackHandler
       >
         <div className="space-y-5 text-sm">
           <p className="text-[var(--text-secondary)] leading-relaxed">
-            Apakah Anda yakin ingin keluar dari aplikasi ini? Sesi login Anda tetap tersimpan sehingga Anda tidak perlu
-            login ulang saat membuka aplikasi kembali.
+            Apakah Anda yakin ingin keluar dari aplikasi? Sesi akun Anda tetap tersimpan sehingga tidak perlu masuk
+            ulang saat membuka aplikasi kembali.
           </p>
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -1705,7 +1705,7 @@ const AppShell: React.FC = () => {
               }}
               className="min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
             >
-              BATAL
+              Batal
             </button>
             <button
               type="button"
@@ -1715,7 +1715,7 @@ const AppShell: React.FC = () => {
               }}
               className="min-h-[44px] rounded-xl bg-[var(--accent-danger)] px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 cursor-pointer transition-all"
             >
-              YA, KELUAR
+              Ya, Keluar
             </button>
           </div>
         </div>
