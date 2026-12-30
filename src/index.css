@@ -591,6 +591,17 @@
 }
 
 /* Keep submenu row controls steady without jumping on hover */
+.page-mobile-header {
+  background: linear-gradient(135deg, var(--hero-from) 0%, var(--hero-via) 55%, var(--hero-to) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px -14px rgba(24, 6, 22, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.submenu-option-active {
+  background: var(--seg-active-grad);
+  box-shadow: var(--seg-active-shadow);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .submenu-trigger-reset:hover,
   .submenu-icon-btn:hover,
