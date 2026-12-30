@@ -13,6 +13,7 @@ import type {
   CashReconciliation,
   ConcessionRule,
   DepositLedgerEntry,
+  EmergencyEditRequest,
   Expense,
   ExpenseAuditEntry,
   GroupItem,
@@ -407,6 +408,8 @@ export async function loadStateFromSupabase(
     backupRows,
     resetReqRows,
     resetAppRows,
+    emergencyReqRows,
+    emergencyAppRows,
     archiveRows,
   ] = await Promise.all([
     safeSelect<Record<string, unknown>>('institution_settings', () => db.from('institution_settings').select('*').limit(1)),
@@ -490,6 +493,12 @@ export async function loadStateFromSupabase(
     ),
     safeSelect<Record<string, unknown>>('reset_approvals', () =>
       db.from('reset_approvals').select('*')
+    ),
+    safeSelect<Record<string, unknown>>('automation_emergency_requests', () =>
+      db.from('automation_emergency_requests').select('*').order('created_at', {ascending: false})
+    ),
+    safeSelect<Record<string, unknown>>('automation_emergency_approvals', () =>
+      db.from('automation_emergency_approvals').select('*')
     ),
     safeSelect<Record<string, unknown>>('historical_archives', () =>
       db.from('historical_archives').select('*').order('created_at', {ascending: false})
@@ -619,6 +628,9 @@ export async function loadStateFromSupabase(
     targetRoomIds: Array.isArray(m.target_room_ids) ? m.target_room_ids.map(String) : [],
     notes: String(m.notes || ''),
     isActive: Boolean(m.is_active),
+    autoPublish: Boolean(m.auto_publish),
+    autoPublishDay: m.auto_publish_day ? Number(m.auto_publish_day) : undefined,
+    autoPublishUntilMonth: m.auto_publish_until_month ? String(m.auto_publish_until_month) : undefined,
   }));
   const ruleById = new Map<string, MonthlyBillingRule>();
   for (const r of monthlyRules) ruleById.set(r.id, r);
@@ -630,6 +642,12 @@ export async function loadStateFromSupabase(
     defaultAmount: Number(c.default_amount ?? 0),
     isActive: Boolean(c.is_active),
     notes: String(c.notes || ''),
+    autoPublish: Boolean(c.auto_publish),
+    autoPublishDate: c.auto_publish_date ? String(c.auto_publish_date) : undefined,
+    dueDate: c.due_date ? String(c.due_date) : undefined,
+    targetAll: c.target_all === undefined || c.target_all === null ? true : Boolean(c.target_all),
+    targetClassIds: Array.isArray(c.target_class_ids) ? c.target_class_ids.map(String) : [],
+    targetRoomIds: Array.isArray(c.target_room_ids) ? c.target_room_ids.map(String) : [],
   }));
   const catalogById = new Map<string, BillCatalogItem>();
   for (const c of catalog) catalogById.set(c.id, c);
@@ -915,6 +933,36 @@ export async function loadStateFromSupabase(
     executedAt: r.executed_at ? String(r.executed_at) : undefined,
   }));
 
+  const emergencyApprovalsByReq = new Map<string, EmergencyEditRequest['approvals']>();
+  for (const ap of emergencyAppRows) {
+    const rid = String(ap.request_id);
+    emergencyApprovalsByReq.set(rid, [
+      ...(emergencyApprovalsByReq.get(rid) ?? []),
+      {
+        approverId: String(ap.approver_id),
+        approverName: String(ap.approver_name || userNameById.get(String(ap.approver_id)) || 'Pengguna'),
+        approverRole: ap.approver_role as UserRole,
+        approvedAt: String(ap.approved_at || ''),
+      },
+    ]);
+  }
+
+  const emergencyEditRequests: EmergencyEditRequest[] = emergencyReqRows.map((r) => ({
+    id: String(r.id),
+    targetType: (r.target_type as EmergencyEditRequest['targetType']) || 'monthly_rule',
+    targetId: String(r.target_id || ''),
+    targetName: String(r.target_name || ''),
+    currentAmount: Number(r.current_amount ?? 0),
+    proposedAmount: Number(r.proposed_amount ?? 0),
+    reason: String(r.reason || ''),
+    status: (r.status as EmergencyEditRequest['status']) || 'menunggu_persetujuan',
+    requestedById: r.requested_by ? String(r.requested_by) : undefined,
+    requestedByName: String(r.requested_by_name || userNameById.get(String(r.requested_by)) || 'Admin'),
+    approvals: emergencyApprovalsByReq.get(String(r.id)) ?? [],
+    executedAt: r.executed_at ? String(r.executed_at) : undefined,
+    createdAt: String(r.created_at || ''),
+  }));
+
   const archives: HistoricalArchive[] = archiveRows.map((ar) => {
     const summary = (ar.summary as Record<string, unknown> | null) ?? {};
     return {
@@ -997,6 +1045,7 @@ export async function loadStateFromSupabase(
     auditLogs,
     backups,
     resetRequests,
+    emergencyEditRequests,
     archives,
   };
 }
@@ -1091,6 +1140,10 @@ export async function syncStateDiffToSupabase(
   for (const al of next.auditLogs) toUuid(al.id);
   for (const bk of next.backups) toUuid(bk.id);
   for (const rr of next.resetRequests) toUuid(rr.id);
+  for (const em of next.emergencyEditRequests ?? []) {
+    toUuid(em.id);
+    toUuid(em.targetId);
+  }
   for (const ar of next.archives) toUuid(ar.id);
 
   const isAdminActor = canSyncAdminTableDirectly(activeUser.role);
@@ -1288,40 +1341,63 @@ export async function syncStateDiffToSupabase(
     const mrDiff = diffById(prev.monthlyRules, next.monthlyRules);
     for (const m of [...mrDiff.added, ...mrDiff.updated]) {
       const id = toUuid(m.id)!;
-      await run(`Aturan Bulanan (${m.name})`, () =>
-        db.from('monthly_billing_rules').upsert({
-          id,
-          code: m.code,
-          name: m.name,
-          due_day: Math.min(28, Math.max(1, Number(m.dueDay || 10))),
-          start_date: toSqlDate(m.startDate),
-          deactivated_at: m.deactivatedAt ? toSqlDate(m.deactivatedAt) : null,
-          amount: Math.max(0, Number(m.amount || 0)),
-          target_all: Boolean(m.targetAll),
-          target_class_ids: (m.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
-          target_room_ids: (m.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
-          notes: m.notes || null,
-          is_active: Boolean(m.isActive),
-          created_by: isUuid(activeUser.id) ? activeUser.id : null,
-          updated_at: new Date().toISOString(),
-        })
-      );
+      const basePayload = {
+        id,
+        code: m.code,
+        name: m.name,
+        due_day: Math.min(28, Math.max(1, Number(m.dueDay || 10))),
+        start_date: toSqlDate(m.startDate),
+        deactivated_at: m.deactivatedAt ? toSqlDate(m.deactivatedAt) : null,
+        amount: Math.max(0, Number(m.amount || 0)),
+        target_all: Boolean(m.targetAll),
+        target_class_ids: (m.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
+        target_room_ids: (m.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
+        notes: m.notes || null,
+        is_active: Boolean(m.isActive),
+        created_by: isUuid(activeUser.id) ? activeUser.id : null,
+        updated_at: new Date().toISOString(),
+      };
+      await run(`Aturan Bulanan (${m.name})`, async () => {
+        const res = await db.from('monthly_billing_rules').upsert({
+          ...basePayload,
+          auto_publish: Boolean(m.autoPublish),
+          auto_publish_day: m.autoPublish && m.autoPublishDay ? Number(m.autoPublishDay) : null,
+          auto_publish_until_month: m.autoPublish && m.autoPublishUntilMonth ? m.autoPublishUntilMonth : null,
+        });
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('monthly_billing_rules').upsert(basePayload);
+        }
+        return res;
+      });
     }
 
     const catDiff = diffById(prev.catalog, next.catalog);
     for (const cat of [...catDiff.added, ...catDiff.updated]) {
       const id = toUuid(cat.id)!;
-      await run(`Katalog Tagihan (${cat.name})`, () =>
-        db.from('bill_catalog').upsert({
-          id,
-          code: cat.code,
-          name: cat.name,
-          default_amount: Math.max(0, Number(cat.defaultAmount || 0)),
-          is_active: Boolean(cat.isActive),
-          notes: cat.notes || null,
-          created_by: isUuid(activeUser.id) ? activeUser.id : null,
-        })
-      );
+      const baseCatPayload = {
+        id,
+        code: cat.code,
+        name: cat.name,
+        default_amount: Math.max(0, Number(cat.defaultAmount || 0)),
+        is_active: Boolean(cat.isActive),
+        notes: cat.notes || null,
+        created_by: isUuid(activeUser.id) ? activeUser.id : null,
+      };
+      await run(`Katalog Tagihan (${cat.name})`, async () => {
+        const res = await db.from('bill_catalog').upsert({
+          ...baseCatPayload,
+          auto_publish: Boolean(cat.autoPublish),
+          auto_publish_date: cat.autoPublish && cat.autoPublishDate ? toSqlDate(cat.autoPublishDate) : null,
+          due_date: cat.dueDate ? toSqlDate(cat.dueDate) : null,
+          target_all: cat.targetAll ?? true,
+          target_class_ids: (cat.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
+          target_room_ids: (cat.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
+        });
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('bill_catalog').upsert(baseCatPayload);
+        }
+        return res;
+      });
     }
   }
 
@@ -1860,6 +1936,58 @@ export async function syncStateDiffToSupabase(
     );
   }
 
+  // 22. Pengajuan Koreksi Darurat Otomatisasi & Persetujuannya
+  const prevEm = prev.emergencyEditRequests ?? [];
+  const nextEm = next.emergencyEditRequests ?? [];
+  const emDiff = diffById(prevEm, nextEm);
+  if (isAdminActor) {
+    for (const em of emDiff.added) {
+      await run(`Koreksi Darurat (${em.targetName})`, () =>
+        db.from('automation_emergency_requests').insert({
+          id: toUuid(em.id)!,
+          target_type: em.targetType,
+          target_id: toUuid(em.targetId)!,
+          target_name: em.targetName,
+          current_amount: Math.max(0, Number(em.currentAmount || 0)),
+          proposed_amount: Math.max(0, Number(em.proposedAmount || 0)),
+          reason: em.reason,
+          status: em.status,
+          requested_by: resolveUserUuid(em.requestedById || activeUser.id),
+          requested_by_name: em.requestedByName,
+          created_at: toSqlTimestamp(em.createdAt),
+        })
+      );
+    }
+    for (const em of emDiff.updated) {
+      await run(`Status Koreksi Darurat (${em.targetName})`, () =>
+        db
+          .from('automation_emergency_requests')
+          .update({
+            status: em.status,
+            executed_by: em.executedAt ? resolveUserUuid(activeUser.id) : null,
+            executed_at: em.executedAt ? toSqlTimestamp(em.executedAt) : null,
+          })
+          .eq('id', toUuid(em.id)!)
+      );
+    }
+  }
+  for (const em of [...emDiff.added, ...emDiff.updated]) {
+    const oldEm = prevEm.find((x) => x.id === em.id);
+    const oldApprovers = new Set((oldEm?.approvals ?? []).map((a) => a.approverId));
+    const newApprovals = em.approvals.filter((a) => !oldApprovers.has(a.approverId));
+    for (const ap of newApprovals) {
+      await run('Persetujuan Koreksi Darurat', () =>
+        db.from('automation_emergency_approvals').insert({
+          request_id: toUuid(em.id)!,
+          approver_id: resolveUserUuid(ap.approverId),
+          approver_name: ap.approverName,
+          approver_role: ap.approverRole,
+          approved_at: toSqlTimestamp(ap.approvedAt),
+        })
+      );
+    }
+  }
+
   // Normalisasi seluruh ID baru di state lokal menjadi UUID asli agar update berikutnya konsisten
   const mapStr = (v: string) => toUuid(v) ?? v;
   const mapOpt = (v?: string) => (v ? toUuid(v) ?? v : undefined);
@@ -1951,6 +2079,11 @@ export async function syncStateDiffToSupabase(
       ...rr,
       id: mapStr(rr.id),
       backupId: mapStr(rr.backupId),
+    })),
+    emergencyEditRequests: (next.emergencyEditRequests ?? []).map((em) => ({
+      ...em,
+      id: mapStr(em.id),
+      targetId: mapStr(em.targetId),
     })),
     archives: next.archives.map((ar) => ({...ar, id: mapStr(ar.id)})),
   };
