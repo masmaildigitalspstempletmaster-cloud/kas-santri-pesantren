@@ -15,12 +15,14 @@ import {
   HandCoins,
   ImagePlus,
   Info,
+  Lock,
   Percent,
   Plus,
   Power,
   Printer,
   Receipt,
   Search,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Undo2,
@@ -32,6 +34,7 @@ import type {
   Bill,
   BillCatalogItem,
   ConcessionType,
+  EmergencyEditRequest,
   MonthlyBillingRule,
   Payment,
   PaymentAllocation,
@@ -71,6 +74,19 @@ import {
   type RpcEstimatedBillInput,
 } from '../lib/paymentHelpers';
 import {uploadTransferProofFile} from '../lib/supabaseSync';
+import {
+  addMonthsToYM,
+  computeFirstAutoPublishDate,
+  formatIndonesianDateShort,
+  formatIndonesianMonth,
+  getTodayWIBISO,
+  isCatalogAutoLocked,
+  isManualPublishBeforeAutoDay,
+  isMonthlyRuleAutoLocked,
+  validateCatalogAutoPublishConfig,
+  validateMonthlyAutoPublishConfig,
+} from '../lib/automationHelpers';
+import {SmoothHeight} from './SmoothMotion';
 
 export interface RecordPaymentInput {
   studentId: string;
@@ -136,25 +152,43 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [mSelRooms, setMSelRooms] = useState<string[]>([]);
   const [mNotes, setMNotes] = useState('');
   const [mError, setMError] = useState('');
-  const [mWarnField, setMWarnField] = useState<'' | 'name' | 'code' | 'amount' | 'startDate'>('');
+  const [mWarnField, setMWarnField] = useState<'' | 'name' | 'code' | 'amount' | 'startDate' | 'autoPublishDay' | 'autoPublishUntilMonth'>('');
+  const [mAutoPublish, setMAutoPublish] = useState(false);
+  const [mAutoPublishDay, setMAutoPublishDay] = useState('1');
+  const [mAutoPublishUntilMonth, setMAutoPublishUntilMonth] = useState(() => addMonthsToYM(currentMonth, 6));
+  const [pendingMonthlyRule, setPendingMonthlyRule] = useState<MonthlyBillingRule | null>(null);
+  const [monthlyConfirmChecked, setMonthlyConfirmChecked] = useState(false);
+  const [earlyPublishRule, setEarlyPublishRule] = useState<MonthlyBillingRule | null>(null);
+  const [ruleAutoSetupTarget, setRuleAutoSetupTarget] = useState<MonthlyBillingRule | null>(null);
+  const [ruleSetupDay, setRuleSetupDay] = useState('1');
+  const [ruleSetupUntil, setRuleSetupUntil] = useState(() => addMonthsToYM(currentMonth, 6));
+  const [ruleSetupChecked, setRuleSetupChecked] = useState(false);
   const [genMonth, setGenMonth] = useState(currentMonth);
 
   // Filter data aturan tagihan bulanan (A.3 & A.4)
   const [mListSearch, setMListSearch] = useState('');
   const [mListStatus, setMListStatus] = useState<'all' | 'aktif' | 'arsip'>('all');
 
-  // Form tambah katalog tagihan nonbulanan (A.8 & A.9)
+  // Form tambah katalog tagihan nonbulanan (A.8, A.9, B.12–B.14)
   const [newCatName, setNewCatName] = useState('');
   const [newCatCode, setNewCatCode] = useState('');
   const [newCatAmount, setNewCatAmount] = useState('');
   const [newCatNotes, setNewCatNotes] = useState('');
+  const [newCatAutoPublish, setNewCatAutoPublish] = useState(false);
+  const [newCatAutoDate, setNewCatAutoDate] = useState(todayISO);
+  const [newCatDueDate, setNewCatDueDate] = useState(todayISO);
+  const [newCatTargetAll, setNewCatTargetAll] = useState(true);
+  const [newCatClasses, setNewCatClasses] = useState<string[]>([]);
+  const [newCatRooms, setNewCatRooms] = useState<string[]>([]);
+  const [pendingCatalogItem, setPendingCatalogItem] = useState<BillCatalogItem | null>(null);
+  const [catalogConfirmChecked, setCatalogConfirmChecked] = useState(false);
   const [catError, setCatError] = useState('');
-  const [catWarnField, setCatWarnField] = useState<'' | 'name' | 'code' | 'defaultAmount'>('');
+  const [catWarnField, setCatWarnField] = useState<'' | 'name' | 'code' | 'defaultAmount' | 'autoPublishDate' | 'dueDate'>('');
   const catNameRef = useRef<HTMLInputElement>(null);
   const catCodeRef = useRef<HTMLInputElement>(null);
   const catAmountRef = useRef<HTMLInputElement>(null);
 
-  // Form penugasan massal nonbulanan (A.10 & A.11)
+  // Form terbitkan tagihan nonbulanan (B.8, B.9, B.11)
   const [catId, setCatId] = useState(state.catalog.find((c) => c.isActive)?.id ?? state.catalog[0]?.id ?? '');
   const [assignTitle, setAssignTitle] = useState('');
   const [assignAmount, setAssignAmount] = useState('');
@@ -172,6 +206,16 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [newAmt, setNewAmt] = useState('300000');
   const [effFrom, setEffFrom] = useState(currentMonth);
   const [changeNotes, setChangeNotes] = useState('');
+
+  // Modal Pengajuan Koreksi Darurat (B.7 — wajib semua Pimpinan + 2 Petugas)
+  const [emergencyTarget, setEmergencyTarget] = useState<{
+    type: 'monthly_rule' | 'bill_catalog';
+    id: string;
+    name: string;
+    currentAmount: number;
+  } | null>(null);
+  const [emergencyAmount, setEmergencyAmount] = useState('');
+  const [emergencyReason, setEmergencyReason] = useState('');
 
   // Sinkronisasi state dropdown saat data Supabase selesai dimuat atau katalog diarsipkan
   useEffect(() => {
@@ -261,11 +305,53 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const archivedRuleCount = useMemo(() => state.monthlyRules.filter((r) => !r.isActive).length, [state.monthlyRules]);
   const archivedBillCount = useMemo(() => state.bills.filter((b) => b.status === 'batal').length, [state.bills]);
 
-  const previewTargetCount = useMemo(() => {
-    return state.students.filter((s) =>
+  const selectedCatalog = useMemo(
+    () => state.catalog.find((c) => c.id === catId && c.isActive) ?? null,
+    [state.catalog, catId]
+  );
+
+  const selectedNominalRule = useMemo(
+    () => state.monthlyRules.find((r) => r.id === ruleId) ?? null,
+    [state.monthlyRules, ruleId]
+  );
+
+  const selectedNominalRuleLocked = useMemo(
+    () => (selectedNominalRule ? isMonthlyRuleAutoLocked(selectedNominalRule, getTodayWIBISO()) : false),
+    [selectedNominalRule]
+  );
+
+  const monthlyFirstAutoPreview = useMemo(() => {
+    if (!mAutoPublish) return null;
+    const due = Math.min(28, Math.max(1, Number(mDueDay) || 10));
+    const autoDay = Number(mAutoPublishDay) || 0;
+    if (!mStartDate || autoDay < 1 || autoDay > 28 || autoDay >= due) return null;
+    return computeFirstAutoPublishDate({
+      startDate: mStartDate,
+      dueDay: due,
+      autoPublishDay: autoDay,
+    });
+  }, [mAutoPublish, mStartDate, mDueDay, mAutoPublishDay]);
+
+  const previewTargetStats = useMemo(() => {
+    const matched = state.students.filter((s) =>
       matchesStudentTarget(targetAll, selClasses, selRooms, s)
-    ).length;
-  }, [state.students, targetAll, selClasses, selRooms]);
+    );
+    const existingSet = new Set(
+      catId
+        ? state.bills
+            .filter((b) => b.catalogId === catId && b.status !== 'batal')
+            .map((b) => b.studentId)
+        : []
+    );
+    const toCreate = matched.filter((s) => !existingSet.has(s.id));
+    return {
+      totalMatched: matched.length,
+      toCreateCount: toCreate.length,
+      skippedCount: matched.length - toCreate.length,
+    };
+  }, [state.students, state.bills, catId, targetAll, selClasses, selRooms]);
+
+  const previewTargetCount = previewTargetStats.toCreateCount;
 
   const mPreviewTargetCount = useMemo(() => {
     return state.students.filter((s) =>
@@ -298,6 +384,40 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   const toggleArr = (arr: string[], id: string, setter: (v: string[]) => void) => {
     setter(arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id]);
+  };
+
+  const finalizeCreateMonthlyRule = (newRule: MonthlyBillingRule) => {
+    onUpdate((prev) => ({
+      ...prev,
+      monthlyRules: [newRule, ...prev.monthlyRules],
+      auditLogs: [
+        {
+          id: makeId('au'),
+          actorName: user.fullName,
+          actorRole: user.role,
+          action: 'TAMBAH_ATURAN_BULANAN',
+          entityTable: 'monthly_bill_rules',
+          summary: newRule.autoPublish
+            ? `Membuat aturan bulanan otomatis "${newRule.name}" (${formatIDR(newRule.amount)}, tgl ${newRule.autoPublishDay} s.d. ${newRule.autoPublishUntilMonth})`
+            : `Membuat aturan tagihan bulanan ${newRule.name} (${formatIDR(newRule.amount)})`,
+          createdAt: new Date().toISOString(),
+        },
+        ...prev.auditLogs,
+      ],
+    }), newRule.autoPublish
+      ? `Aturan otomatis "${newRule.name}" berhasil disimpan dan aktif sesuai jadwal.`
+      : `Aturan "${newRule.name}" berhasil ditambahkan.`);
+
+    setRuleId(newRule.id);
+    setNewAmt(String(newRule.amount));
+    setMName('');
+    setMCode('');
+    setMNotes('');
+    setMSelClasses([]);
+    setMSelRooms([]);
+    setMAutoPublish(false);
+    setPendingMonthlyRule(null);
+    setMonthlyConfirmChecked(false);
   };
 
   const createMonthlyRule = (e: React.FormEvent) => {
@@ -334,6 +454,27 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       notify(msg, 'error');
       return;
     }
+    if (!mTargetAll && mSelClasses.length === 0 && mSelRooms.length === 0) {
+      const msg = 'Pilih minimal satu Kelas atau Kamar, atau centang "Targetkan seluruh santri aktif".';
+      setMError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    const autoCheck = validateMonthlyAutoPublishConfig({
+      startDate: mStartDate,
+      dueDay: due,
+      autoPublish: mAutoPublish,
+      autoPublishDay: Number(mAutoPublishDay),
+      autoPublishUntilMonth: mAutoPublishUntilMonth,
+    });
+    if (!autoCheck.valid) {
+      const msg = autoCheck.message ?? 'Pengaturan otomatisasi belum sesuai aturan.';
+      setMError(msg);
+      if (autoCheck.errors.autoPublishDay) setMWarnField('autoPublishDay');
+      else if (autoCheck.errors.autoPublishUntilMonth) setMWarnField('autoPublishUntilMonth');
+      notify(msg, 'error');
+      return;
+    }
     setMError('');
     setMWarnField('');
 
@@ -349,52 +490,17 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       targetRoomIds: mTargetAll ? [] : mSelRooms,
       notes: mNotes.trim(),
       isActive: true,
+      autoPublish: mAutoPublish,
+      autoPublishDay: mAutoPublish ? Number(mAutoPublishDay) : undefined,
+      autoPublishUntilMonth: mAutoPublish ? mAutoPublishUntilMonth : undefined,
     };
 
-    onUpdate((prev) => ({
-      ...prev,
-      monthlyRules: [newRule, ...prev.monthlyRules],
-      auditLogs: [
-        {
-          id: makeId('au'),
-          actorName: user.fullName,
-          actorRole: user.role,
-          action: 'TAMBAH_ATURAN_BULANAN',
-          entityTable: 'monthly_bill_rules',
-          summary: `Membuat aturan tagihan bulanan ${newRule.name} (${formatIDR(newRule.amount)})`,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.auditLogs,
-      ],
-    }), `Aturan "${newRule.name}" berhasil ditambahkan.`);
-
-    setRuleId(newRule.id);
-    setNewAmt(String(newRule.amount));
-    setMName('');
-    setMCode('');
-    setMNotes('');
-    setMSelClasses([]);
-    setMSelRooms([]);
+    // B.6: Wajib tampilkan ringkasan konfirmasi sebelum menyimpan aturan baru
+    setMonthlyConfirmChecked(false);
+    setPendingMonthlyRule(newRule);
   };
 
-  const generateBillsForRule = (rule: MonthlyBillingRule) => {
-    if (!isAdmin) return;
-    if (!genMonth) {
-      notify('Pilih periode bulan penerbitan terlebih dahulu.', 'error');
-      return;
-    }
-    // A.2: Wajib cek tanggal "Berlaku Mulai" <= hari ini & aturan masih aktif
-    const publishCheck = canPublishMonthlyRule({
-      ruleName: rule.name,
-      startDate: rule.startDate,
-      isActive: rule.isActive,
-      todayISO,
-    });
-    if (!publishCheck.allowed) {
-      notify(publishCheck.message ?? 'Tagihan belum bisa diterbitkan saat ini.', 'error');
-      return;
-    }
-
+  const executeGenerateBillsForRule = (rule: MonthlyBillingRule) => {
     const eligible = state.students.filter((s) =>
       matchesStudentTarget(rule.targetAll, rule.targetClassIds, rule.targetRoomIds, s)
     );
@@ -462,11 +568,43 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           ...prev.auditLogs,
         ],
       };
-    }, `${toCreate.length} tagihan ${rule.name} periode ${genMonth} berhasil diterbitkan.`);
+    }, `${toCreate.length} tagihan ${rule.name} periode ${genMonth} berhasil diterbitkan (tagihan resmi).`);
+    setEarlyPublishRule(null);
+  };
+
+  const generateBillsForRule = (rule: MonthlyBillingRule) => {
+    if (!isAdmin) return;
+    if (!genMonth) {
+      notify('Pilih periode bulan penerbitan terlebih dahulu.', 'error');
+      return;
+    }
+    const publishCheck = canPublishMonthlyRule({
+      ruleName: rule.name,
+      startDate: rule.startDate,
+      isActive: rule.isActive,
+      todayISO,
+    });
+    if (!publishCheck.allowed) {
+      notify(publishCheck.message ?? 'Tagihan belum bisa diterbitkan saat ini.', 'error');
+      return;
+    }
+    // B.3: Jika otomatisasi aktif & terbit manual sebelum tanggal otomatis -> konfirmasi dampak!
+    if (isManualPublishBeforeAutoDay(rule, genMonth, getTodayWIBISO())) {
+      setEarlyPublishRule(rule);
+      return;
+    }
+    executeGenerateBillsForRule(rule);
   };
 
   const toggleRuleActive = (rule: MonthlyBillingRule) => {
     if (!isAdmin) return;
+    if (rule.isActive && isMonthlyRuleAutoLocked(rule, getTodayWIBISO())) {
+      notify(
+        `Aturan "${rule.name}" sedang terkunci karena otomatisasi aktif hingga ${formatIndonesianMonth(rule.autoPublishUntilMonth ?? currentMonth)}. Gunakan Koreksi Darurat jika sangat mendesak.`,
+        'info'
+      );
+      return;
+    }
     onUpdate(
       (prev) => ({
         ...prev,
@@ -478,6 +616,134 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         ? `Aturan "${rule.name}" dinonaktifkan dan dipindahkan ke Arsip.`
         : `Aturan "${rule.name}" diaktifkan kembali dari Arsip.`
     );
+  };
+
+  const saveRuleAutoPublish = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !ruleAutoSetupTarget) return;
+    const autoCheck = validateMonthlyAutoPublishConfig({
+      startDate: ruleAutoSetupTarget.startDate,
+      dueDay: ruleAutoSetupTarget.dueDay,
+      autoPublish: true,
+      autoPublishDay: Number(ruleSetupDay),
+      autoPublishUntilMonth: ruleSetupUntil,
+    });
+    if (!autoCheck.valid) {
+      notify(autoCheck.message ?? 'Pengaturan otomatisasi belum sesuai aturan.', 'error');
+      return;
+    }
+    if (!ruleSetupChecked) {
+      notify('Centang konfirmasi telah membaca semua ketentuan otomatisasi terlebih dahulu.', 'error');
+      return;
+    }
+    const target = ruleAutoSetupTarget;
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        monthlyRules: prev.monthlyRules.map((r) =>
+          r.id === target.id
+            ? {
+                ...r,
+                autoPublish: true,
+                autoPublishDay: Number(ruleSetupDay),
+                autoPublishUntilMonth: ruleSetupUntil,
+              }
+            : r
+        ),
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'AKTIFKAN_OTOMATISASI_BULANAN',
+            entityTable: 'monthly_bill_rules',
+            summary: `Mengaktifkan terbit otomatis "${target.name}" tiap tanggal ${ruleSetupDay} s.d. ${ruleSetupUntil}`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      `Otomatisasi "${target.name}" aktif setiap tanggal ${ruleSetupDay} s.d. ${formatIndonesianMonth(ruleSetupUntil)}.`
+    );
+    setRuleAutoSetupTarget(null);
+    setRuleSetupChecked(false);
+  };
+
+  const submitEmergencyEditRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !emergencyTarget) return;
+    const amt = Number(emergencyAmount) || 0;
+    if (amt <= 0) {
+      notify('Nominal koreksi darurat harus lebih dari Rp 0.', 'error');
+      return;
+    }
+    if (amt === emergencyTarget.currentAmount) {
+      notify('Nominal baru sama dengan nominal saat ini. Masukkan nominal berbeda.', 'error');
+      return;
+    }
+    if (emergencyReason.trim().length < 5) {
+      notify('Tuliskan alasan koreksi darurat secara jelas (minimal 5 karakter).', 'error');
+      return;
+    }
+
+    const req: EmergencyEditRequest = {
+      id: makeId('emr'),
+      targetType: emergencyTarget.type,
+      targetId: emergencyTarget.id,
+      targetName: emergencyTarget.name,
+      currentAmount: emergencyTarget.currentAmount,
+      proposedAmount: amt,
+      reason: emergencyReason.trim(),
+      status: 'menunggu_persetujuan',
+      requestedById: user.id,
+      requestedByName: user.fullName,
+      approvals: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        emergencyEditRequests: [req, ...(prev.emergencyEditRequests ?? [])],
+        notifications: [
+          {
+            id: makeId('not'),
+            roleTarget: 'pimpinan',
+            title: 'Persetujuan Koreksi Darurat Tagihan',
+            body: `Admin mengajukan koreksi nominal "${req.targetName}" menjadi ${formatIDR(req.proposedAmount)}. Wajib disetujui semua Pimpinan & 2 Petugas.`,
+            linkPage: 'pusat_persetujuan',
+            isRead: false,
+            createdAt: new Date().toISOString(),
+          },
+          {
+            id: makeId('not'),
+            roleTarget: 'petugas',
+            title: 'Persetujuan Koreksi Darurat Tagihan',
+            body: `Admin mengajukan koreksi nominal "${req.targetName}" menjadi ${formatIDR(req.proposedAmount)}. Wajib disetujui semua Pimpinan & 2 Petugas.`,
+            linkPage: 'pusat_persetujuan',
+            isRead: false,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.notifications,
+        ],
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'AJUKAN_KOREKSI_DARURAT',
+            entityTable: 'automation_emergency_requests',
+            summary: `Mengajukan koreksi darurat "${req.targetName}" dari ${formatIDR(req.currentAmount)} ke ${formatIDR(req.proposedAmount)}`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      'Pengajuan koreksi darurat dikirim ke Pimpinan & Petugas untuk persetujuan.'
+    );
+    setEmergencyTarget(null);
+    setEmergencyAmount('');
+    setEmergencyReason('');
   };
 
   const toggleCatalogActive = (cat: BillCatalogItem) => {
@@ -495,10 +761,46 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     );
   };
 
+  const finalizeCreateCatalogItem = (newItem: BillCatalogItem) => {
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        catalog: [newItem, ...prev.catalog],
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'TAMBAH_KATALOG_NONBULANAN',
+            entityTable: 'bill_catalog',
+            summary: newItem.autoPublish
+              ? `Menambahkan katalog otomatis "${newItem.name}" (${formatIDR(newItem.defaultAmount)}, terbit ${newItem.autoPublishDate})`
+              : `Menambahkan katalog "${newItem.name}" (${formatIDR(newItem.defaultAmount)})`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      }),
+      newItem.autoPublish
+        ? `Katalog otomatis "${newItem.name}" berhasil disimpan dan terjadwal.`
+        : `Katalog "${newItem.name}" berhasil ditambahkan.`
+    );
+    setCatId(newItem.id);
+    setAssignAmount(String(newItem.defaultAmount));
+    setNewCatName('');
+    setNewCatCode('');
+    setNewCatAmount('');
+    setNewCatNotes('');
+    setNewCatAutoPublish(false);
+    setNewCatClasses([]);
+    setNewCatRooms([]);
+    setPendingCatalogItem(null);
+    setCatalogConfirmChecked(false);
+  };
+
   const createCatalogItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return;
-    // A.8: Semua kolom wajib diisi kecuali Catatan Katalog
     const check = validateNonMonthlyCatalogForm({
       name: newCatName,
       code: newCatCode,
@@ -523,6 +825,25 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       catCodeRef.current?.focus();
       return;
     }
+    if (newCatAutoPublish && !newCatTargetAll && newCatClasses.length === 0 && newCatRooms.length === 0) {
+      const msg = 'Pilih minimal satu Kelas atau Kamar untuk otomatisasi, atau centang "Targetkan seluruh santri aktif".';
+      setCatError(msg);
+      notify(msg, 'error');
+      return;
+    }
+    const autoCheck = validateCatalogAutoPublishConfig({
+      autoPublish: newCatAutoPublish,
+      autoPublishDate: newCatAutoDate,
+      dueDate: newCatDueDate,
+    });
+    if (!autoCheck.valid) {
+      const msg = autoCheck.message ?? 'Tanggal otomatisasi katalog belum sesuai aturan.';
+      setCatError(msg);
+      if (autoCheck.errors.autoPublishDate) setCatWarnField('autoPublishDate');
+      else if (autoCheck.errors.dueDate) setCatWarnField('dueDate');
+      notify(msg, 'error');
+      return;
+    }
     setCatError('');
     setCatWarnField('');
     const defaultAmt = Math.max(0, Number(newCatAmount) || 0);
@@ -533,20 +854,19 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       defaultAmount: defaultAmt,
       isActive: true,
       notes: newCatNotes.trim(),
+      autoPublish: newCatAutoPublish,
+      autoPublishDate: newCatAutoPublish ? newCatAutoDate : undefined,
+      dueDate: newCatAutoPublish ? newCatDueDate : undefined,
+      targetAll: newCatTargetAll,
+      targetClassIds: newCatTargetAll ? [] : newCatClasses,
+      targetRoomIds: newCatTargetAll ? [] : newCatRooms,
     };
-    onUpdate(
-      (prev) => ({
-        ...prev,
-        catalog: [newItem, ...prev.catalog],
-      }),
-      `Katalog "${newItem.name}" berhasil ditambahkan.`
-    );
-    setCatId(newItem.id);
-    setAssignAmount(String(newItem.defaultAmount));
-    setNewCatName('');
-    setNewCatCode('');
-    setNewCatAmount('');
-    setNewCatNotes('');
+    if (newCatAutoPublish) {
+      setCatalogConfirmChecked(false);
+      setPendingCatalogItem(newItem);
+      return;
+    }
+    finalizeCreateCatalogItem(newItem);
   };
 
   const createManualBill = (e: React.FormEvent) => {
@@ -611,20 +931,36 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       notify('Katalog yang dipilih sedang nonaktif (diarsipkan). Aktifkan kembali atau pilih katalog lain.', 'error');
       return;
     }
-    const amt = Number(assignAmount) || 0;
+    // B.11: Nominal terkunci mengikuti nominal resmi katalog
+    const amt = Math.max(0, cat.defaultAmount);
     if (amt <= 0) {
-      notify('Nominal tagihan harus lebih dari Rp 0.', 'error');
+      notify('Nominal katalog harus lebih dari Rp 0.', 'error');
       return;
     }
     if (!assignDue) {
       notify('Tanggal jatuh tempo wajib diisi.', 'error');
       return;
     }
-    const targets = state.students.filter((s) =>
+    const matched = state.students.filter((s) =>
       matchesStudentTarget(targetAll, selClasses, selRooms, s)
     );
-    if (targets.length === 0) {
+    if (matched.length === 0) {
       notify('Belum ada santri aktif yang sesuai sasaran yang dipilih. Periksa pilihan kelas atau kamar.', 'error');
+      return;
+    }
+    // B.8: Otomatis lewati santri yang sudah punya tagihan aktif dari katalog yang sama
+    const existingSet = new Set(
+      state.bills
+        .filter((b) => b.catalogId === catId && b.status !== 'batal')
+        .map((b) => b.studentId)
+    );
+    const targets = matched.filter((s) => !existingSet.has(s.id));
+    const skippedCount = matched.length - targets.length;
+    if (targets.length === 0) {
+      notify(
+        `Semua ${matched.length} santri sasaran sudah memiliki tagihan aktif "${cat.name}". Tidak ada tagihan ganda yang dibuat.`,
+        'info'
+      );
       return;
     }
 
@@ -646,21 +982,37 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       }));
       return {
         ...prev,
+        catalog: prev.catalog.map((c) =>
+          c.id === catId
+            ? {
+                ...c,
+                dueDate: assignDue,
+                targetAll,
+                targetClassIds: targetAll ? [] : selClasses,
+                targetRoomIds: targetAll ? [] : selRooms,
+              }
+            : c
+        ),
         bills: [...newBills, ...prev.bills],
         auditLogs: [
           {
             id: makeId('au'),
             actorName: user.fullName,
             actorRole: user.role,
-            action: 'TUGASKAN_TAGIHAN_MASSAL',
+            action: 'TERBITKAN_TAGIHAN_NONBULANAN',
             entityTable: 'bills',
-            summary: `Menugaskan ${finalTitle} ke ${newBills.length} santri`,
+            summary:
+              skippedCount > 0
+                ? `Menerbitkan "${finalTitle}" ke ${newBills.length} santri (${skippedCount} dilewati karena sudah punya tagihan)`
+                : `Menerbitkan "${finalTitle}" ke ${newBills.length} santri`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
         ],
       };
-    }, `${targets.length} tagihan "${finalTitle}" berhasil diterbitkan.`);
+    }, skippedCount > 0
+      ? `${targets.length} tagihan "${finalTitle}" diterbitkan (${skippedCount} santri dilewati agar tidak ganda).`
+      : `${targets.length} tagihan "${finalTitle}" berhasil diterbitkan.`);
     setAssignTitle('');
   };
 
@@ -668,6 +1020,14 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     if (!isAdmin) return;
     if (!ruleId) {
       notify('Pilih aturan tagihan bulanan terlebih dahulu.', 'error');
+      return;
+    }
+    const checkRule = state.monthlyRules.find((r) => r.id === ruleId);
+    if (checkRule && isMonthlyRuleAutoLocked(checkRule, getTodayWIBISO())) {
+      notify(
+        `Nominal "${checkRule.name}" terkunci selama otomatisasi aktif hingga ${formatIndonesianMonth(checkRule.autoPublishUntilMonth ?? currentMonth)}. Gunakan tombol Ajukan Koreksi Darurat.`,
+        'info'
+      );
       return;
     }
     const val = Number(newAmt) || 0;
@@ -896,13 +1256,14 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 ]}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border)]/60">
+            <div className="w-full pt-1 border-t border-[var(--border)]/60">
               <SegmentedControl
                 ariaLabel="Filter status tagihan"
                 size="sm"
                 value={billStatusFilter}
                 onChange={setBillStatusFilter}
-                fullWidthOnMobile
+                responsiveGrid
+                mobileCols={3}
                 options={[
                   {id: 'all', label: 'Semua'},
                   {id: 'belum_lunas', label: 'Belum Lunas'},
@@ -934,7 +1295,8 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
             </div>
           </div>
 
-          <div className="bento-card overflow-x-auto">
+          <SmoothHeight>
+            <div key={`${billStatusFilter}-${billKindFilter}`} className="bento-card overflow-x-auto content-swap-enter">
             {filteredBills.length === 0 ? (
               <div className="py-12 px-6 text-center space-y-3">
                 <p className="text-sm font-semibold text-[var(--text-primary)]">
@@ -1035,7 +1397,8 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </tbody>
               </table>
             )}
-          </div>
+            </div>
+          </SmoothHeight>
         </div>
       )}
 
@@ -1178,6 +1541,81 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </div>
               )}
 
+              {/* B.4 & B.5: Otomatisasi Penerbitan Bulanan (tanpa teks ON/OFF) */}
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                      <CalendarClock className="h-4 w-4 text-[var(--accent-primary)] shrink-0" />
+                      <span>Terbitkan otomatis setiap bulan</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      Penerbitan berjalan otomatis jam <strong>01:00 WIB</strong> tanpa perlu login. Selama masa aktif otomatisasi, nominal dan aturan tidak dapat diubah kecuali lewat Koreksi Darurat.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={mAutoPublish}
+                    aria-label="Aktifkan penerbitan otomatis tagihan bulanan"
+                    onClick={() => setMAutoPublish((v) => !v)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      mAutoPublish
+                        ? 'border-[var(--accent-mint)] bg-[var(--accent-mint)]'
+                        : 'border-[var(--border-strong)] bg-[var(--surface-solid)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                        mAutoPublish ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {mAutoPublish && (
+                  <SmoothHeight>
+                    <div className="pt-2 border-t border-[var(--border)]/70 space-y-3 content-swap-enter">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Field label="Tanggal Terbit Otomatis (1–28, sebelum JT) *">
+                          <input
+                            type="number"
+                            min={1}
+                            max={28}
+                            value={mAutoPublishDay}
+                            onChange={(e) => {
+                              setMAutoPublishDay(e.target.value);
+                              if (mWarnField === 'autoPublishDay') setMWarnField('');
+                            }}
+                            className={`input-pill font-mono ${mWarnField === 'autoPublishDay' ? 'warning-highlight' : ''}`}
+                          />
+                        </Field>
+                        <Field label="Otomatis Sampai Bulan *">
+                          <input
+                            type="month"
+                            value={mAutoPublishUntilMonth}
+                            onChange={(e) => {
+                              setMAutoPublishUntilMonth(e.target.value);
+                              if (mWarnField === 'autoPublishUntilMonth') setMWarnField('');
+                            }}
+                            className={`input-pill font-mono ${mWarnField === 'autoPublishUntilMonth' ? 'warning-highlight' : ''}`}
+                          />
+                        </Field>
+                      </div>
+                      {monthlyFirstAutoPreview ? (
+                        <div className="rounded-xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint)]/10 px-3.5 py-2.5 text-[11px] text-[var(--text-primary)]">
+                          Penerbitan otomatis pertama: <strong>{formatIndonesianDateShort(monthlyFirstAutoPreview.date)}</strong> (jatuh tempo {formatIndonesianDateShort(monthlyFirstAutoPreview.dueDate)}). Aturan otomatis dikunci hingga akhir <strong>{formatIndonesianMonth(mAutoPublishUntilMonth)}</strong>.
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-[var(--accent-amber)]/35 bg-[var(--accent-amber)]/10 px-3.5 py-2.5 text-[11px] text-[var(--accent-amber)]">
+                          Pastikan tanggal terbit otomatis lebih kecil dari tanggal jatuh tempo ({Number(mDueDay) || 10}).
+                        </div>
+                      )}
+                    </div>
+                  </SmoothHeight>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
                 <div className="text-xs text-[var(--text-secondary)]">
                   Sasaran saat ini: <strong className="font-mono text-[var(--text-primary)]">{mPreviewTargetCount} santri aktif</strong>
@@ -1270,17 +1708,31 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     r.targetRoomIds.length > 0
                       ? r.targetRoomIds.map((id) => roomMap.get(id) ?? id).join(', ')
                       : 'Semua Kamar';
+                  const isAutoLocked = isMonthlyRuleAutoLocked(r, getTodayWIBISO());
                   const openRuleDetail = () =>
                     setDetailRow({
                       title: r.name,
                       subtitle: `${r.code} · Tagihan Bulanan`,
-                      badge: r.isActive ? (isFutureStart ? 'Menunggu Tanggal Mulai' : 'Aktif') : 'Arsip · Nonaktif',
-                      badgeTone: !r.isActive ? 'amber' : isFutureStart ? 'plum' : 'mint',
+                      badge: r.isActive
+                        ? isAutoLocked
+                          ? 'Otomatis Aktif · Terkunci'
+                          : isFutureStart
+                          ? 'Menunggu Tanggal Mulai'
+                          : 'Aktif'
+                        : 'Arsip · Nonaktif',
+                      badgeTone: !r.isActive ? 'amber' : isAutoLocked ? 'mint' : isFutureStart ? 'plum' : 'mint',
                       fields: [
                         {label: 'Kode Aturan', value: r.code, mono: true},
                         {label: 'Nominal per Bulan', value: formatIDR(r.amount), mono: true},
                         {label: 'Jatuh Tempo', value: `Tanggal ${r.dueDay} tiap bulan`},
                         {label: 'Berlaku Mulai', value: r.startDate, mono: true},
+                        {
+                          label: 'Penerbitan Otomatis',
+                          value: r.autoPublish
+                            ? `Setiap tgl ${r.autoPublishDay} s.d. ${formatIndonesianMonth(r.autoPublishUntilMonth ?? currentMonth)}`
+                            : 'Tidak aktif (terbit manual)',
+                          fullWidth: true,
+                        },
                         {
                           label: 'Sasaran Santri',
                           value: r.targetAll
@@ -1316,6 +1768,10 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                               <span className="rounded-md bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
                                 Arsip · Nonaktif
                               </span>
+                            ) : isAutoLocked ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-mint)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-mint)]">
+                                <Lock className="h-2.5 w-2.5" /> Otomatis · Terkunci
+                              </span>
                             ) : isFutureStart ? (
                               <span className="rounded-md bg-[var(--accent-primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-primary)]">
                                 Mulai {r.startDate}
@@ -1330,8 +1786,56 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                       <div className="text-[11px] text-[var(--text-muted)]">
                         Sasaran: {r.targetAll ? 'Semua Santri Aktif' : 'Kelas/Kamar terpilih'} ({eligibleCount} santri) · Mulai {r.startDate}
                       </div>
+
+                      {isAdmin && r.isActive && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 px-3 py-2">
+                          <div className="min-w-0 text-[11px]">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              Terbit otomatis (01:00 WIB)
+                            </span>
+                            {r.autoPublish && r.autoPublishDay ? (
+                              <p className="text-[var(--accent-mint)] font-medium">
+                                Tiap tgl {r.autoPublishDay} s.d. {formatIndonesianMonth(r.autoPublishUntilMonth ?? currentMonth)}
+                              </p>
+                            ) : (
+                              <p className="text-[var(--text-muted)]">Saat ini manual</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(r.autoPublish)}
+                            aria-label={`Otomatisasi ${r.name}`}
+                            onClick={() => {
+                              if (isAutoLocked) {
+                                notify(
+                                  `Otomatisasi "${r.name}" terkunci hingga akhir ${formatIndonesianMonth(r.autoPublishUntilMonth ?? currentMonth)}. Gunakan Koreksi Darurat jika perlu perubahan nominal.`,
+                                  'info'
+                                );
+                                return;
+                              }
+                              setRuleAutoSetupTarget(r);
+                              setRuleSetupDay(String(Math.min(Math.max(1, r.dueDay - 1), 1)));
+                              setRuleSetupUntil(addMonthsToYM(currentMonth, 6));
+                              setRuleSetupChecked(false);
+                            }}
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                              r.autoPublish
+                                ? 'border-[var(--accent-mint)] bg-[var(--accent-mint)]'
+                                : 'border-[var(--border-strong)] bg-[var(--surface-muted)]'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                                r.autoPublish ? 'translate-x-5' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      )}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={openRuleDetail}
@@ -1339,7 +1843,24 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           >
                             <Eye className="h-3.5 w-3.5" /> Detail
                           </button>
-                          {isAdmin && (
+                          {isAdmin && isAutoLocked ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmergencyTarget({
+                                  type: 'monthly_rule',
+                                  id: r.id,
+                                  name: r.name,
+                                  currentAmount: r.amount,
+                                });
+                                setEmergencyAmount(String(r.amount));
+                                setEmergencyReason('');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-amber)] cursor-pointer"
+                            >
+                              <ShieldAlert className="h-3.5 w-3.5" /> Koreksi Darurat
+                            </button>
+                          ) : isAdmin ? (
                             <button
                               type="button"
                               onClick={() => toggleRuleActive(r)}
@@ -1347,7 +1868,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             >
                               {r.isActive ? 'Nonaktifkan' : 'Aktifkan'}
                             </button>
-                          )}
+                          ) : null}
                         </div>
                         {isAdmin && (
                           <MagneticButton
@@ -1413,7 +1934,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     className={`input-pill font-mono ${catWarnField === 'code' ? 'warning-highlight' : ''}`}
                   />
                 </Field>
-                <Field label="Nominal Default (IDR) *">
+                <Field label="Nominal (IDR) *">
                   <input
                     ref={catAmountRef}
                     type="number"
@@ -1431,7 +1952,121 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               <Field label="Catatan Katalog (Opsional)">
                 <input value={newCatNotes} onChange={(e) => setNewCatNotes(e.target.value)} placeholder="Keterangan singkat..." className="input-pill" />
               </Field>
-              {/* A.9: Tombol "+ Tambah Katalog" diletakkan SETELAH catatan katalog */}
+
+              {/* B.13: Otomatisasi Penerbitan Katalog Nonbulanan (tanpa teks ON/OFF) */}
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
+                      <CalendarClock className="h-4 w-4 text-[var(--accent-primary)] shrink-0" />
+                      <span>Terbitkan otomatis sesuai tanggal</span>
+                    </div>
+                    <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      Saat tanggal terbit tiba (01:00 WIB), tagihan otomatis diterbitkan ke santri sasaran tanpa duplikat.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={newCatAutoPublish}
+                    aria-label="Aktifkan penerbitan otomatis katalog nonbulanan"
+                    onClick={() => setNewCatAutoPublish((v) => !v)}
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      newCatAutoPublish
+                        ? 'border-[var(--accent-mint)] bg-[var(--accent-mint)]'
+                        : 'border-[var(--border-strong)] bg-[var(--surface-solid)]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                        newCatAutoPublish ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {newCatAutoPublish && (
+                  <SmoothHeight>
+                    <div className="pt-2 border-t border-[var(--border)]/70 space-y-3 content-swap-enter">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <Field label="Tanggal Terbit Otomatis *">
+                          <input
+                            type="date"
+                            value={newCatAutoDate}
+                            onChange={(e) => {
+                              setNewCatAutoDate(e.target.value);
+                              if (catWarnField === 'autoPublishDate') setCatWarnField('');
+                            }}
+                            className={`input-pill font-mono ${catWarnField === 'autoPublishDate' ? 'warning-highlight' : ''}`}
+                          />
+                        </Field>
+                        <Field label="Tanggal Jatuh Tempo *">
+                          <input
+                            type="date"
+                            value={newCatDueDate}
+                            onChange={(e) => {
+                              setNewCatDueDate(e.target.value);
+                              if (catWarnField === 'dueDate') setCatWarnField('');
+                            }}
+                            className={`input-pill font-mono ${catWarnField === 'dueDate' ? 'warning-highlight' : ''}`}
+                          />
+                        </Field>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newCatTargetAll}
+                          onChange={(e) => setNewCatTargetAll(e.target.checked)}
+                        />
+                        Targetkan seluruh santri aktif
+                      </label>
+                      {!newCatTargetAll && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 space-y-2">
+                            <div className="text-[11px] font-semibold">Pilih Kelas</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {state.classes.filter((c) => c.isActive).map((c) => (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() => toggleArr(newCatClasses, c.id, setNewCatClasses)}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] cursor-pointer ${
+                                    newCatClasses.includes(c.id)
+                                      ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                                      : 'bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {c.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 space-y-2">
+                            <div className="text-[11px] font-semibold">Pilih Kamar</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {state.rooms.filter((r) => r.isActive).map((r) => (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  onClick={() => toggleArr(newCatRooms, r.id, setNewCatRooms)}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] cursor-pointer ${
+                                    newCatRooms.includes(r.id)
+                                      ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
+                                      : 'bg-[var(--surface-muted)] border border-[var(--border)] text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {r.name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </SmoothHeight>
+                )}
+              </div>
+
               <div className="flex justify-end pt-1">
                 <MagneticButton type="submit" variant="mint">
                   <Plus className="h-4 w-4" /> Tambah Katalog
@@ -1441,11 +2076,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           )}
 
           <div className="bento-card p-5 space-y-4">
-            {/* A.10: Penjelasan mudah dipahami tanpa jargon teknis */}
+            {/* B.9: Rename -> 2. Terbitkan Tagihan Nonbulanan */}
             <div>
-              <h2 className="font-display text-base font-bold">2. Penugasan Massal Nonbulanan</h2>
+              <h2 className="font-display text-base font-bold">2. Terbitkan Tagihan Nonbulanan</h2>
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Gunakan formulir ini untuk menerbitkan tagihan dari katalog ke banyak santri sekaligus (misalnya satu kelas, satu kamar, atau seluruh santri aktif). Nominal bisa disesuaikan khusus untuk penugasan ini tanpa mengubah harga default katalog.
+                Terbitkan tagihan dari katalog ke banyak santri sekaligus (satu kelas, satu kamar, atau seluruh santri aktif). Nominal otomatis terkunci mengikuti harga resmi katalog, dan santri yang sudah memiliki tagihan dari katalog ini otomatis dilewati.
               </p>
             </div>
             {!isAdmin ? (
@@ -1489,9 +2124,20 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                       Boleh dikosongkan. Jika kosong, judul tagihan santri otomatis mengikuti nama katalog.
                     </p>
                   </div>
-                  <Field label="Nominal (IDR) *">
-                    <input type="number" min={1} value={assignAmount} onChange={(e) => setAssignAmount(e.target.value)} className="input-pill font-mono" />
-                  </Field>
+                  <div className="space-y-1">
+                    <Field label="Nominal (IDR) · Terkunci">
+                      <input
+                        type="text"
+                        readOnly
+                        value={selectedCatalog ? formatIDR(selectedCatalog.defaultAmount) : 'Rp 0'}
+                        className="input-pill font-mono bg-[var(--surface-solid)]/60 opacity-85 cursor-not-allowed"
+                      />
+                    </Field>
+                    <p className="text-[11px] text-[var(--text-muted)] px-1 flex items-center gap-1">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      Mengikuti nominal resmi katalog.
+                    </p>
+                  </div>
                   <Field label="Jatuh Tempo *">
                     <input type="date" value={assignDue} onChange={(e) => setAssignDue(e.target.value)} className="input-pill font-mono" />
                   </Field>
@@ -1555,10 +2201,15 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
                   <div className="text-xs text-[var(--text-secondary)]">
-                    Pratinjau sasaran cocok: <strong className="font-mono text-[var(--text-primary)]">{previewTargetCount} santri aktif</strong>
+                    Akan diterbitkan: <strong className="font-mono text-[var(--text-primary)]">{previewTargetStats.toCreateCount} santri baru</strong>
+                    {previewTargetStats.skippedCount > 0 && (
+                      <span className="text-[var(--text-muted)]">
+                        {' '}· {previewTargetStats.skippedCount} santri dilewati (sudah ada)
+                      </span>
+                    )}
                   </div>
-                  <MagneticButton type="submit">
-                    Terbitkan {previewTargetCount} Tagihan
+                  <MagneticButton type="submit" disabled={previewTargetStats.toCreateCount === 0}>
+                    Terbitkan {previewTargetStats.toCreateCount} Tagihan
                   </MagneticButton>
                 </div>
               </form>
@@ -1617,16 +2268,24 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 {filteredCatalogItems.map((cat) => {
                   const issuedBills = state.bills.filter((b) => b.catalogId === cat.id && b.status !== 'batal');
                   const paidCount = issuedBills.filter((b) => b.status === 'lunas').length;
+                  const isCatLocked = isCatalogAutoLocked(cat, getTodayWIBISO());
                   const openCatDetail = () =>
                     setDetailRow({
                       title: cat.name,
                       subtitle: `${cat.code} · Katalog Nonbulanan`,
-                      badge: cat.isActive ? 'Aktif' : 'Arsip · Nonaktif',
+                      badge: cat.isActive ? (isCatLocked ? 'Otomatis · Terkunci' : 'Aktif') : 'Arsip · Nonaktif',
                       badgeTone: cat.isActive ? 'mint' : 'amber',
                       fields: [
                         {label: 'Kode Katalog', value: cat.code, mono: true},
-                        {label: 'Nominal Default', value: formatIDR(cat.defaultAmount), mono: true},
+                        {label: 'Nominal', value: formatIDR(cat.defaultAmount), mono: true},
                         {label: 'Status', value: cat.isActive ? 'Aktif' : 'Nonaktif (Arsip)'},
+                        {
+                          label: 'Penerbitan Otomatis',
+                          value: cat.autoPublish && cat.autoPublishDate
+                            ? `Terbit ${formatIndonesianDateShort(cat.autoPublishDate)} · JT ${cat.dueDate ? formatIndonesianDateShort(cat.dueDate) : '-'}`
+                            : 'Tidak aktif (manual)',
+                          fullWidth: true,
+                        },
                         {label: 'Tagihan Terbit', value: `${issuedBills.length} tagihan`, mono: true},
                         {label: 'Sudah Lunas', value: `${paidCount} tagihan`, mono: true},
                         {label: 'Belum Lunas', value: `${Math.max(0, issuedBills.length - paidCount)} tagihan`, mono: true},
@@ -1646,11 +2305,15 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                         <div className="min-w-0">
                           <div className="font-display font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
                             <span className="truncate">{cat.name}</span>
-                            {!cat.isActive && (
+                            {!cat.isActive ? (
                               <span className="rounded-md bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-amber)]">
                                 Arsip · Nonaktif
                               </span>
-                            )}
+                            ) : isCatLocked ? (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-mint)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-mint)]">
+                                <Lock className="h-2.5 w-2.5" /> Terjadwal {cat.autoPublishDate}
+                              </span>
+                            ) : null}
                           </div>
                           <div className="font-mono text-xs text-[var(--text-muted)]">{cat.code}</div>
                         </div>
@@ -1670,7 +2333,24 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                         >
                           <Eye className="h-3.5 w-3.5" /> Detail
                         </button>
-                        {isAdmin && (
+                        {isAdmin && isCatLocked ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmergencyTarget({
+                                type: 'bill_catalog',
+                                id: cat.id,
+                                name: cat.name,
+                                currentAmount: cat.defaultAmount,
+                              });
+                              setEmergencyAmount(String(cat.defaultAmount));
+                              setEmergencyReason('');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-amber)] cursor-pointer"
+                          >
+                            <ShieldAlert className="h-3.5 w-3.5" /> Koreksi Darurat
+                          </button>
+                        ) : isAdmin ? (
                           <button
                             type="button"
                             onClick={() => toggleCatalogActive(cat)}
@@ -1678,7 +2358,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           >
                             {cat.isActive ? 'Nonaktifkan (Arsip)' : 'Aktifkan Kembali'}
                           </button>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   );
@@ -1709,15 +2389,48 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     </select>
                   </Field>
                   <Field label="Nominal Baru (IDR)">
-                    <input type="number" value={newAmt} onChange={(e) => setNewAmt(e.target.value)} className="input-pill font-mono" />
+                    <input
+                      type="number"
+                      value={newAmt}
+                      onChange={(e) => setNewAmt(e.target.value)}
+                      disabled={selectedNominalRuleLocked}
+                      className={`input-pill font-mono ${selectedNominalRuleLocked ? 'opacity-65 cursor-not-allowed' : ''}`}
+                    />
                   </Field>
                   <Field label="Berlaku Mulai Bulan">
-                    <input type="month" value={effFrom} onChange={(e) => setEffFrom(e.target.value)} className="input-pill font-mono" />
+                    <input type="month" value={effFrom} onChange={(e) => setEffFrom(e.target.value)} disabled={selectedNominalRuleLocked} className="input-pill font-mono" />
                   </Field>
                   <Field label="Catatan Perubahan">
-                    <input value={changeNotes} onChange={(e) => setChangeNotes(e.target.value)} placeholder="Alasan perubahan..." className="input-pill" />
+                    <input value={changeNotes} onChange={(e) => setChangeNotes(e.target.value)} disabled={selectedNominalRuleLocked} placeholder="Alasan perubahan..." className="input-pill" />
                   </Field>
                 </div>
+
+                {selectedNominalRuleLocked && selectedNominalRule && (
+                  <div className="rounded-2xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+                    <div className="flex items-start gap-2.5 text-[var(--accent-amber)]">
+                      <Lock className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>
+                        Nominal <strong>{selectedNominalRule.name}</strong> terkunci karena penerbitan otomatis aktif hingga <strong>{formatIndonesianMonth(selectedNominalRule.autoPublishUntilMonth ?? currentMonth)}</strong>. Perubahan hanya dapat dilakukan melalui <strong>Koreksi Darurat</strong> (disetujui semua Pimpinan aktif & minimal 2 Petugas aktif).
+                      </span>
+                    </div>
+                    <MagneticButton
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEmergencyTarget({
+                          type: 'monthly_rule',
+                          id: selectedNominalRule.id,
+                          name: selectedNominalRule.name,
+                          currentAmount: selectedNominalRule.amount,
+                        });
+                        setEmergencyAmount(String(selectedNominalRule.amount));
+                        setEmergencyReason('');
+                      }}
+                    >
+                      <ShieldAlert className="h-4 w-4" /> Ajukan Koreksi Darurat
+                    </MagneticButton>
+                  </div>
+                )}
 
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
@@ -1739,7 +2452,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </div>
 
                 <div className="flex justify-end">
-                  <MagneticButton onClick={applyNominalChange} disabled={nominalPreview.count === 0}>
+                  <MagneticButton onClick={applyNominalChange} disabled={selectedNominalRuleLocked || nominalPreview.count === 0}>
                     Terapkan Perubahan Nominal
                   </MagneticButton>
                 </div>
@@ -1847,6 +2560,274 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       />
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
+
+      {/* B.6: Konfirmasi Simpan Aturan Tagihan Bulanan */}
+      <BottomSheet
+        open={Boolean(pendingMonthlyRule)}
+        onClose={() => {
+          setPendingMonthlyRule(null);
+          setMonthlyConfirmChecked(false);
+        }}
+        title="Konfirmasi Aturan Tagihan Bulanan"
+        subtitle="Periksa kembali seluruh detail sebelum aturan disimpan"
+        maxWidthClass="max-w-lg"
+      >
+        {pendingMonthlyRule && (() => {
+          const firstRun = pendingMonthlyRule.autoPublish && pendingMonthlyRule.autoPublishDay
+            ? computeFirstAutoPublishDate({
+                startDate: pendingMonthlyRule.startDate,
+                dueDay: pendingMonthlyRule.dueDay,
+                autoPublishDay: pendingMonthlyRule.autoPublishDay,
+              })
+            : null;
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-2">
+                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Nama Tagihan</span><strong className="text-[var(--text-primary)]">{pendingMonthlyRule.name}</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Kode</span><span className="font-mono font-semibold">{pendingMonthlyRule.code}</span></div>
+                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Nominal Resmi</span><strong className="font-mono text-[var(--accent-primary)]">{formatIDR(pendingMonthlyRule.amount)}</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Berlaku Mulai</span><span className="font-mono">{formatIndonesianDateShort(pendingMonthlyRule.startDate)}</span></div>
+                <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Jatuh Tempo</span><span>Tanggal {pendingMonthlyRule.dueDay} tiap bulan</span></div>
+                {pendingMonthlyRule.autoPublish && (
+                  <>
+                    <div className="flex justify-between gap-2 pt-2 border-t border-[var(--border)]"><span className="text-[var(--text-muted)]">Terbit Otomatis</span><strong>Tanggal {pendingMonthlyRule.autoPublishDay} (01:00 WIB)</strong></div>
+                    {firstRun && (
+                      <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Terbit Pertama</span><strong className="text-[var(--accent-mint)]">{formatIndonesianDateShort(firstRun.date)}</strong></div>
+                    )}
+                    <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Aktif Sampai</span><strong>{formatIndonesianMonth(pendingMonthlyRule.autoPublishUntilMonth ?? '')}</strong></div>
+                  </>
+                )}
+              </div>
+
+              {pendingMonthlyRule.autoPublish && (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] text-[var(--text-primary)] leading-relaxed">
+                    <strong>Ketentuan Otomatisasi:</strong> Nominal & aturan <strong>dikunci</strong> hingga akhir bulan otomatisasi terakhir. Tagihan yang terbit adalah <strong>tagihan resmi</strong> (bukan perkiraan). Perubahan darurat hanya bisa dilakukan melalui persetujuan <strong>semua Pimpinan aktif & minimal 2 Petugas aktif</strong>.
+                  </div>
+                  <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={monthlyConfirmChecked}
+                      onChange={(e) => setMonthlyConfirmChecked(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span className="font-medium text-[var(--text-primary)]">
+                      Saya telah membaca dan memahami semua ketentuan otomatisasi penerbitan.
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <MagneticButton type="button" variant="ghost" onClick={() => setPendingMonthlyRule(null)}>
+                  Periksa Lagi
+                </MagneticButton>
+                <MagneticButton
+                  type="button"
+                  variant="primary"
+                  disabled={Boolean(pendingMonthlyRule.autoPublish && !monthlyConfirmChecked)}
+                  onClick={() => finalizeCreateMonthlyRule(pendingMonthlyRule)}
+                >
+                  Simpan & Aktifkan
+                </MagneticButton>
+              </div>
+            </div>
+          );
+        })()}
+      </BottomSheet>
+
+      {/* B.13: Konfirmasi Simpan Katalog Nonbulanan Otomatis */}
+      <BottomSheet
+        open={Boolean(pendingCatalogItem)}
+        onClose={() => {
+          setPendingCatalogItem(null);
+          setCatalogConfirmChecked(false);
+        }}
+        title="Konfirmasi Katalog Otomatis"
+        subtitle="Pastikan jadwal penerbitan & nominal katalog sudah benar"
+        maxWidthClass="max-w-lg"
+      >
+        {pendingCatalogItem && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-2">
+              <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Nama Katalog</span><strong>{pendingCatalogItem.name}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Kode</span><span className="font-mono font-semibold">{pendingCatalogItem.code}</span></div>
+              <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Nominal Resmi</span><strong className="font-mono text-[var(--accent-primary)]">{formatIDR(pendingCatalogItem.defaultAmount)}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Terbit Otomatis</span><strong>{pendingCatalogItem.autoPublishDate ? formatIndonesianDateShort(pendingCatalogItem.autoPublishDate) : '-'} (01:00 WIB)</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-[var(--text-muted)]">Jatuh Tempo</span><strong>{pendingCatalogItem.dueDate ? formatIndonesianDateShort(pendingCatalogItem.dueDate) : '-'}</strong></div>
+            </div>
+            <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed">
+              Nominal katalog akan terkunci mengikuti jadwal otomatisasi. Tagihan yang diterbitkan bersifat <strong>resmi</strong> dan santri baru setelah tanggal terbit akan otomatis mendapat tagihan ini.
+            </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={catalogConfirmChecked}
+                onChange={(e) => setCatalogConfirmChecked(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="font-medium text-[var(--text-primary)]">
+                Saya telah membaca dan memahami semua ketentuan otomatisasi penerbitan.
+              </span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <MagneticButton type="button" variant="ghost" onClick={() => setPendingCatalogItem(null)}>
+                Batal
+              </MagneticButton>
+              <MagneticButton
+                type="button"
+                variant="mint"
+                disabled={!catalogConfirmChecked}
+                onClick={() => finalizeCreateCatalogItem(pendingCatalogItem)}
+              >
+                Simpan Katalog Otomatis
+              </MagneticButton>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* B.3: Konfirmasi Terbit Manual Sebelum Tanggal Otomatis */}
+      <BottomSheet
+        open={Boolean(earlyPublishRule)}
+        onClose={() => setEarlyPublishRule(null)}
+        title="Konfirmasi Terbit Lebih Awal"
+        subtitle="Aturan ini sedang memiliki jadwal penerbitan otomatis"
+        maxWidthClass="max-w-lg"
+      >
+        {earlyPublishRule && (
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/10 p-3.5 text-[11px] leading-relaxed text-[var(--text-primary)]">
+              Anda akan menerbitkan <strong>{earlyPublishRule.name}</strong> periode <strong>{genMonth}</strong> sebelum tanggal otomatis (tanggal <strong>{earlyPublishRule.autoPublishDay}</strong>).
+            </div>
+            <ul className="space-y-1.5 text-[11px] text-[var(--text-secondary)] list-disc pl-4 leading-relaxed">
+              <li>Tagihan yang terbit sekarang adalah <strong>tagihan resmi</strong> (bukan perkiraan).</li>
+              <li>Saat tanggal otomatis tiba, sistem <strong>tidak akan membuat tagihan ganda</strong> untuk santri yang sudah terbit.</li>
+              <li>Santri baru yang mendaftar di bulan ini akan otomatis menerima tagihan ini saat disimpan.</li>
+            </ul>
+            <div className="flex justify-end gap-2 pt-1">
+              <MagneticButton type="button" variant="ghost" onClick={() => setEarlyPublishRule(null)}>
+                Batal
+              </MagneticButton>
+              <MagneticButton type="button" variant="mint" onClick={() => executeGenerateBillsForRule(earlyPublishRule)}>
+                Ya, Terbitkan Sekarang
+              </MagneticButton>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* B.2: Aktifkan Otomatisasi pada Aturan Bulanan yang Sudah Ada */}
+      <BottomSheet
+        open={Boolean(ruleAutoSetupTarget)}
+        onClose={() => {
+          setRuleAutoSetupTarget(null);
+          setRuleSetupChecked(false);
+        }}
+        title="Aktifkan Terbit Otomatis"
+        subtitle={ruleAutoSetupTarget?.name}
+        maxWidthClass="max-w-lg"
+      >
+        {ruleAutoSetupTarget && (
+          <form onSubmit={saveRuleAutoPublish} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={`Tanggal Terbit (1–${Math.max(1, ruleAutoSetupTarget.dueDay - 1)}) *`}>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, ruleAutoSetupTarget.dueDay - 1)}
+                  value={ruleSetupDay}
+                  onChange={(e) => setRuleSetupDay(e.target.value)}
+                  className="input-pill font-mono"
+                  required
+                />
+              </Field>
+              <Field label="Otomatis Sampai Bulan *">
+                <input
+                  type="month"
+                  value={ruleSetupUntil}
+                  onChange={(e) => setRuleSetupUntil(e.target.value)}
+                  className="input-pill font-mono"
+                  required
+                />
+              </Field>
+            </div>
+            <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed">
+              Setelah diaktifkan, nominal <strong>{formatIDR(ruleAutoSetupTarget.amount)}</strong> dan status aturan akan <strong>terkunci</strong> hingga akhir bulan otomatisasi terakhir. Perubahan darurat hanya bisa melalui persetujuan semua Pimpinan aktif & minimal 2 Petugas aktif.
+            </div>
+            <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ruleSetupChecked}
+                onChange={(e) => setRuleSetupChecked(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="font-medium text-[var(--text-primary)]">
+                Saya telah membaca dan memahami semua ketentuan otomatisasi penerbitan.
+              </span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <MagneticButton type="button" variant="ghost" onClick={() => setRuleAutoSetupTarget(null)}>
+                Batal
+              </MagneticButton>
+              <MagneticButton type="submit" variant="mint" disabled={!ruleSetupChecked}>
+                Aktifkan Otomatisasi
+              </MagneticButton>
+            </div>
+          </form>
+        )}
+      </BottomSheet>
+
+      {/* B.7: Pengajuan Koreksi Darurat */}
+      <BottomSheet
+        open={Boolean(emergencyTarget)}
+        onClose={() => setEmergencyTarget(null)}
+        title="Ajukan Koreksi Darurat"
+        subtitle="Wajib disetujui semua Pimpinan aktif & minimal 2 Petugas aktif"
+        maxWidthClass="max-w-lg"
+      >
+        {emergencyTarget && (
+          <form onSubmit={submitEmergencyEditRequest} className="space-y-4 text-xs">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-1">
+              <p className="font-bold text-[var(--text-primary)]">{emergencyTarget.name}</p>
+              <p className="text-[var(--text-muted)]">
+                Nominal saat ini: <strong className="font-mono text-[var(--text-primary)]">{formatIDR(emergencyTarget.currentAmount)}</strong>
+              </p>
+            </div>
+            <Field label="Nominal Koreksi Baru (IDR) *">
+              <input
+                type="number"
+                min={1}
+                value={emergencyAmount}
+                onChange={(e) => setEmergencyAmount(e.target.value)}
+                className="input-pill font-mono"
+                required
+              />
+            </Field>
+            <Field label="Alasan Koreksi Darurat (Wajib Jelas) *">
+              <textarea
+                rows={3}
+                value={emergencyReason}
+                onChange={(e) => setEmergencyReason(e.target.value)}
+                placeholder="Jelaskan mengapa nominal aturan otomatis harus dikoreksi..."
+                className="input-pill"
+                required
+              />
+            </Field>
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              Permintaan akan muncul di menu <strong>Pusat Persetujuan</strong>. Setelah semua Pimpinan aktif dan minimal 2 Petugas aktif menyetujui, Admin dapat mengeksekusi perubahan nominal tersebut.
+            </p>
+            <div className="flex justify-end gap-2">
+              <MagneticButton type="button" variant="ghost" onClick={() => setEmergencyTarget(null)}>
+                Batal
+              </MagneticButton>
+              <MagneticButton type="submit" variant="primary">
+                Kirim Pengajuan
+              </MagneticButton>
+            </div>
+          </form>
+        )}
+      </BottomSheet>
     </div>
   );
 };
