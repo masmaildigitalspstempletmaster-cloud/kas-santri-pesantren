@@ -504,6 +504,108 @@
 .stagger-3 { animation-delay: 105ms; }
 .stagger-4 { animation-delay: 140ms; }
 
+/* Submenu 1-Baris: Dropdown Fade + Slide Down/Up, Vertical Text Slide & Content Swap */
+@keyframes submenuPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes submenuPanelOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.985);
+  }
+}
+
+@keyframes verticalTextExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@keyframes verticalTextEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes submenuContentSwap {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.submenu-panel-in {
+  animation: submenuPanelIn 220ms var(--ease-out-expo) both;
+}
+
+.submenu-panel-out {
+  animation: submenuPanelOut 180ms var(--ease-spring) both;
+  pointer-events: none;
+}
+
+.submenu-text-exit {
+  animation: verticalTextExit 220ms var(--ease-spring) both;
+  pointer-events: none;
+}
+
+.submenu-text-enter {
+  animation: verticalTextEnter 280ms var(--ease-out-expo) 45ms both;
+}
+
+@media (max-width: 767px) {
+  .submenu-content-swap {
+    animation: submenuContentSwap 260ms var(--ease-out-expo) both;
+  }
+
+  /* Subtle nested scroll container polish (mobile only) */
+  .page-nested-scroll {
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* Keep submenu row controls steady without jumping on hover */
+@media (hover: hover) and (pointer: fine) {
+  .submenu-trigger-reset:hover,
+  .submenu-icon-btn:hover,
+  .submenu-option-btn:hover {
+    transform: none !important;
+  }
+}
+.submenu-trigger-reset:active,
+.submenu-option-btn:active {
+  transform: scale(0.992) !important;
+}
+.submenu-icon-btn:active {
+  transform: scale(0.94) !important;
+}
+
 /* Interactive Table Rows & Clickable List Rows */
 .interactive-row {
   position: relative;
@@ -761,6 +863,14 @@
 }
 
 @media print {
+  html,
+  body,
+  .page-shell,
+  .page-nested-scroll {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
   body {
     background: #FFFFFF !important;
     color: #000000 !important;
