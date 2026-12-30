@@ -1,4 +1,5 @@
 import React, {useEffect} from 'react';
+import {createPortal} from 'react-dom';
 import {
   CalendarPlus,
   Edit3,
@@ -83,7 +84,9 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <>
       {open && (
         <div
@@ -93,7 +96,7 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
         />
       )}
 
-      <div className="fixed bottom-24 right-4 md:bottom-6 md:right-6 z-50 flex flex-col items-end gap-2.5 no-print">
+      <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 md:bottom-6 md:right-6 z-50 flex flex-col items-end gap-2.5 no-print">
         {open && (
           <div
             role="menu"
@@ -136,10 +139,10 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label={open ? 'Tutup menu kelola tagihan' : 'Buka menu tambah dan kelola tagihan'}
-          className={`fab-trigger relative flex h-14 w-14 items-center justify-center rounded-full shadow-lg border cursor-pointer transition-all duration-200 ${
+          className={`fab-trigger relative flex h-14 w-14 items-center justify-center rounded-full shadow-xl border cursor-pointer transition-all duration-200 ${
             open
-              ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] border-[var(--border-strong)] shadow-xl'
-              : 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-white/15 hover:shadow-xl active:scale-95'
+              ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] border-[var(--border-strong)] scale-105'
+              : 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)] border-white/20 hover:scale-105 active:scale-95'
           }`}
         >
           <Plus
@@ -149,6 +152,7 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
           />
         </button>
       </div>
-    </>
+    </>,
+    document.body
   );
 };
