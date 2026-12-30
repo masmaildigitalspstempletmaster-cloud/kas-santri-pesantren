@@ -53,6 +53,8 @@ import {
 } from '../lib/format';
 import {isSupabaseConfigured} from '../lib/supabase';
 import {createSupabaseAuthMember} from '../lib/supabaseSync';
+import {evaluateEmergencyEditApproval} from '../lib/automationHelpers';
+import {SmoothHeight} from './SmoothMotion';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
@@ -645,7 +647,8 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
         ]}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <SmoothHeight>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-swap-enter">
         {visibleAccounts.map((a) => (
           <div key={a.id} className="bento-card p-5 space-y-1">
             <div className="flex items-center justify-between">
@@ -659,7 +662,8 @@ export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             {a.accountNumber && <div className="font-mono text-[11px] text-[var(--text-muted)]">{a.bankName} · {a.accountNumber}</div>}
           </div>
         ))}
-      </div>
+        </div>
+      </SmoothHeight>
 
       {myAccount && user.role !== 'pimpinan' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1276,8 +1280,12 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
    5. PUSAT PERSETUJUAN ADMIN
    ========================================================================== */
 export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+  const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
+  const canApproveEmergency = user.role === 'pimpinan' || user.role === 'petugas';
   const pendingCancels = state.cancellations.filter((c) => c.status === 'menunggu');
+  const emergencyRequests = state.emergencyEditRequests ?? [];
+  const pendingEmergencies = emergencyRequests.filter((r) => r.status !== 'selesai' && r.status !== 'dibatalkan');
 
   const reviewCancel = (id: string, approve: boolean) => {
     if (!isAdmin) return;
@@ -1309,18 +1317,111 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
     }, approve ? 'Pembatalan disetujui; alokasi tagihan dipulihkan.' : 'Pengajuan pembatalan ditolak.');
   };
 
+  const approveEmergencyEdit = (reqId: string) => {
+    if (!canApproveEmergency) return;
+    const target = emergencyRequests.find((r) => r.id === reqId);
+    if (!target) return;
+    if (target.approvals.some((a) => a.approverId === user.id)) {
+      notify('Anda sudah memberikan persetujuan untuk permintaan ini.', 'info');
+      return;
+    }
+    onUpdate((prev) => {
+      const list = prev.emergencyEditRequests ?? [];
+      const nextList = list.map((r) => {
+        if (r.id !== reqId) return r;
+        const approvals = [
+          ...r.approvals,
+          {
+            approverId: user.id,
+            approverName: user.fullName,
+            approverRole: user.role,
+            approvedAt: new Date().toISOString(),
+          },
+        ];
+        const evalRes = evaluateEmergencyEditApproval({
+          request: {approvals},
+          users: prev.users,
+        });
+        return {
+          ...r,
+          approvals,
+          status: evalRes.isReadyToExecute ? ('siap_eksekusi' as const) : ('menunggu_persetujuan' as const),
+        };
+      });
+      return {
+        ...prev,
+        emergencyEditRequests: nextList,
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'SETUJUI_KOREKSI_DARURAT',
+            entityTable: 'automation_emergency_requests',
+            summary: `Menyetujui koreksi darurat "${target.targetName}" (${formatIDR(target.proposedAmount)})`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
+      };
+    }, `Persetujuan Anda untuk koreksi "${target.targetName}" berhasil dicatat.`);
+  };
+
+  const executeEmergencyEdit = (reqId: string) => {
+    if (!isAdmin) return;
+    const req = emergencyRequests.find((r) => r.id === reqId);
+    if (!req) return;
+    const evalRes = evaluateEmergencyEditApproval({request: req, users: state.users});
+    if (!evalRes.isReadyToExecute) {
+      notify(`Belum dapat dieksekusi. ${evalRes.missingSummary}`, 'error');
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    onUpdate((prev) => ({
+      ...prev,
+      monthlyRules:
+        req.targetType === 'monthly_rule'
+          ? prev.monthlyRules.map((m) =>
+              m.id === req.targetId ? {...m, amount: req.proposedAmount} : m
+            )
+          : prev.monthlyRules,
+      catalog:
+        req.targetType === 'bill_catalog'
+          ? prev.catalog.map((c) =>
+              c.id === req.targetId ? {...c, defaultAmount: req.proposedAmount} : c
+            )
+          : prev.catalog,
+      emergencyEditRequests: (prev.emergencyEditRequests ?? []).map((r) =>
+        r.id === reqId ? {...r, status: 'selesai' as const, executedAt: nowIso} : r
+      ),
+      auditLogs: [
+        {
+          id: makeId('au'),
+          actorName: user.fullName,
+          actorRole: user.role,
+          action: 'EKSEKUSI_KOREKSI_DARURAT',
+          entityTable: req.targetType === 'monthly_rule' ? 'monthly_billing_rules' : 'bill_catalog',
+          summary: `Mengeksekusi koreksi darurat "${req.targetName}" (${formatIDR(req.currentAmount)} → ${formatIDR(req.proposedAmount)}) setelah persetujuan lengkap`,
+          createdAt: nowIso,
+        },
+        ...prev.auditLogs,
+      ],
+    }), `Koreksi darurat "${req.targetName}" selesai diterapkan menjadi ${formatIDR(req.proposedAmount)}.`);
+  };
+
   return (
     <div className="space-y-4 lg:space-y-5">
       <PageInfoCard
         icon={<ShieldCheck className="h-6 w-6" />}
         title="Pusat Persetujuan"
-        description="Kelola pengajuan pembatalan transaksi, konfirmasi setoran, dan proses persetujuan reset aplikasi."
+        description="Kelola pengajuan pembatalan transaksi, persetujuan koreksi darurat tagihan otomatis, dan konfirmasi setoran."
         stats={[
           {label: 'Pembatalan Menunggu', value: pendingCancels.length, tone: 'coral', icon: <ShieldAlert className="h-4 w-4" />},
+          {label: 'Koreksi Darurat', value: pendingEmergencies.length, tone: 'amber', icon: <Lock className="h-4 w-4" />},
           {
             label: 'Setoran Menunggu',
             value: state.handovers.filter((h) => h.status === 'menunggu').length,
-            tone: 'amber',
+            tone: 'mint',
             icon: <RefreshCw className="h-4 w-4" />,
           },
           {
@@ -1331,6 +1432,89 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
           },
         ]}
       />
+
+      {/* B.7: Koreksi Darurat Aturan Otomatis */}
+      <SmoothHeight>
+        <div className="bento-card p-5 space-y-3 content-swap-enter">
+          <div>
+            <h2 className="font-display text-base font-bold flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-[var(--accent-amber)]" />
+              Koreksi Darurat Aturan Tagihan Otomatis
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Wajib disetujui <strong>semua Pimpinan aktif</strong> dan minimal <strong>2 Petugas aktif berbeda</strong> sebelum Admin dapat mengeksekusi perubahan nominal.
+            </p>
+          </div>
+          {emergencyRequests.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)]/60 p-4 text-center text-xs text-[var(--text-muted)]">
+              Belum ada pengajuan koreksi darurat.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {emergencyRequests.map((req) => {
+                const evalRes = evaluateEmergencyEditApproval({request: req, users: state.users});
+                const alreadyApproved = req.approvals.some((a) => a.approverId === user.id);
+                const isDone = req.status === 'selesai' || req.status === 'dibatalkan';
+                return (
+                  <div key={req.id} className="py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
+                    <div className="space-y-1 min-w-0">
+                      <div className="font-bold text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+                        <span>{req.targetName}</span>
+                        <span className="font-mono text-[11px] rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[var(--text-secondary)]">
+                          {formatIDR(req.currentAmount)} → {formatIDR(req.proposedAmount)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                            req.status === 'selesai'
+                              ? 'bg-[var(--accent-mint)]/15 text-[var(--accent-mint)]'
+                              : evalRes.isReadyToExecute
+                              ? 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                              : 'bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]'
+                          }`}
+                        >
+                          {req.status === 'selesai'
+                            ? 'Selesai'
+                            : evalRes.isReadyToExecute
+                            ? 'Siap Dieksekusi'
+                            : 'Menunggu Persetujuan'}
+                        </span>
+                      </div>
+                      <p className="text-[var(--text-secondary)]">Alasan: {req.reason} · Diajukan {req.requestedByName}</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Pimpinan: <strong>{evalRes.approvedPimpinanIds.length}/{evalRes.requiredPimpinanCount}</strong> · Petugas: <strong>{evalRes.approvedPetugasIds.length}/{evalRes.requiredPetugasCount}</strong>
+                        {!isDone && ` — ${evalRes.missingSummary}`}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {!isDone && canApproveEmergency && (
+                        <MagneticButton
+                          size="sm"
+                          variant={alreadyApproved ? 'ghost' : 'mint'}
+                          disabled={alreadyApproved}
+                          onClick={() => approveEmergencyEdit(req.id)}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          {alreadyApproved ? 'Sudah Disetujui' : 'Setujui Koreksi'}
+                        </MagneticButton>
+                      )}
+                      {!isDone && isAdmin && (
+                        <MagneticButton
+                          size="sm"
+                          variant="primary"
+                          disabled={!evalRes.isReadyToExecute}
+                          onClick={() => executeEmergencyEdit(req.id)}
+                        >
+                          Eksekusi Perubahan
+                        </MagneticButton>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </SmoothHeight>
 
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {state.cancellations.length === 0 ? (
