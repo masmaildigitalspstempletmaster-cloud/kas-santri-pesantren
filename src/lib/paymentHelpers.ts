@@ -15,6 +15,8 @@ export interface RpcEstimatedBillInput {
   period_month: string;
   amount: number;
   due_date: string;
+  is_estimate?: boolean;
+  concession_amount?: number;
 }
 
 export interface RpcPaymentPayload {
