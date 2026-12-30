@@ -1622,7 +1622,7 @@ const AppShell: React.FC = () => {
 
           {groupedMenus.map(([group, entries]) => (
             <div key={group} className="space-y-2">
-              <div className="text-[11px] font-semibold text-[var(--text-muted)] px-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] px-1">
                 {group}
               </div>
               <div className="grid grid-cols-2 gap-2">
