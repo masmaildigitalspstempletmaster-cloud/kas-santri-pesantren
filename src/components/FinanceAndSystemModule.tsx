@@ -1116,7 +1116,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
         </div>
       }
       mobileFilterBar={
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-2.5 backdrop-blur-xl space-y-2">
+        <div className="space-y-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {([
               {id: 'semua', label: 'Semua'},
@@ -1129,7 +1129,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
                 key={p.id}
                 type="button"
                 onClick={() => applyPreset(p.id)}
-                className="submenu-trigger-reset shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer"
+                className="submenu-trigger-reset shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 h-8 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer"
               >
                 {p.label}
               </button>
@@ -1138,57 +1138,63 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="submenu-trigger-reset shrink-0 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-danger-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
+                className="submenu-trigger-reset shrink-0 inline-flex items-center gap-1 rounded-xl bg-[var(--accent-danger-soft)] px-2.5 h-8 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" /> Reset
               </button>
             )}
           </div>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            <CompactFilterSelect
-              ariaLabel="Jenis Laporan"
-              value={reportType}
-              onChange={(v) => setReportType(v)}
-              activeWhen={() => false}
-              options={REPORT_TYPE_OPTIONS}
-            />
+            <div className="shrink-0 min-w-[148px] flex">
+              <CompactFilterSelect
+                ariaLabel="Jenis Laporan"
+                value={reportType}
+                onChange={(v) => setReportType(v)}
+                activeWhen={() => false}
+                options={REPORT_TYPE_OPTIONS}
+              />
+            </div>
             <input
               type="date"
               aria-label="Tanggal Awal"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
+              className="h-9 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
             />
             <input
               type="date"
               aria-label="Tanggal Akhir"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-8 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
+              className="h-9 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
             />
             {!(reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran') && (
-              <CompactFilterSelect
-                ariaLabel="Filter Nama Santri"
-                value={studentFilter}
-                onChange={setStudentFilter}
-                activeWhen={(v) => Boolean(v)}
-                options={[
-                  {id: '', label: 'Semua Santri'},
-                  ...state.students.map((s) => ({id: s.id, label: `${s.fullName} (${s.nis})`})),
-                ]}
-              />
+              <div className="shrink-0 min-w-[140px] flex">
+                <CompactFilterSelect
+                  ariaLabel="Filter Nama Santri"
+                  value={studentFilter}
+                  onChange={setStudentFilter}
+                  activeWhen={(v) => Boolean(v)}
+                  options={[
+                    {id: '', label: 'Semua Santri'},
+                    ...state.students.map((s) => ({id: s.id, label: `${s.fullName} (${s.nis})`})),
+                  ]}
+                />
+              </div>
             )}
             {reportType !== 'tunggakan' && (
-              <CompactFilterSelect
-                ariaLabel="Filter Petugas"
-                value={officerFilter}
-                onChange={setOfficerFilter}
-                activeWhen={(v) => Boolean(v)}
-                options={[
-                  {id: '', label: 'Semua Petugas'},
-                  ...officerOptions.map((name) => ({id: name, label: name})),
-                ]}
-              />
+              <div className="shrink-0 min-w-[140px] flex">
+                <CompactFilterSelect
+                  ariaLabel="Filter Petugas"
+                  value={officerFilter}
+                  onChange={setOfficerFilter}
+                  activeWhen={(v) => Boolean(v)}
+                  options={[
+                    {id: '', label: 'Semua Petugas'},
+                    ...officerOptions.map((name) => ({id: name, label: name})),
+                  ]}
+                />
+              </div>
             )}
           </div>
         </div>
