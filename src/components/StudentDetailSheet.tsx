@@ -5,6 +5,7 @@ import {
   Percent,
   QrCode,
   Receipt,
+  Sparkles,
   UserRound,
 } from 'lucide-react';
 import type {AppStateSnapshot, Student, UserProfile} from '../types';
@@ -15,6 +16,7 @@ import {
   getBillRemaining,
   isBillOverdue,
 } from '../lib/format';
+import {formatDisplayBillTitle, isBillEstimateStatus} from '../lib/automationHelpers';
 import {
   BottomSheet,
   DepositAmanahIcon,
@@ -239,11 +241,18 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                     ) : (
                       selectedBills.map((b) => {
                         const rem = getBillRemaining(b);
+                        const stillEst = isBillEstimateStatus(b, state.monthlyRules);
+                        const displayTitle = formatDisplayBillTitle(b.title, stillEst);
                         return (
                           <div key={b.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
                             <div className="min-w-0">
-                              <div className="font-medium text-[var(--text-primary)] truncate">
-                                {b.title} {b.periodMonth ? `· ${b.periodMonth}` : ''}
+                              <div className="font-medium text-[var(--text-primary)] flex items-center gap-1.5 flex-wrap">
+                                <span className="truncate">{displayTitle} {b.periodMonth ? `· ${b.periodMonth}` : ''}</span>
+                                {stillEst && (
+                                  <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)] shrink-0">
+                                    <Sparkles className="h-2.5 w-2.5" /> Estimasi
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[var(--text-muted)] mt-0.5">
                                 Jatuh tempo {b.dueDate}
