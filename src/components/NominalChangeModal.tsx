@@ -253,6 +253,8 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
           ]}
         />
 
+        <div className="min-h-[410px] sm:min-h-[380px] flex flex-col justify-between gap-4">
+        <div className="space-y-4">
         {formError && (
           <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
@@ -493,6 +495,7 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
           <p className="py-6 text-center text-[var(--text-muted)]">Belum ada katalog tagihan nonbulanan.</p>
         )}
 
+        </div>
         <div className="pt-2 flex justify-end gap-2">
           <MagneticButton type="button" variant="ghost" onClick={onClose}>
             Batal
@@ -508,6 +511,7 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
           >
             Simpan Perubahan Nominal
           </MagneticButton>
+        </div>
         </div>
       </form>
     </BottomSheet>
