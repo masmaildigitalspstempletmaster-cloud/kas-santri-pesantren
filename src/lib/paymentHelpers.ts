@@ -489,18 +489,19 @@ export function canPublishMonthlyRule(params: {
 
 export interface CatalogValidationResult {
   valid: boolean;
-  field?: 'name' | 'code' | 'defaultAmount';
+  field?: 'name' | 'code' | 'defaultAmount' | 'createdDate';
   message?: string;
 }
 
 /**
- * Validasi formulir Tambah Katalog Tagihan Nonbulanan (A.8):
+ * Validasi formulir Tambah Katalog Tagihan Nonbulanan:
  * Semua kolom wajib diisi kecuali Catatan Katalog.
  */
 export function validateNonMonthlyCatalogForm(params: {
   name: string;
   code: string;
   defaultAmount: string;
+  createdDate?: string;
 }): CatalogValidationResult {
   if (!params.name.trim()) {
     return {valid: false, field: 'name', message: 'Nama item katalog wajib diisi terlebih dahulu.'};
@@ -511,6 +512,9 @@ export function validateNonMonthlyCatalogForm(params: {
   const amt = Number(params.defaultAmount);
   if (!params.defaultAmount.trim() || !Number.isFinite(amt) || amt <= 0) {
     return {valid: false, field: 'defaultAmount', message: 'Nominal default wajib diisi lebih dari Rp 0.'};
+  }
+  if (params.createdDate !== undefined && !params.createdDate.trim()) {
+    return {valid: false, field: 'createdDate', message: 'Tanggal dibuat katalog wajib diisi.'};
   }
   return {valid: true};
 }
