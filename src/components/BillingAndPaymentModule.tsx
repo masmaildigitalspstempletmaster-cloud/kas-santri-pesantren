@@ -103,6 +103,8 @@ import {
   type MonthlyNominalSubmitPayload,
 } from './NominalChangeModal';
 import {buildMultiMonthEntries, MultiMonthPaymentPanel} from './MultiMonthPaymentPanel';
+import {FloatingActionButton} from './ReusableFab';
+import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
 
 export interface RecordPaymentInput {
   studentId: string;
@@ -146,7 +148,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   // Filter daftar tagihan
   const [billSearch, setBillSearch] = useState('');
-  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas' | 'arsip'>('all');
+  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas' | 'terkunci' | 'arsip'>('all');
   const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
 
   // Form tagihan satuan manual & semua modal aksi dari tombol + kanan bawah (A.9)
@@ -190,7 +192,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   // Filter data aturan tagihan bulanan (A.3 & A.4)
   const [mListSearch, setMListSearch] = useState('');
-  const [mListStatus, setMListStatus] = useState<'all' | 'aktif' | 'arsip'>('all');
+  const [mListStatus, setMListStatus] = useState<'all' | 'aktif' | 'terkunci' | 'arsip'>('all');
 
   // Form tambah katalog tagihan nonbulanan (A.8, A.9, B.12–B.14)
   const [newCatName, setNewCatName] = useState('');
@@ -222,7 +224,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   // Filter daftar tagihan nonbulanan (A.3 & A.12)
   const [nbListSearch, setNbListSearch] = useState('');
-  const [nbListStatus, setNbListStatus] = useState<'all' | 'aktif' | 'arsip'>('all');
+  const [nbListStatus, setNbListStatus] = useState<'all' | 'aktif' | 'terkunci' | 'arsip'>('all');
 
   // Form perubahan nominal (pratinjau dampak -> deposit & keringanan % terbaru)
   const [ruleId, setRuleId] = useState(state.monthlyRules[0]?.id ?? '');
@@ -266,6 +268,19 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
 
+  const todayWIB = useMemo(() => getTodayWIBISO(), []);
+  const lockedMonthlyRuleIds = useMemo(
+    () => new Set(state.monthlyRules.filter((r) => isMonthlyRuleAutoLocked(r, todayWIB)).map((r) => r.id)),
+    [state.monthlyRules, todayWIB]
+  );
+  const lockedCatalogIds = useMemo(
+    () => new Set(state.catalog.filter((c) => isCatalogAutoLocked(c, todayWIB)).map((c) => c.id)),
+    [state.catalog, todayWIB]
+  );
+
+  const isBillLocked = (b: Bill) =>
+    Boolean((b.monthlyRuleId && lockedMonthlyRuleIds.has(b.monthlyRuleId)) || (b.catalogId && lockedCatalogIds.has(b.catalogId)));
+
   const filteredBills = useMemo(() => {
     const q = billSearch.trim().toLowerCase();
     return state.bills.filter((b) => {
@@ -279,6 +294,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       if (billStatusFilter === 'belum_lunas' && b.status !== 'belum_lunas') return false;
       if (billStatusFilter === 'sebagian' && b.status !== 'sebagian') return false;
       if (billStatusFilter === 'lunas' && b.status !== 'lunas') return false;
+      if (billStatusFilter === 'terkunci' && !isBillLocked(b)) return false;
       if (!q) return true;
       const st = studentMap.get(b.studentId);
       return (
@@ -289,7 +305,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         (st?.nik ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap]);
+  }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap, lockedMonthlyRuleIds, lockedCatalogIds]);
 
   const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
   const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
@@ -299,6 +315,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
     return state.monthlyRules.filter((r) => {
       if (mListStatus === 'aktif' && !r.isActive) return false;
       if (mListStatus === 'arsip' && r.isActive) return false;
+      if (mListStatus === 'terkunci' && !isMonthlyRuleAutoLocked(r, todayWIB)) return false;
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -306,13 +323,14 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         (r.notes ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.monthlyRules, mListSearch, mListStatus]);
+  }, [state.monthlyRules, mListSearch, mListStatus, todayWIB]);
 
   const filteredCatalogItems = useMemo(() => {
     const q = nbListSearch.trim().toLowerCase();
     return state.catalog.filter((c) => {
       if (nbListStatus === 'aktif' && !c.isActive) return false;
       if (nbListStatus === 'arsip' && c.isActive) return false;
+      if (nbListStatus === 'terkunci' && !isCatalogAutoLocked(c, todayWIB)) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -320,8 +338,14 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         (c.notes ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.catalog, nbListSearch, nbListStatus]);
+  }, [state.catalog, nbListSearch, nbListStatus, todayWIB]);
 
+  const lockedBillCount = useMemo(
+    () => state.bills.filter((b) => b.status !== 'batal' && isBillLocked(b)).length,
+    [state.bills, lockedMonthlyRuleIds, lockedCatalogIds]
+  );
+  const lockedRuleCount = lockedMonthlyRuleIds.size;
+  const lockedCatalogCount = lockedCatalogIds.size;
   const activeCatalogCount = useMemo(() => state.catalog.filter((c) => c.isActive).length, [state.catalog]);
   const archivedCatalogCount = useMemo(() => state.catalog.filter((c) => !c.isActive).length, [state.catalog]);
   const activeRuleCount = useMemo(() => state.monthlyRules.filter((r) => r.isActive).length, [state.monthlyRules]);
@@ -1467,6 +1491,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 {id: 'sebagian', label: 'Sebagian'},
                 {id: 'tunggakan', label: 'Tunggakan'},
                 {id: 'lunas', label: 'Lunas'},
+                {id: 'terkunci', label: `Terkunci Otomatis (${lockedBillCount})`},
                 {id: 'arsip', label: `Arsip (${archivedBillCount})`},
               ]}
             />
@@ -1489,6 +1514,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               options={[
                 {id: 'all', label: `Semua (${state.monthlyRules.length})`},
                 {id: 'aktif', label: `Aktif (${activeRuleCount})`},
+                {id: 'terkunci', label: `Terkunci Otomatis (${lockedRuleCount})`},
                 {id: 'arsip', label: `Arsip (${archivedRuleCount})`},
               ]}
             />
@@ -1527,6 +1553,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               options={[
                 {id: 'all', label: `Semua (${state.catalog.length})`},
                 {id: 'aktif', label: `Aktif (${activeCatalogCount})`},
+                {id: 'terkunci', label: `Terkunci Otomatis (${lockedCatalogCount})`},
                 {id: 'arsip', label: `Arsip (${archivedCatalogCount})`},
               ]}
             />
@@ -1598,6 +1625,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                   {id: 'sebagian', label: 'Sebagian'},
                   {id: 'tunggakan', label: 'Tunggakan'},
                   {id: 'lunas', label: 'Lunas'},
+                  {id: 'terkunci', label: 'Terkunci Otomatis', badge: lockedBillCount},
                   {id: 'arsip', label: 'Arsip', badge: archivedBillCount},
                 ]}
               />
@@ -1924,6 +1952,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 options={[
                   {id: 'all', label: 'Semua', badge: state.monthlyRules.length},
                   {id: 'aktif', label: 'Aktif', badge: activeRuleCount},
+                  {id: 'terkunci', label: 'Terkunci Otomatis', badge: lockedRuleCount},
                   {id: 'arsip', label: 'Arsip (Nonaktif)', badge: archivedRuleCount},
                 ]}
               />
@@ -2197,6 +2226,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 options={[
                   {id: 'all', label: 'Semua', badge: state.catalog.length},
                   {id: 'aktif', label: 'Aktif', badge: activeCatalogCount},
+                  {id: 'terkunci', label: 'Terkunci Otomatis', badge: lockedCatalogCount},
                   {id: 'arsip', label: 'Arsip (Nonaktif)', badge: archivedCatalogCount},
                 ]}
               />
@@ -3353,6 +3383,13 @@ interface ConcessionTargetOption {
   amount: number;
 }
 
+const QUICK_CONCESSION_REASONS = [
+  'Yatim / Dhuafa',
+  'Saudara Kandung',
+  'Daftar Akhir Bulan',
+  'Prestasi',
+];
+
 export const KeringananPage: React.FC<ModuleProps> = ({
   state,
   user,
@@ -3362,9 +3399,14 @@ export const KeringananPage: React.FC<ModuleProps> = ({
 }) => {
   const isAdmin = user.role === 'admin';
   const {notify} = useActionFeedback();
+  const {inspectStudent} = useQuickEntity();
   const todayISO = useMemo(() => getLocalTodayISO(), []);
 
-  // Tampilan awal: semua kolom kosong (kecuali jika dibuka dari tombol "Tambahkan Keringanan" di Detail Santri)
+  const [tab, setTab] = useState<'daftar' | 'satuan' | 'massal'>(() =>
+    preselectedConcessionStudentId && isAdmin ? 'satuan' : 'daftar'
+  );
+
+  // --- Form Keringanan Satuan ---
   const [studentId, setStudentId] = useState(
     () =>
       preselectedConcessionStudentId && state.students.some((s) => s.id === preselectedConcessionStudentId)
@@ -3377,17 +3419,31 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [notes, setNotes] = useState('');
-
   const [warningField, setWarningField] = useState<
     'student' | 'target' | 'type' | 'value' | 'startDate' | 'endDate' | 'notes' | null
   >(null);
+
+  // --- Form Keringanan Massal (E.1, E.3–E.6, Idea #1) ---
+  const [bulkClassIds, setBulkClassIds] = useState<string[]>([]);
+  const [bulkRoomIds, setBulkRoomIds] = useState<string[]>([]);
+  const [bulkTargetKey, setBulkTargetKey] = useState('');
+  const [bulkType, setBulkType] = useState<ConcessionType>('persentase');
+  const [bulkVal, setBulkVal] = useState('');
+  const [bulkStartDate, setBulkStartDate] = useState(todayISO);
+  const [bulkEndDate, setBulkEndDate] = useState('');
+  const [bulkNotes, setBulkNotes] = useState('');
+  const [bulkExcludedIds, setBulkExcludedIds] = useState<Record<string, boolean>>({});
+  const [bulkSkipDuplicates, setBulkSkipDuplicates] = useState(true);
+  const [bulkError, setBulkError] = useState('');
+
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
   const [detailStudent, setDetailStudent] = useState<Student | null>(null);
 
-  // Filter tabel data keringanan santri
+  // Filter tabel Daftar Keringanan (termasuk filter Sumber: Satuan / Massal — E.2)
   const [tableSearch, setTableSearch] = useState('');
   const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'aktif' | 'nonaktif'>('all');
   const [tableCategoryFilter, setTableCategoryFilter] = useState<'all' | 'bulanan' | 'nonbulanan'>('all');
+  const [tableSourceFilter, setTableSourceFilter] = useState<'all' | 'satuan' | 'massal'>('all');
 
   const studentCardRef = useRef<HTMLDivElement>(null);
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -3399,9 +3455,10 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       setStartDate('');
       setEndDate('');
       setWarningField(null);
+      if (isAdmin) setTab('satuan');
       onConsumePreselectedConcessionStudent?.();
     }
-  }, [preselectedConcessionStudentId, state.students, onConsumePreselectedConcessionStudent]);
+  }, [preselectedConcessionStudentId, state.students, isAdmin, onConsumePreselectedConcessionStudent]);
 
   useEffect(() => {
     if (!warningField) return;
@@ -3410,20 +3467,22 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   }, [warningField]);
 
   const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
+  const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
   const selectedStudent = studentId ? studentMap.get(studentId) ?? null : null;
 
-  // Pilihan jenis tagihan = semua tagihan bulanan + nonbulanan katalog yang wajib dibayar santri terpilih
+  // Pilihan jenis tagihan satuan (mendukung santri aktif maupun arsip)
   const availableTargets = useMemo<ConcessionTargetOption[]>(() => {
     if (!selectedStudent) return [];
     const items: ConcessionTargetOption[] = [];
     const seenMonthly = new Set<string>();
     const seenCatalog = new Set<string>();
 
-    // 1. Aturan bulanan aktif yang sesuai sasaran santri terpilih
     for (const r of state.monthlyRules) {
       if (
         r.isActive &&
-        matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, selectedStudent)
+        (selectedStudent.status !== 'aktif' ||
+          matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, selectedStudent))
       ) {
         if (!seenMonthly.has(r.id)) {
           seenMonthly.add(r.id);
@@ -3438,7 +3497,6 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       }
     }
 
-    // 2. Tagihan bulanan & nonbulanan katalog milik santri terpilih yang sudah terbit (belum batal)
     for (const b of state.bills) {
       if (b.studentId !== selectedStudent.id || b.status === 'batal') continue;
       if (b.category === 'bulanan' && b.monthlyRuleId && !seenMonthly.has(b.monthlyRuleId)) {
@@ -3469,7 +3527,64 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     return items;
   }, [selectedStudent, state.monthlyRules, state.bills, state.catalog]);
 
-  // Reset jenis tagihan bila santri berubah dan opsi sebelumnya tidak tersedia
+  // Pilihan jenis tagihan massal (seluruh aturan bulanan aktif + katalog nonbulanan aktif)
+  const bulkTargetOptions = useMemo<ConcessionTargetOption[]>(() => {
+    const items: ConcessionTargetOption[] = [];
+    for (const r of state.monthlyRules) {
+      if (!r.isActive) continue;
+      items.push({
+        key: `monthly:${r.id}`,
+        billCategory: 'bulanan',
+        monthlyRuleId: r.id,
+        label: `${r.name} (Bulanan · ${formatIDR(r.amount)})`,
+        amount: r.amount,
+      });
+    }
+    for (const c of state.catalog) {
+      if (!c.isActive) continue;
+      items.push({
+        key: `catalog:${c.id}`,
+        billCategory: 'nonbulanan',
+        catalogId: c.id,
+        label: `${c.name} (Nonbulanan · ${formatIDR(c.defaultAmount)})`,
+        amount: c.defaultAmount,
+      });
+    }
+    return items;
+  }, [state.monthlyRules, state.catalog]);
+
+  const selectedSingleTarget = availableTargets.find((t) => t.key === targetKey) ?? null;
+  const selectedBulkTarget = bulkTargetOptions.find((t) => t.key === bulkTargetKey) ?? null;
+
+  // Hitung santri sasaran Keringanan Massal: OR di dalam Kelas, OR di dalam Kamar, AND bila keduanya dipilih (hanya santri aktif)
+  const bulkMatchedStudents = useMemo(() => {
+    if (bulkClassIds.length === 0 && bulkRoomIds.length === 0) return [];
+    return state.students.filter((s) =>
+      matchesStudentTarget(false, bulkClassIds, bulkRoomIds, s)
+    );
+  }, [state.students, bulkClassIds, bulkRoomIds]);
+
+  const duplicateStudentIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!selectedBulkTarget) return set;
+    for (const c of state.concessions) {
+      if (!c.isActive || !c.studentId) continue;
+      const sameMonthly = selectedBulkTarget.monthlyRuleId && c.monthlyRuleId === selectedBulkTarget.monthlyRuleId;
+      const sameCatalog = selectedBulkTarget.catalogId && c.catalogId === selectedBulkTarget.catalogId;
+      if (sameMonthly || sameCatalog) set.add(c.studentId);
+    }
+    return set;
+  }, [state.concessions, selectedBulkTarget]);
+
+  const bulkFinalStudents = useMemo(() => {
+    return bulkMatchedStudents.filter((s) => {
+      if (bulkExcludedIds[s.id]) return false;
+      if (bulkSkipDuplicates && duplicateStudentIdSet.has(s.id)) return false;
+      return true;
+    });
+  }, [bulkMatchedStudents, bulkExcludedIds, bulkSkipDuplicates, duplicateStudentIdSet]);
+
+  // Reset pilihan bila santri berubah
   useEffect(() => {
     if (targetKey && !availableTargets.some((t) => t.key === targetKey)) {
       setTargetKey('');
@@ -3477,6 +3592,28 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       setEndDate('');
     }
   }, [availableTargets, targetKey]);
+
+  const computePreview = (base: number, type: '' | ConcessionType, rawVal: string) => {
+    const n = Number(rawVal) || 0;
+    if (!base || !type || n <= 0) return null;
+    const clamped = type === 'persentase' ? Math.min(n, 100) : Math.min(n, base);
+    const discount =
+      type === 'persentase' ? Math.min(Math.round(base * (clamped / 100)), base) : Math.min(clamped, base);
+    return {original: base, discount, net: Math.max(base - discount, 0)};
+  };
+
+  const singlePreview = selectedSingleTarget ? computePreview(selectedSingleTarget.amount, conType, val) : null;
+  const bulkPreview = selectedBulkTarget ? computePreview(selectedBulkTarget.amount, bulkType, bulkVal) : null;
+
+  const toggleClassChip = (id: string) => {
+    setBulkClassIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setBulkError('');
+  };
+
+  const toggleRoomChip = (id: string) => {
+    setBulkRoomIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setBulkError('');
+  };
 
   const addConcession = (e: React.FormEvent) => {
     e.preventDefault();
@@ -3526,15 +3663,16 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         endDate: endDate || undefined,
         isActive: true,
         notes: notes.trim(),
+        sourceType: 'satuan' as const,
       };
 
       const nextConcessions = [
         newRule,
-        ...prev.concessions.filter((c) => {
-          if (c.studentId !== selectedStudent.id || !c.isActive) return true;
-          if (chosenTarget.monthlyRuleId && c.monthlyRuleId === chosenTarget.monthlyRuleId) return false;
-          if (chosenTarget.catalogId && c.catalogId === chosenTarget.catalogId) return false;
-          return true;
+        ...prev.concessions.map((c) => {
+          if (c.studentId !== selectedStudent.id || !c.isActive) return c;
+          if (chosenTarget.monthlyRuleId && c.monthlyRuleId === chosenTarget.monthlyRuleId) return {...c, isActive: false};
+          if (chosenTarget.catalogId && c.catalogId === chosenTarget.catalogId) return {...c, isActive: false};
+          return c;
         }),
       ];
 
@@ -3563,9 +3701,8 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         concessions: nextConcessions,
         bills: nextBills,
       };
-    }, 'Keringanan berhasil disimpan dan diterapkan sesuai masa berlaku.');
+    }, 'Keringanan satuan berhasil disimpan dan diterapkan sesuai masa berlaku.');
 
-    // Kembalikan seluruh kolom ke keadaan kosong
     setStudentId('');
     setTargetKey('');
     setConType('');
@@ -3574,6 +3711,122 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     setEndDate('');
     setNotes('');
     setWarningField(null);
+    setTab('daftar');
+  };
+
+  const addBulkConcession = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    setBulkError('');
+
+    if (bulkClassIds.length === 0 && bulkRoomIds.length === 0) {
+      setBulkError('Pilih minimal satu Kelas atau Kamar sasaran.');
+      return;
+    }
+    if (!selectedBulkTarget) {
+      setBulkError('Pilih jenis tagihan yang akan diberikan keringanan.');
+      return;
+    }
+    const numVal = Number(bulkVal) || 0;
+    if (numVal <= 0) {
+      setBulkError('Nilai potongan harus lebih dari 0.');
+      return;
+    }
+    if (bulkType === 'persentase' && numVal > 100) {
+      setBulkError('Potongan persentase maksimal 100%.');
+      return;
+    }
+    if (!bulkStartDate) {
+      setBulkError('Tanggal mulai berlaku wajib diisi.');
+      return;
+    }
+    if (bulkEndDate && bulkEndDate < bulkStartDate) {
+      setBulkError('Batas akhir tidak boleh lebih awal dari tanggal mulai.');
+      return;
+    }
+    if (!bulkNotes.trim()) {
+      setBulkError('Alasan / keterangan keringanan massal wajib diisi.');
+      return;
+    }
+    if (bulkFinalStudents.length === 0) {
+      setBulkError('Tidak ada santri terpilih yang akan menerima keringanan.');
+      return;
+    }
+
+    const clampedVal =
+      bulkType === 'persentase'
+        ? Math.min(numVal, 100)
+        : Math.min(numVal, selectedBulkTarget.amount || numVal);
+    const batchId = makeId('cbat');
+    const billNameClean = selectedBulkTarget.label.replace(/\s*\((Bulanan|Nonbulanan).*$/, '').trim();
+    const targetIds = new Set(bulkFinalStudents.map((s) => s.id));
+
+    onUpdate((prev) => {
+      const created = bulkFinalStudents.map((st) => ({
+        id: makeId('con'),
+        billCategory: selectedBulkTarget.billCategory,
+        monthlyRuleId: selectedBulkTarget.monthlyRuleId,
+        catalogId: selectedBulkTarget.catalogId,
+        billName: billNameClean,
+        studentId: st.id,
+        targetLabel: `${st.fullName} (${st.nis})`,
+        concessionType: bulkType,
+        value: clampedVal,
+        startDate: bulkStartDate,
+        endDate: bulkEndDate || undefined,
+        isActive: true,
+        notes: bulkNotes.trim(),
+        sourceType: 'massal' as const,
+        concessionBatchId: batchId,
+      }));
+
+      // Nonaktifkan aturan aktif sebelumnya untuk santri & jenis tagihan yang sama (jika tidak di-skip)
+      const nextExisting = prev.concessions.map((c) => {
+        if (!c.isActive || !c.studentId || !targetIds.has(c.studentId)) return c;
+        const matchMonthly = selectedBulkTarget.monthlyRuleId && c.monthlyRuleId === selectedBulkTarget.monthlyRuleId;
+        const matchCatalog = selectedBulkTarget.catalogId && c.catalogId === selectedBulkTarget.catalogId;
+        return matchMonthly || matchCatalog ? {...c, isActive: false} : c;
+      });
+
+      const nextBills = prev.bills.map((b) => {
+        if (!targetIds.has(b.studentId) || b.status === 'lunas' || b.status === 'batal') return b;
+        const matchMonthly = selectedBulkTarget.monthlyRuleId && b.monthlyRuleId === selectedBulkTarget.monthlyRuleId;
+        const matchCatalog = selectedBulkTarget.catalogId && b.catalogId === selectedBulkTarget.catalogId;
+        if (!matchMonthly && !matchCatalog) return b;
+        if (
+          matchMonthly &&
+          !doesConcessionApplyToPeriod({
+            startDate: bulkStartDate,
+            endDate: bulkEndDate || undefined,
+            periodMonth: b.periodMonth,
+          })
+        ) {
+          return b;
+        }
+        const disc =
+          bulkType === 'persentase'
+            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), b.latestAmount)
+            : Math.min(clampedVal, b.latestAmount);
+        return {...b, concessionAmount: disc};
+      });
+
+      return {
+        ...prev,
+        concessions: [...created, ...nextExisting],
+        bills: nextBills,
+      };
+    }, `Keringanan massal berhasil diterapkan ke ${bulkFinalStudents.length} santri.`);
+
+    setBulkClassIds([]);
+    setBulkRoomIds([]);
+    setBulkTargetKey('');
+    setBulkVal('');
+    setBulkStartDate(todayISO);
+    setBulkEndDate('');
+    setBulkNotes('');
+    setBulkExcludedIds({});
+    setBulkError('');
+    setTab('daftar');
   };
 
   const toggleConcessionActive = (conId: string) => {
@@ -3583,7 +3836,6 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     const nextActive = !target.isActive;
 
     onUpdate((prev) => {
-      // Saat mengaktifkan kembali, matikan aturan aktif lain yang identik (1 aktif per santri per jenis tagihan)
       const nextConcessions = prev.concessions.map((c) => {
         if (c.id === conId) return {...c, isActive: nextActive};
         if (
@@ -3599,7 +3851,6 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         return c;
       });
 
-      // Hitung ulang diskon pada tagihan belum lunas santri terkait
       const nextBills = prev.bills.map((b) => {
         if (b.studentId !== target.studentId || b.status === 'lunas' || b.status === 'batal') {
           return b;
@@ -3607,9 +3858,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         const matchMonthly = target.monthlyRuleId && b.monthlyRuleId === target.monthlyRuleId;
         const matchCatalog = target.catalogId && b.catalogId === target.catalogId;
         if (!matchMonthly && !matchCatalog) return b;
-        if (!nextActive) {
-          return {...b, concessionAmount: 0};
-        }
+        if (!nextActive) return {...b, concessionAmount: 0};
         if (
           matchMonthly &&
           !doesConcessionApplyToPeriod({
@@ -3641,6 +3890,8 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       if (tableStatusFilter === 'aktif' && !c.isActive) return false;
       if (tableStatusFilter === 'nonaktif' && c.isActive) return false;
       if (tableCategoryFilter !== 'all' && c.billCategory !== tableCategoryFilter) return false;
+      const src = c.sourceType ?? 'satuan';
+      if (tableSourceFilter !== 'all' && src !== tableSourceFilter) return false;
       if (!q) return true;
       const st = c.studentId ? studentMap.get(c.studentId) : undefined;
       return (
@@ -3653,13 +3904,55 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         (st?.address ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.concessions, tableSearch, tableStatusFilter, tableCategoryFilter, studentMap]);
+  }, [state.concessions, tableSearch, tableStatusFilter, tableCategoryFilter, tableSourceFilter, studentMap]);
+
+  const submenuOptions = useMemo(() => {
+    const list: {id: 'daftar' | 'satuan' | 'massal'; label: string; description: string; icon: React.ReactNode; badge?: number}[] = [
+      {
+        id: 'daftar',
+        label: 'Daftar Keringanan',
+        description: 'Riwayat dan status aturan potongan aktif',
+        icon: <Percent className="h-4 w-4" />,
+        badge: state.concessions.length,
+      },
+    ];
+    if (isAdmin) {
+      list.push(
+        {
+          id: 'satuan',
+          label: 'Keringanan Satuan',
+          description: 'Untuk satu santri (aktif maupun arsip)',
+          icon: <Users className="h-4 w-4" />,
+        },
+        {
+          id: 'massal',
+          label: 'Keringanan Massal',
+          description: 'Per kelas/kamar (khusus santri aktif)',
+          icon: <FileSpreadsheet className="h-4 w-4" />,
+        }
+      );
+    }
+    return list;
+  }, [isAdmin, state.concessions.length]);
+
+  const bulkSummaryText = useMemo(() => {
+    const clsNames = bulkClassIds.map((id) => classMap.get(id) ?? id);
+    const rmNames = bulkRoomIds.map((id) => roomMap.get(id) ?? id);
+    if (clsNames.length === 0 && rmNames.length === 0) return 'Belum memilih kelas atau kamar.';
+    if (clsNames.length > 0 && rmNames.length > 0) {
+      return `Target: (${clsNames.join(' atau ')}) DAN (${rmNames.join(' atau ')}) · ${bulkMatchedStudents.length} santri aktif cocok`;
+    }
+    if (clsNames.length > 0) {
+      return `Target: ${clsNames.join(' atau ')} · ${bulkMatchedStudents.length} santri aktif cocok`;
+    }
+    return `Target: ${rmNames.join(' atau ')} · ${bulkMatchedStudents.length} santri aktif cocok`;
+  }, [bulkClassIds, bulkRoomIds, classMap, roomMap, bulkMatchedStudents.length]);
 
   return (
     <AppPageShell
       icon={<Percent className="h-6 w-6" />}
       title="Potongan dan Keringanan"
-      description="Tetapkan keringanan biaya per santri dan jenis tagihan. Potongan persentase dihitung otomatis dari tarif terbaru yang berlaku."
+      description="Tetapkan keringanan biaya satuan maupun massal per santri dan jenis tagihan. Tidak ada tombol hapus; gunakan saklar ON/OFF agar riwayat tetap utuh."
       stats={[
         {
           label: 'Aturan Aktif',
@@ -3668,59 +3961,102 @@ export const KeringananPage: React.FC<ModuleProps> = ({
           icon: <CheckCircle2 className="h-4 w-4" />,
         },
         {
-          label: 'Persentase',
-          value: state.concessions.filter((c) => c.concessionType === 'persentase').length,
+          label: 'Satuan',
+          value: state.concessions.filter((c) => (c.sourceType ?? 'satuan') === 'satuan').length,
           tone: 'plum',
-          icon: <Percent className="h-4 w-4" />,
+          icon: <Users className="h-4 w-4" />,
         },
         {
-          label: 'Nominal Tetap',
-          value: state.concessions.filter((c) => c.concessionType === 'nominal').length,
-          icon: <Banknote className="h-4 w-4" />,
+          label: 'Massal',
+          value: state.concessions.filter((c) => c.sourceType === 'massal').length,
+          tone: 'amber',
+          icon: <FileSpreadsheet className="h-4 w-4" />,
+        },
+        {
+          label: 'Nonaktif',
+          value: state.concessions.filter((c) => !c.isActive).length,
+          icon: <Power className="h-4 w-4" />,
         },
       ]}
+      mobileSubmenu={
+        submenuOptions.length > 1 ? (
+          <SubmenuDropdownBar
+            ariaLabel="Navigasi menu keringanan"
+            value={tab}
+            onChange={setTab}
+            options={submenuOptions}
+          />
+        ) : undefined
+      }
+      desktopSubmenu={
+        submenuOptions.length > 1 ? (
+          <SegmentedControl
+            ariaLabel="Navigasi menu keringanan"
+            value={tab}
+            onChange={setTab}
+            options={submenuOptions.map((o) => ({id: o.id, label: o.label, badge: o.badge}))}
+          />
+        ) : undefined
+      }
       mobileFilterBar={
-        <PageFilterBar
-          searchValue={tableSearch}
-          onSearchChange={setTableSearch}
-          searchPlaceholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
-          showReset={Boolean(tableSearch.trim() || tableStatusFilter !== 'all' || tableCategoryFilter !== 'all')}
-          onReset={() => {
-            setTableSearch('');
-            setTableStatusFilter('all');
-            setTableCategoryFilter('all');
-          }}
-        >
-          <CompactFilterSelect
-            ariaLabel="Filter status keringanan"
-            value={tableStatusFilter}
-            onChange={setTableStatusFilter}
-            options={[
-              {id: 'all', label: 'Semua Status'},
-              {id: 'aktif', label: 'Aktif'},
-              {id: 'nonaktif', label: 'Nonaktif'},
-            ]}
-          />
-          <CompactFilterSelect
-            ariaLabel="Filter jenis tagihan keringanan"
-            value={tableCategoryFilter}
-            onChange={setTableCategoryFilter}
-            options={[
-              {id: 'all', label: 'Semua Jenis'},
-              {id: 'bulanan', label: 'Bulanan'},
-              {id: 'nonbulanan', label: 'Nonbulanan'},
-            ]}
-          />
-        </PageFilterBar>
+        tab === 'daftar' ? (
+          <PageFilterBar
+            searchValue={tableSearch}
+            onSearchChange={setTableSearch}
+            searchPlaceholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
+            showReset={Boolean(
+              tableSearch.trim() ||
+                tableStatusFilter !== 'all' ||
+                tableCategoryFilter !== 'all' ||
+                tableSourceFilter !== 'all'
+            )}
+            onReset={() => {
+              setTableSearch('');
+              setTableStatusFilter('all');
+              setTableCategoryFilter('all');
+              setTableSourceFilter('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter status keringanan"
+              value={tableStatusFilter}
+              onChange={setTableStatusFilter}
+              options={[
+                {id: 'all', label: 'Semua Status'},
+                {id: 'aktif', label: 'Aktif'},
+                {id: 'nonaktif', label: 'Nonaktif'},
+              ]}
+            />
+            <CompactFilterSelect
+              ariaLabel="Filter jenis tagihan keringanan"
+              value={tableCategoryFilter}
+              onChange={setTableCategoryFilter}
+              options={[
+                {id: 'all', label: 'Semua Jenis'},
+                {id: 'bulanan', label: 'Bulanan'},
+                {id: 'nonbulanan', label: 'Nonbulanan'},
+              ]}
+            />
+            <CompactFilterSelect
+              ariaLabel="Filter sumber keringanan"
+              value={tableSourceFilter}
+              onChange={setTableSourceFilter}
+              options={[
+                {id: 'all', label: 'Semua Sumber'},
+                {id: 'satuan', label: 'Satuan'},
+                {id: 'massal', label: 'Massal'},
+              ]}
+            />
+          </PageFilterBar>
+        ) : undefined
       }
     >
-
-      {isAdmin && (
-        <form onSubmit={addConcession} className="bento-card p-5 space-y-4" noValidate>
+      {tab === 'satuan' && isAdmin && (
+        <form onSubmit={addConcession} className="bento-card p-5 space-y-4 animate-fade-rise" noValidate>
           <div>
-            <h2 className="font-display text-base font-bold">Tambah Keringanan Santri</h2>
+            <h2 className="font-display text-base font-bold">Tambah Keringanan Satuan</h2>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Semua kolom wajib diisi kecuali Batas Akhir (boleh dikosongkan dan dapat dihentikan kapan saja).
+              Dapat diberikan kepada santri aktif maupun arsip (lulus/nonaktif). Batas Akhir boleh dikosongkan.
             </p>
           </div>
 
@@ -3731,10 +4067,10 @@ export const KeringananPage: React.FC<ModuleProps> = ({
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Santri *</span>
+              <span className="text-xs font-medium text-[var(--text-secondary)]">Santri (Aktif & Arsip) *</span>
               {selectedStudent ? (
                 <span className="text-[11px] font-semibold text-[var(--accent-mint)] truncate">
-                  Terpilih: {selectedStudent.fullName} ({selectedStudent.nis})
+                  Terpilih: {selectedStudent.fullName} ({selectedStudent.nis}) · {selectedStudent.status.toUpperCase()}
                 </span>
               ) : (
                 <span className="text-[11px] text-[var(--text-muted)]">Belum ada santri dipilih</span>
@@ -3748,7 +4084,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                 if (warningField === 'student') setWarningField(null);
               }}
               onViewDetail={(s) => setDetailStudent(s)}
-              activeOnly
+              activeOnly={false}
               maxHeightClass="max-h-60"
             />
           </div>
@@ -3814,7 +4150,30 @@ export const KeringananPage: React.FC<ModuleProps> = ({
               </div>
             </div>
 
-            {/* Muncul setelah Jenis Tagihan dipilih: Tanggal Mulai & Batas Akhir */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
+              <Info className="h-4 w-4 text-[var(--accent-plum)] shrink-0 mt-0.5" />
+              <span>
+                <strong>Persentase (%)</strong> dihitung otomatis mengikuti tarif tagihan terbaru jika ada kenaikan/penurunan. <strong>Nominal Tetap (Rp)</strong> selalu memotong sebesar rupiah yang sama meskipun tarif berubah.
+              </span>
+            </div>
+
+            {singlePreview && (
+              <div className="rounded-2xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint-soft)]/50 p-3.5 grid grid-cols-3 gap-2 text-center text-xs">
+                <div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Nominal Asli</div>
+                  <div className="font-mono font-bold text-[var(--text-primary)]">{formatIDR(singlePreview.original)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Potongan</div>
+                  <div className="font-mono font-bold text-[var(--accent-danger)]">-{formatIDR(singlePreview.discount)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[var(--text-muted)]">Tagihan Bersih</div>
+                  <div className="font-mono font-bold text-[var(--accent-mint)]">{formatIDR(singlePreview.net)}</div>
+                </div>
+              </div>
+            )}
+
             {targetKey && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 animate-fade-rise">
                 <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
@@ -3832,7 +4191,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                   </Field>
                 </div>
                 <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-                  <Field label="Batas Akhir Keringanan (opsional)">
+                  <Field label="Batas Akhir Keringanan">
                     <input
                       type="date"
                       min={startDate || todayISO}
@@ -3846,206 +4205,504 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                   </Field>
                 </div>
                 <p className="sm:col-span-2 text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  Untuk tagihan bulanan, keringanan otomatis berlaku mulai bulan pertama dari tanggal mulai walaupun belum genap 1 bulan penuh. Jika Batas Akhir dikosongkan, keringanan berlaku seterusnya sampai Anda menonaktifkannya.
+                  Untuk tagihan bulanan, keringanan otomatis berlaku mulai bulan pertama dari tanggal mulai walaupun belum genap 1 bulan penuh. Jika Batas Akhir dikosongkan, keringanan berlaku seterusnya sampai dinonaktifkan.
                 </p>
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-              <div className={`flex-1 ${warningField === 'notes' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}`}>
-                <Field label="Keterangan *">
-                  <input
-                    value={notes}
-                    onChange={(e) => {
-                      setNotes(e.target.value);
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1">Alasan cepat:</span>
+                {QUICK_CONCESSION_REASONS.map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() => {
+                      setNotes(reason);
                       if (warningField === 'notes') setWarningField(null);
                     }}
-                    placeholder="Alasan pemberian keringanan (wajib diisi)..."
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors"
+                  >
+                    {reason}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+                <div className={`flex-1 ${warningField === 'notes' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}`}>
+                  <Field label="Keterangan *">
+                    <input
+                      value={notes}
+                      onChange={(e) => {
+                        setNotes(e.target.value);
+                        if (warningField === 'notes') setWarningField(null);
+                      }}
+                      placeholder="Contoh: Keringanan saudara kandung / daftar akhir bulan..."
+                      className="input-pill"
+                    />
+                  </Field>
+                </div>
+                <MagneticButton type="submit" variant="primary">
+                  Simpan Keringanan Satuan
+                </MagneticButton>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {tab === 'massal' && isAdmin && (
+        <form onSubmit={addBulkConcession} className="bento-card p-5 space-y-5 animate-fade-rise" noValidate>
+          <div>
+            <h2 className="font-display text-base font-bold">Tambah Keringanan Massal</h2>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Khusus santri aktif. Memilih beberapa kelas = <strong>ATAU</strong>, beberapa kamar = <strong>ATAU</strong>, kelas & kamar bersama = <strong>DAN</strong>.
+            </p>
+          </div>
+
+          {bulkError && (
+            <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{bulkError}</span>
+            </div>
+          )}
+
+          {/* Target Kelas & Kamar */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3.5">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">Pilih Kelas Sasaran</div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.classes.filter((c) => c.isActive !== false).map((c) => {
+                  const active = bulkClassIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => toggleClassChip(c.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+                        active
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white shadow-sm'
+                          : 'border-[var(--border)] bg-[var(--surface-solid)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/40 p-3.5">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">Pilih Kamar Sasaran</div>
+              <div className="flex flex-wrap gap-1.5">
+                {state.rooms.filter((r) => r.isActive !== false).map((r) => {
+                  const active = bulkRoomIds.includes(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => toggleRoomChip(r.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+                        active
+                          ? 'border-[var(--accent-plum)] bg-[var(--accent-plum)] text-white shadow-sm'
+                          : 'border-[var(--border)] bg-[var(--surface-solid)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[var(--accent-plum)]/35 bg-[var(--accent-plum-soft)]/50 px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)]">
+            {bulkSummaryText}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <Field label="Jenis Tagihan *">
+              <select
+                value={bulkTargetKey}
+                onChange={(e) => {
+                  setBulkTargetKey(e.target.value);
+                  setBulkError('');
+                }}
+                className="input-pill"
+              >
+                <option value="">-- Pilih jenis tagihan --</option>
+                {bulkTargetOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Jenis Potongan *">
+              <select
+                value={bulkType}
+                onChange={(e) => setBulkType(e.target.value as ConcessionType)}
+                className="input-pill"
+              >
+                <option value="persentase">Persentase (%)</option>
+                <option value="nominal">Nominal Tetap (IDR)</option>
+              </select>
+            </Field>
+            <Field label={bulkType === 'nominal' ? 'Nilai Potongan (IDR) *' : 'Nilai Potongan (%) *'}>
+              <input
+                type="number"
+                min={1}
+                max={bulkType === 'persentase' ? 100 : undefined}
+                value={bulkVal}
+                onChange={(e) => setBulkVal(e.target.value)}
+                placeholder={bulkType === 'persentase' ? 'Contoh: 15' : 'Contoh: 50000'}
+                className="input-pill font-mono"
+              />
+            </Field>
+            <Field label="Tanggal Mulai Berlaku *">
+              <input
+                type="date"
+                min={todayISO}
+                value={bulkStartDate}
+                onChange={(e) => setBulkStartDate(e.target.value)}
+                className="input-pill font-mono"
+              />
+            </Field>
+            <Field label="Batas Akhir Keringanan">
+              <input
+                type="date"
+                min={bulkStartDate || todayISO}
+                value={bulkEndDate}
+                onChange={(e) => setBulkEndDate(e.target.value)}
+                className="input-pill font-mono"
+              />
+            </Field>
+          </div>
+
+          {bulkPreview && (
+            <div className="rounded-2xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint-soft)]/50 p-3.5 grid grid-cols-3 gap-2 text-center text-xs">
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)]">Nominal Asli</div>
+                <div className="font-mono font-bold text-[var(--text-primary)]">{formatIDR(bulkPreview.original)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)]">Potongan / Santri</div>
+                <div className="font-mono font-bold text-[var(--accent-danger)]">-{formatIDR(bulkPreview.discount)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-[var(--text-muted)]">Tagihan Bersih</div>
+                <div className="font-mono font-bold text-[var(--accent-mint)]">{formatIDR(bulkPreview.net)}</div>
+              </div>
+            </div>
+          )}
+
+          {/* Daftar kartu santri cocok (tanpa kotak pencarian sesuai E.5) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[var(--text-primary)]">
+                Daftar Santri Sasaran ({bulkFinalStudents.length} terpilih dari {bulkMatchedStudents.length})
+              </div>
+              {duplicateStudentIdSet.size > 0 && (
+                <label className="inline-flex items-center gap-2 text-[11px] font-medium text-[var(--accent-amber)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkSkipDuplicates}
+                    onChange={(e) => setBulkSkipDuplicates(e.target.checked)}
+                  />
+                  <span>Lewati otomatis {duplicateStudentIdSet.size} santri yang sudah punya keringanan aktif</span>
+                </label>
+              )}
+            </div>
+            {bulkMatchedStudents.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-6 text-center text-xs text-[var(--text-muted)]">
+                Pilih minimal satu Kelas atau Kamar di atas untuk menampilkan daftar santri aktif.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
+                {bulkMatchedStudents.map((st) => {
+                  const hasDup = duplicateStudentIdSet.has(st.id);
+                  const skippedByDup = hasDup && bulkSkipDuplicates;
+                  const checked = !bulkExcludedIds[st.id] && !skippedByDup;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      disabled={skippedByDup}
+                      onClick={() =>
+                        setBulkExcludedIds((prev) => ({...prev, [st.id]: !prev[st.id]}))
+                      }
+                      className={`flex items-center gap-2.5 rounded-2xl border p-2.5 text-left transition-all ${
+                        skippedByDup
+                          ? 'border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)]/30 opacity-70 cursor-not-allowed'
+                          : checked
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]/60 cursor-pointer'
+                          : 'border-[var(--border)] bg-[var(--surface-solid)] opacity-60 cursor-pointer'
+                      }`}
+                    >
+                      <input type="checkbox" readOnly checked={checked} className="shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-[var(--text-primary)] truncate">{st.fullName}</div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate">
+                          {classMap.get(st.classId) ?? '-'} · {roomMap.get(st.roomId) ?? '-'}
+                        </div>
+                      </div>
+                      {hasDup && (
+                        <span className="shrink-0 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--accent-amber)]">
+                          Sudah punya
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mr-1">Alasan cepat:</span>
+              {QUICK_CONCESSION_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setBulkNotes(reason)}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors"
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+              <div className="flex-1">
+                <Field label="Alasan / Keterangan Keringanan Massal *">
+                  <input
+                    value={bulkNotes}
+                    onChange={(e) => setBulkNotes(e.target.value)}
+                    placeholder="Contoh: Program keringanan semester genap kelas VII A..."
                     className="input-pill"
                   />
                 </Field>
               </div>
-              <MagneticButton type="submit" variant="primary">
-                Simpan Keringanan
+              <MagneticButton type="submit" variant="primary" disabled={bulkFinalStudents.length === 0}>
+                Terapkan ke {bulkFinalStudents.length} Santri
               </MagneticButton>
             </div>
           </div>
         </form>
       )}
 
-      {/* Filter & Tabel Data Keringanan Santri (Desktop & Tablet — mobile memakai sticky filter bar) */}
-      <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="relative flex-1 lg:max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-            <input
-              value={tableSearch}
-              onChange={(e) => setTableSearch(e.target.value)}
-              placeholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
-              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
-            />
+      {tab === 'daftar' && (
+        <div className="space-y-4 animate-fade-rise">
+          {/* Filter & Tabel Data Keringanan Santri (Desktop & Tablet) */}
+          <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="relative flex-1 lg:max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+                <input
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
+                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedControl
+                  ariaLabel="Filter status keringanan"
+                  size="sm"
+                  value={tableStatusFilter}
+                  onChange={setTableStatusFilter}
+                  options={[
+                    {id: 'all', label: 'Semua'},
+                    {id: 'aktif', label: 'Aktif'},
+                    {id: 'nonaktif', label: 'Nonaktif'},
+                  ]}
+                />
+                <SegmentedControl
+                  ariaLabel="Filter jenis tagihan keringanan"
+                  size="sm"
+                  value={tableCategoryFilter}
+                  onChange={setTableCategoryFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Jenis'},
+                    {id: 'bulanan', label: 'Bulanan'},
+                    {id: 'nonbulanan', label: 'Nonbulanan'},
+                  ]}
+                />
+                <SegmentedControl
+                  ariaLabel="Filter sumber keringanan"
+                  size="sm"
+                  value={tableSourceFilter}
+                  onChange={setTableSourceFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Sumber'},
+                    {id: 'satuan', label: 'Satuan'},
+                    {id: 'massal', label: 'Massal'},
+                  ]}
+                />
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              ariaLabel="Filter status keringanan"
-              size="sm"
-              value={tableStatusFilter}
-              onChange={setTableStatusFilter}
-              options={[
-                {id: 'all', label: 'Semua'},
-                {id: 'aktif', label: 'Aktif'},
-                {id: 'nonaktif', label: 'Nonaktif'},
-              ]}
-            />
-            <SegmentedControl
-              ariaLabel="Filter jenis tagihan keringanan"
-              size="sm"
-              value={tableCategoryFilter}
-              onChange={setTableCategoryFilter}
-              options={[
-                {id: 'all', label: 'Semua Jenis'},
-                {id: 'bulanan', label: 'Bulanan'},
-                {id: 'nonbulanan', label: 'Nonbulanan'},
-              ]}
-            />
-          </div>
-        </div>
-      </div>
 
-      <div className="bento-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
-                <th className="py-3 px-4 font-semibold">Santri</th>
-                <th className="py-3 px-3 font-semibold">Alamat</th>
-                <th className="py-3 px-3 font-semibold">NIS</th>
-                <th className="py-3 px-3 font-semibold">Jenis Tagihan</th>
-                <th className="py-3 px-3 font-semibold">Jenis Potongan</th>
-                <th className="py-3 px-3 font-semibold text-right">Nominal</th>
-                <th className="py-3 px-3 font-semibold">Keterangan</th>
-                <th className="py-3 px-4 font-semibold text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {filteredConcessions.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-10 px-4 text-center text-[var(--text-muted)]">
-                    Belum ada data keringanan yang sesuai filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredConcessions.map((c) => {
-                  const st = c.studentId ? studentMap.get(c.studentId) : undefined;
-                  const displayName = st?.fullName ?? c.targetLabel;
-                  return (
-                    <tr
-                      key={c.id}
-                      onClick={() =>
-                        setDetailRow({
-                          title: `Keringanan · ${displayName}`,
-                          subtitle: c.billName,
-                          highlightLabel: 'Nilai Potongan',
-                          highlightValue: c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value),
-                          highlightTone: c.isActive ? 'mint' : 'default',
-                          badge: c.isActive ? 'Aktif' : 'Nonaktif',
-                          badgeTone: c.isActive ? 'mint' : 'default',
-                          fields: [
-                            {label: 'Nama Santri', value: displayName},
-                            {label: 'NIS', value: st?.nis ?? '-', mono: true},
-                            {label: 'Alamat', value: st?.address || '-'},
-                            {label: 'Jenis Tagihan', value: `${c.billName} (${c.billCategory === 'bulanan' ? 'Bulanan' : 'Nonbulanan'})`},
-                            {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari nominal terbaru)' : 'Nominal Tetap'},
-                            {label: 'Mulai Berlaku', value: c.startDate, mono: true},
-                            {label: 'Batas Akhir', value: c.endDate ?? 'Seterusnya (tanpa batas)', mono: true},
-                          ],
-                          notes: c.notes || 'Tidak ada catatan tambahan.',
-                        })
-                      }
-                      className="interactive-row cursor-pointer"
-                    >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5 min-w-[160px]">
-                          {st?.photoUrl ? (
-                            <img
-                              src={st.photoUrl}
-                              alt={displayName}
-                              className="h-9 w-9 shrink-0 rounded-xl object-cover border border-[var(--border)]"
-                            />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-[11px] font-bold text-[var(--accent-plum)]">
-                              {displayName
-                                .split(' ')
-                                .slice(0, 2)
-                                .map((w) => w[0])
-                                .join('')}
-                            </div>
-                          )}
-                          <span className="font-semibold text-[var(--text-primary)]">{displayName}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[180px]">
-                        <span className="line-clamp-2">{st?.address || '-'}</span>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                        {st?.nis ?? '-'}
-                      </td>
-                      <td className="py-3 px-3 min-w-[140px]">
-                        <div className="font-medium text-[var(--text-primary)]">{c.billName}</div>
-                        <div className="text-[10px] text-[var(--text-muted)] capitalize">
-                          {c.billCategory} · {c.startDate} s.d. {c.endDate ?? '∞'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap text-[var(--text-secondary)]">
-                        {c.concessionType === 'persentase' ? 'Persentase' : 'Nominal Tetap'}
-                      </td>
-                      <td
-                        className={`py-3 px-3 text-right font-mono font-bold whitespace-nowrap ${
-                          c.isActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
-                        }`}
-                      >
-                        {c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value)}
-                      </td>
-                      <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[200px]">
-                        <span className="line-clamp-2">{c.notes || '-'}</span>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        {isAdmin ? (
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={c.isActive}
-                            onClick={() => toggleConcessionActive(c.id)}
-                            title={c.isActive ? 'Nonaktifkan keringanan' : 'Aktifkan kembali keringanan'}
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
-                              c.isActive
-                                ? 'border-[var(--accent-mint)]/40 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-muted)]'
-                            }`}
-                          >
-                            <Power className="h-3 w-3" />
-                            <span>{c.isActive ? 'ON' : 'OFF'}</span>
-                          </button>
-                        ) : (
-                          <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                              c.isActive
-                                ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                                : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
-                            }`}
-                          >
-                            {c.isActive ? 'Aktif' : 'Nonaktif'}
-                          </span>
-                        )}
+          <div className="bento-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                    <th className="py-3 px-4 font-semibold">Santri</th>
+                    <th className="py-3 px-3 font-semibold">Alamat</th>
+                    <th className="py-3 px-3 font-semibold">NIS</th>
+                    <th className="py-3 px-3 font-semibold">Jenis Tagihan</th>
+                    <th className="py-3 px-3 font-semibold">Sumber</th>
+                    <th className="py-3 px-3 font-semibold text-right">Potongan</th>
+                    <th className="py-3 px-3 font-semibold">Keterangan</th>
+                    <th className="py-3 px-4 font-semibold text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {filteredConcessions.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 px-4 text-center text-[var(--text-muted)]">
+                        Belum ada data keringanan yang sesuai filter.
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                  ) : (
+                    filteredConcessions.map((c) => {
+                      const st = c.studentId ? studentMap.get(c.studentId) : undefined;
+                      const displayName = st?.fullName ?? c.targetLabel;
+                      const src = c.sourceType ?? 'satuan';
+                      return (
+                        <tr
+                          key={c.id}
+                          onClick={() =>
+                            setDetailRow({
+                              title: `Keringanan · ${displayName}`,
+                              subtitle: c.billName,
+                              highlightLabel: 'Nilai Potongan',
+                              highlightValue: c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value),
+                              highlightTone: c.isActive ? 'mint' : 'default',
+                              badge: c.isActive ? 'Aktif' : 'Nonaktif',
+                              badgeTone: c.isActive ? 'mint' : 'default',
+                              fields: [
+                                {
+                                  label: 'Nama Santri',
+                                  value: (
+                                    <EntityNameWithEye
+                                      name={displayName}
+                                      ariaLabel={`Lihat detail ${displayName}`}
+                                      onInspect={(rect) =>
+                                        inspectStudent({studentId: c.studentId, studentName: displayName, rect})
+                                      }
+                                    />
+                                  ),
+                                },
+                                {label: 'NIS', value: st?.nis ?? '-', mono: true},
+                                {label: 'Alamat', value: st?.address || '-'},
+                                {label: 'Sumber', value: src === 'massal' ? 'Massal' : 'Satuan'},
+                                {label: 'Jenis Tagihan', value: `${c.billName} (${c.billCategory === 'bulanan' ? 'Bulanan' : 'Nonbulanan'})`},
+                                {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari nominal terbaru)' : 'Nominal Tetap'},
+                                {label: 'Mulai Berlaku', value: c.startDate, mono: true},
+                                {label: 'Batas Akhir', value: c.endDate ?? 'Seterusnya (tanpa batas)', mono: true},
+                              ],
+                              notes: c.notes || 'Tidak ada catatan tambahan.',
+                            })
+                          }
+                          className="interactive-row cursor-pointer"
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5 min-w-[160px]">
+                              {st?.photoUrl ? (
+                                <img
+                                  src={st.photoUrl}
+                                  alt={displayName}
+                                  className="h-9 w-9 shrink-0 rounded-xl object-cover border border-[var(--border)]"
+                                />
+                              ) : (
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-[11px] font-bold text-[var(--accent-plum)]">
+                                  {displayName
+                                    .split(' ')
+                                    .slice(0, 2)
+                                    .map((w) => w[0])
+                                    .join('')}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <span className="font-semibold text-[var(--text-primary)] block truncate">{displayName}</span>
+                                {st && st.status !== 'aktif' && (
+                                  <span className="text-[9px] font-bold uppercase text-[var(--accent-amber)]">{st.status}</span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[160px]">
+                            <span className="line-clamp-2">{st?.address || '-'}</span>
+                          </td>
+                          <td className="py-3 px-3 font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                            {st?.nis ?? '-'}
+                          </td>
+                          <td className="py-3 px-3 min-w-[140px]">
+                            <div className="font-medium text-[var(--text-primary)]">{c.billName}</div>
+                            <div className="text-[10px] text-[var(--text-muted)] capitalize">
+                              {c.billCategory} · {c.startDate} s.d. {c.endDate ?? '∞'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                src === 'massal'
+                                  ? 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                                  : 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
+                              }`}
+                            >
+                              {src === 'massal' ? 'Massal' : 'Satuan'}
+                            </span>
+                          </td>
+                          <td
+                            className={`py-3 px-3 text-right font-mono font-bold whitespace-nowrap ${
+                              c.isActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
+                            }`}
+                          >
+                            {c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value)}
+                          </td>
+                          <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[190px]">
+                            <span className="line-clamp-2">{c.notes || '-'}</span>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            {isAdmin ? (
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={c.isActive}
+                                onClick={() => toggleConcessionActive(c.id)}
+                                title={c.isActive ? 'Nonaktifkan keringanan' : 'Aktifkan kembali keringanan'}
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                                  c.isActive
+                                    ? 'border-[var(--accent-mint)]/40 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                                    : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                <Power className="h-3 w-3" />
+                                <span>{c.isActive ? 'ON' : 'OFF'}</span>
+                              </button>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                  c.isActive
+                                    ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                                    : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {c.isActive ? 'Aktif' : 'Nonaktif'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
       <StudentDetailSheet
         student={detailStudent}
@@ -5193,15 +5850,72 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
    HALAMAN RIWAYAT TRANSAKSI & PEMBATALAN DENGAN PERSETUJUAN
    ========================================================================== */
 export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+  const {inspectStudent, inspectUser} = useQuickEntity();
   const [selectedReceipt, setSelectedReceipt] = useState<Payment | null>(null);
   const [printMode, setPrintMode] = useState<'a4' | '58' | '80'>('a4');
   const [cancelTarget, setCancelTarget] = useState<Payment | null>(null);
   const [reason, setReason] = useState('');
 
-  const rows =
-    user.role === 'petugas'
-      ? state.payments.filter((p) => p.cashierId === user.id)
-      : state.payments;
+  // Pencarian & filter lengkap (G.1)
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'sah' | 'batal'>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | 'tunai' | 'transfer' | 'deposit'>('all');
+  const [estimateFilter, setEstimateFilter] = useState<'all' | 'estimasi' | 'final'>('all');
+  const [cashierFilter, setCashierFilter] = useState<string>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const baseRows = useMemo(
+    () => (user.role === 'petugas' ? state.payments.filter((p) => p.cashierId === user.id) : state.payments),
+    [state.payments, user.role, user.id]
+  );
+
+  const cashierOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of baseRows) {
+      map.set(p.cashierId, p.cashierName);
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({id, label: name}));
+  }, [baseRows]);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return baseRows.filter((p) => {
+      if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+      if (methodFilter !== 'all' && p.method !== methodFilter) return false;
+      if (cashierFilter !== 'all' && p.cashierId !== cashierFilter) return false;
+      const paidDay = p.paidAt.slice(0, 10);
+      if (startDate && paidDay < startDate) return false;
+      if (endDate && paidDay > endDate) return false;
+      if (estimateFilter !== 'all') {
+        const isEst = computePaymentEstimateState(p, state.bills, state.monthlyRules).hasAnyEstimate;
+        if (estimateFilter === 'estimasi' && !isEst) return false;
+        if (estimateFilter === 'final' && isEst) return false;
+      }
+      if (!q) return true;
+      return (
+        p.receiptNo.toLowerCase().includes(q) ||
+        p.studentName.toLowerCase().includes(q) ||
+        p.studentNis.toLowerCase().includes(q) ||
+        p.cashierName.toLowerCase().includes(q) ||
+        (p.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [baseRows, search, statusFilter, methodFilter, estimateFilter, cashierFilter, startDate, endDate, state.bills, state.monthlyRules]);
+
+  const hasFilter = Boolean(
+    search.trim() || statusFilter !== 'all' || methodFilter !== 'all' || estimateFilter !== 'all' || cashierFilter !== 'all' || startDate || endDate
+  );
+
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setMethodFilter('all');
+    setEstimateFilter('all');
+    setCashierFilter('all');
+    setStartDate('');
+    setEndDate('');
+  };
 
   const submitCancel = (e: React.FormEvent) => {
     e.preventDefault();
@@ -5235,6 +5949,11 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
       description="Seluruh bukti pembayaran tersimpan permanen. Pembatalan diproses melalui pengajuan alasan dan persetujuan Admin."
       stats={[
         {
+          label: 'Total Ditemukan',
+          value: rows.length,
+          icon: <Receipt className="h-4 w-4" />,
+        },
+        {
           label: 'Transaksi Sah',
           value: rows.filter((p) => p.status === 'sah').length,
           tone: 'mint',
@@ -5253,14 +5972,109 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
           icon: <Clock className="h-4 w-4" />,
         },
       ]}
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari no. bukti, santri, NIS, petugas, catatan..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter status transaksi"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              {id: 'all', label: 'Semua Status'},
+              {id: 'sah', label: 'Sah'},
+              {id: 'batal', label: 'Batal'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter metode pembayaran"
+            value={methodFilter}
+            onChange={setMethodFilter}
+            options={[
+              {id: 'all', label: 'Semua Metode'},
+              {id: 'tunai', label: 'Tunai'},
+              {id: 'transfer', label: 'Transfer'},
+              {id: 'deposit', label: 'Deposit'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter status estimasi"
+            value={estimateFilter}
+            onChange={setEstimateFilter}
+            options={[
+              {id: 'all', label: 'Estimasi & Resmi'},
+              {id: 'estimasi', label: 'Estimasi'},
+              {id: 'final', label: 'Resmi / Final'},
+            ]}
+          />
+        </PageFilterBar>
+      }
     >
+      {/* Filter lengkap Desktop & Tablet */}
+      <div className="bento-card p-3.5 sm:p-4 space-y-3">
+        <div className="hidden md:flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari no. bukti, santri, NIS, petugas, atau catatan..."
+              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2 pl-10 pr-4 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)]"
+            />
+          </div>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'sah' | 'batal')} className="input-pill md:w-36">
+            <option value="all">Semua Status</option>
+            <option value="sah">Sah</option>
+            <option value="batal">Batal</option>
+          </select>
+          <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as 'all' | 'tunai' | 'transfer' | 'deposit')} className="input-pill md:w-36">
+            <option value="all">Semua Metode</option>
+            <option value="tunai">Tunai</option>
+            <option value="transfer">Transfer</option>
+            <option value="deposit">Deposit</option>
+          </select>
+          <select value={estimateFilter} onChange={(e) => setEstimateFilter(e.target.value as 'all' | 'estimasi' | 'final')} className="input-pill md:w-40">
+            <option value="all">Estimasi & Resmi</option>
+            <option value="estimasi">Estimasi</option>
+            <option value="final">Resmi / Final</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+          {user.role !== 'petugas' && (
+            <Field label="Petugas">
+              <select value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)} className="input-pill">
+                <option value="all">Semua Petugas</option>
+                {cashierOptions.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Dari Tanggal">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+          <Field label="Sampai Tanggal">
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+          {hasFilter && (
+            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
+              Reset Filter
+            </MagneticButton>
+          )}
+        </div>
+      </div>
 
       <div className="bento-card overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
               <th className="py-3 px-4 font-medium">No. Bukti</th>
-              <th className="py-3 px-4 font-medium">Santri</th>
+              <th className="py-3 px-4 font-medium">Santri & Petugas</th>
               <th className="py-3 px-4 font-medium hidden md:table-cell">Metode</th>
               <th className="py-3 px-4 font-medium text-right">Nominal</th>
               <th className="py-3 px-4 font-medium">Status</th>
@@ -5268,45 +6082,65 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {rows.map((p) => (
-              <tr key={p.id} className="interactive-row" onClick={() => setSelectedReceipt(p)}>
-                <td className="py-3 px-4 font-mono">
-                  <div className="font-medium text-[var(--text-primary)]">{p.receiptNo}</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">{formatDateWIB(p.paidAt, true)}</div>
-                </td>
-                <td className="py-3 px-4">
-                  <div className="font-medium">{p.studentName}</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">{p.cashierName}</div>
-                </td>
-                <td className="py-3 px-4 hidden md:table-cell capitalize">{p.method}</td>
-                <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
-                  {formatIDR(p.cashAmount + p.depositUsed)}
-                </td>
-                <td className="py-3 px-4">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`font-semibold uppercase ${p.status === 'sah' ? 'text-[var(--accent-mint)]' : 'text-[var(--accent-danger)]'}`}>
-                      {p.status}
-                    </span>
-                    {p.status === 'sah' && computePaymentEstimateState(p, state.bills, state.monthlyRules).hasAnyEstimate && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
-                        <Sparkles className="h-2.5 w-2.5" /> Estimasi
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                  {p.status === 'sah' && user.role === 'petugas' && (
-                    <button
-                      type="button"
-                      onClick={() => setCancelTarget(p)}
-                      className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-danger-soft)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-danger)] cursor-pointer"
-                    >
-                      <Undo2 className="h-3 w-3" /> Ajukan Batal
-                    </button>
-                  )}
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-10 px-4 text-center text-[var(--text-muted)]">
+                  Tidak ada transaksi yang sesuai filter.
                 </td>
               </tr>
-            ))}
+            ) : (
+              rows.map((p) => (
+                <tr key={p.id} className="interactive-row cursor-pointer" onClick={() => setSelectedReceipt(p)}>
+                  <td className="py-3 px-4 font-mono">
+                    <div className="font-medium text-[var(--text-primary)]">{p.receiptNo}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{formatDateWIB(p.paidAt, true)}</div>
+                  </td>
+                  <td className="py-3 px-4 min-w-[180px]" onClick={(e) => e.stopPropagation()}>
+                    <div className="font-medium text-[var(--text-primary)]">
+                      <EntityNameWithEye
+                        name={p.studentName}
+                        ariaLabel={`Lihat profil ${p.studentName}`}
+                        onInspect={(rect) => inspectStudent({studentId: p.studentId, studentName: p.studentName, rect})}
+                      />
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      <EntityNameWithEye
+                        name={p.cashierName}
+                        ariaLabel={`Lihat profil petugas ${p.cashierName}`}
+                        onInspect={(rect) => inspectUser({userId: p.cashierId, userName: p.cashierName, rect})}
+                      />
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 hidden md:table-cell capitalize">{p.method}</td>
+                  <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                    {formatIDR(p.cashAmount + p.depositUsed)}
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`font-semibold uppercase ${p.status === 'sah' ? 'text-[var(--accent-mint)]' : 'text-[var(--accent-danger)]'}`}>
+                        {p.status}
+                      </span>
+                      {p.status === 'sah' && computePaymentEstimateState(p, state.bills, state.monthlyRules).hasAnyEstimate && (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
+                          <Sparkles className="h-2.5 w-2.5" /> Estimasi
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                    {p.status === 'sah' && user.role === 'petugas' && (
+                      <button
+                        type="button"
+                        onClick={() => setCancelTarget(p)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-danger-soft)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--accent-danger)] cursor-pointer"
+                      >
+                        <Undo2 className="h-3 w-3" /> Ajukan Batal
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
@@ -5361,6 +6195,7 @@ const ReceiptSheet: React.FC<{
   onChangePrintMode: (m: 'a4' | '58' | '80') => void;
   onClose: () => void;
 }> = ({payment, bills, monthlyRules, settings, printMode, onChangePrintMode, onClose}) => {
+  const {inspectStudent, inspectUser} = useQuickEntity();
   const estEval = payment ? computePaymentEstimateState(payment, bills, monthlyRules) : null;
   return (
     <BottomSheet open={Boolean(payment)} onClose={onClose} title="Bukti Pembayaran Resmi" subtitle="Mendukung cetak PDF/A4 dan Struk Thermal 58mm / 80mm">
@@ -5400,9 +6235,27 @@ const ReceiptSheet: React.FC<{
             <div className="py-3 space-y-1 border-b border-dashed border-neutral-300 font-mono">
               <div className="flex justify-between"><span>No. Bukti</span><span className="font-bold">{payment.receiptNo}</span></div>
               <div className="flex justify-between"><span>Waktu</span><span>{formatDateWIB(payment.paidAt, true)}</span></div>
-              <div className="flex justify-between"><span>Santri</span><span className="font-sans font-semibold">{payment.studentName}</span></div>
+              <div className="flex justify-between items-center gap-2">
+                <span>Santri</span>
+                <span className="font-sans font-semibold max-w-[65%]">
+                  <EntityNameWithEye
+                    name={payment.studentName}
+                    ariaLabel={`Lihat profil ${payment.studentName}`}
+                    onInspect={(rect) => inspectStudent({studentId: payment.studentId, studentName: payment.studentName, rect})}
+                  />
+                </span>
+              </div>
               <div className="flex justify-between"><span>NIS</span><span>{payment.studentNis}</span></div>
-              <div className="flex justify-between"><span>Petugas</span><span className="font-sans">{payment.cashierName}</span></div>
+              <div className="flex justify-between items-center gap-2">
+                <span>Petugas</span>
+                <span className="font-sans max-w-[65%]">
+                  <EntityNameWithEye
+                    name={payment.cashierName}
+                    ariaLabel={`Lihat profil petugas ${payment.cashierName}`}
+                    onInspect={(rect) => inspectUser({userId: payment.cashierId, userName: payment.cashierName, rect})}
+                  />
+                </span>
+              </div>
               <div className="flex justify-between"><span>Metode</span><span className="capitalize">{payment.method}</span></div>
             </div>
             <div className="py-3 space-y-1.5 border-b border-dashed border-neutral-300">
