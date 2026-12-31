@@ -621,6 +621,11 @@ export async function loadStateFromSupabase(
     name: String(m.name || ''),
     dueDay: Number(m.due_day ?? 10),
     startDate: String(m.start_date || ''),
+    createdDate: m.created_date
+      ? String(m.created_date)
+      : m.created_at
+      ? String(m.created_at).slice(0, 10)
+      : undefined,
     deactivatedAt: m.deactivated_at ? String(m.deactivated_at) : undefined,
     amount: Number(m.amount ?? 0),
     targetAll: Boolean(m.target_all),
@@ -642,6 +647,11 @@ export async function loadStateFromSupabase(
     code: String(c.code || ''),
     name: String(c.name || ''),
     defaultAmount: Number(c.default_amount ?? 0),
+    createdDate: c.created_date
+      ? String(c.created_date)
+      : c.created_at
+      ? String(c.created_at).slice(0, 10)
+      : undefined,
     isActive: Boolean(c.is_active),
     notes: String(c.notes || ''),
     autoPublish: Boolean(c.auto_publish),
@@ -667,7 +677,13 @@ export async function loadStateFromSupabase(
     latestAmount: Number(b.latest_amount ?? 0),
     concessionAmount: Number(b.concession_amount ?? 0),
     paidAmount: Number(b.paid_amount ?? 0),
+    createdDate: b.created_date
+      ? String(b.created_date)
+      : b.created_at
+      ? String(b.created_at).slice(0, 10)
+      : undefined,
     dueDate: String(b.due_date || ''),
+    notes: b.notes ? String(b.notes) : undefined,
     status: (b.status as Bill['status']) || 'belum_lunas',
     isEstimate: Boolean(b.is_estimate) || String(b.title || '').toLowerCase().includes('(estimasi)'),
   }));
@@ -1416,6 +1432,7 @@ export async function syncStateDiffToSupabase(
       await run(`Katalog Tagihan (${cat.name})`, async () => {
         const res = await db.from('bill_catalog').upsert({
           ...baseCatPayload,
+          created_date: cat.createdDate ? toSqlDate(cat.createdDate) : null,
           auto_publish: Boolean(cat.autoPublish),
           auto_publish_date: cat.autoPublish && cat.autoPublishDate ? toSqlDate(cat.autoPublishDate) : null,
           due_date: cat.dueDate ? toSqlDate(cat.dueDate) : null,
@@ -1424,7 +1441,19 @@ export async function syncStateDiffToSupabase(
           target_room_ids: (cat.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
         });
         if (res.error && /column|schema cache/i.test(res.error.message)) {
-          return db.from('bill_catalog').upsert(baseCatPayload);
+          const fallbackNoCreated = await db.from('bill_catalog').upsert({
+            ...baseCatPayload,
+            auto_publish: Boolean(cat.autoPublish),
+            auto_publish_date: cat.autoPublish && cat.autoPublishDate ? toSqlDate(cat.autoPublishDate) : null,
+            due_date: cat.dueDate ? toSqlDate(cat.dueDate) : null,
+            target_all: cat.targetAll ?? true,
+            target_class_ids: (cat.targetClassIds || []).map((cid) => toUuid(cid)).filter(Boolean),
+            target_room_ids: (cat.targetRoomIds || []).map((rid) => toUuid(rid)).filter(Boolean),
+          });
+          if (fallbackNoCreated.error && /column|schema cache/i.test(fallbackNoCreated.error.message)) {
+            return db.from('bill_catalog').upsert(baseCatPayload);
+          }
+          return fallbackNoCreated;
         }
         return res;
       });
@@ -1454,11 +1483,20 @@ export async function syncStateDiffToSupabase(
       await run('Keringanan', async () => {
         const res = await db.from('concession_rules').upsert({
           ...baseConcession,
+          target_bill_id: toUuid(cn.targetBillId),
           source_type: cn.sourceType ?? 'satuan',
           concession_batch_id: cn.concessionBatchId || null,
         });
         if (res.error && /column|schema cache/i.test(res.error.message)) {
-          return db.from('concession_rules').upsert(baseConcession);
+          const fallbackNoTargetBill = await db.from('concession_rules').upsert({
+            ...baseConcession,
+            source_type: cn.sourceType ?? 'satuan',
+            concession_batch_id: cn.concessionBatchId || null,
+          });
+          if (fallbackNoTargetBill.error && /column|schema cache/i.test(fallbackNoTargetBill.error.message)) {
+            return db.from('concession_rules').upsert(baseConcession);
+          }
+          return fallbackNoTargetBill;
         }
         return res;
       });
@@ -1490,9 +1528,18 @@ export async function syncStateDiffToSupabase(
         updated_at: new Date().toISOString(),
       };
       await run(`Tagihan (${b.title})`, async () => {
-        const res = await db.from('bills').insert({...baseBillInsert, is_estimate: Boolean(b.isEstimate)});
+        const res = await db.from('bills').insert({
+          ...baseBillInsert,
+          is_estimate: Boolean(b.isEstimate),
+          created_date: b.createdDate ? toSqlDate(b.createdDate) : null,
+          notes: b.notes || null,
+        });
         if (res.error && /column|schema cache/i.test(res.error.message)) {
-          return db.from('bills').insert(baseBillInsert);
+          const estOnly = await db.from('bills').insert({...baseBillInsert, is_estimate: Boolean(b.isEstimate)});
+          if (estOnly.error && /column|schema cache/i.test(estOnly.error.message)) {
+            return db.from('bills').insert(baseBillInsert);
+          }
+          return estOnly;
         }
         return res;
       });
@@ -1516,9 +1563,21 @@ export async function syncStateDiffToSupabase(
         updated_at: new Date().toISOString(),
       };
       await run(`Tagihan (${b.title})`, async () => {
-        const res = await db.from('bills').update({...baseBillUpdate, is_estimate: Boolean(b.isEstimate)}).eq('id', id);
+        const res = await db
+          .from('bills')
+          .update({
+            ...baseBillUpdate,
+            is_estimate: Boolean(b.isEstimate),
+            created_date: b.createdDate ? toSqlDate(b.createdDate) : null,
+            notes: b.notes || null,
+          })
+          .eq('id', id);
         if (res.error && /column|schema cache/i.test(res.error.message)) {
-          return db.from('bills').update(baseBillUpdate).eq('id', id);
+          const estOnly = await db.from('bills').update({...baseBillUpdate, is_estimate: Boolean(b.isEstimate)}).eq('id', id);
+          if (estOnly.error && /column|schema cache/i.test(estOnly.error.message)) {
+            return db.from('bills').update(baseBillUpdate).eq('id', id);
+          }
+          return estOnly;
         }
         return res;
       });
