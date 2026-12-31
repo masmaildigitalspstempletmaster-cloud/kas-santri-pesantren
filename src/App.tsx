@@ -67,6 +67,7 @@ import {
   PWAInstallButton,
 } from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
+import {QuickEntityProvider} from './components/QuickEntityPopover';
 import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
 import {AuthErrorScreen, ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
 import {BentoDashboard} from './components/BentoDashboard';
@@ -1238,6 +1239,7 @@ const AppShell: React.FC = () => {
   const isNestedPage = page !== 'dashboard';
 
   return (
+    <QuickEntityProvider state={state}>
     <div
       className={
         isNestedPage
@@ -1750,6 +1752,7 @@ const AppShell: React.FC = () => {
 
       <OfflineIndicator />
     </div>
+    </QuickEntityProvider>
   );
 };
 
