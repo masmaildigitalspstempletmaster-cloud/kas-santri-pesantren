@@ -222,6 +222,8 @@ export interface ConcessionRule {
   endDate?: string;
   isActive: boolean;
   notes: string;
+  sourceType?: 'satuan' | 'massal';
+  concessionBatchId?: string;
 }
 
 export interface PaymentAllocation {
@@ -280,6 +282,7 @@ export interface DepositLedgerEntry {
   balanceAfter: number;
   refundMethod?: PaymentMethod;
   refundReference?: string;
+  refundProofUrl?: string;
   reason: string;
   actorName: string;
   createdAt: string;
@@ -305,6 +308,7 @@ export interface OtherIncome {
   cashAccountId: string;
   incomeDate: string;
   description: string;
+  receiptProofUrl?: string;
   createdByName: string;
 }
 
@@ -326,6 +330,7 @@ export interface Expense {
   cashAccountId: string;
   expenseDate: string;
   description: string;
+  receiptProofUrl?: string;
   status: 'sah' | 'koreksi' | 'batal';
   createdByName: string;
   approvedByName: string;
