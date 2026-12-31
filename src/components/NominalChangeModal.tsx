@@ -1,20 +1,20 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {AlertTriangle, Lock, ShieldAlert} from 'lucide-react';
+import {AlertTriangle, Lock} from 'lucide-react';
 import type {AppStateSnapshot, BillCatalogItem, MonthlyBillingRule} from '../types';
 import {formatIDR} from '../lib/format';
 import {
-  computeMonthlyConcessionDiscount,
   formatIndonesianMonth,
   getCatalogNominalChangePolicy,
   getMonthlyNominalChangePolicy,
-  isBillEstimateStatus,
 } from '../lib/automationHelpers';
+import {validateNominalChangeForm} from '../lib/billingRules';
 import {BottomSheet, MagneticButton, SegmentedControl} from './MotionUI';
 import {Field} from './StudentsModule';
 
 export interface MonthlyNominalSubmitPayload {
   rule: MonthlyBillingRule;
   newAmount: number;
+  changeDate: string;
   effectiveFromMonth: string;
   notes: string;
   scheduleAsPending: boolean;
@@ -27,6 +27,7 @@ export interface MonthlyNominalSubmitPayload {
 export interface CatalogNominalSubmitPayload {
   catalog: BillCatalogItem;
   newAmount: number;
+  changeDate: string;
   notes: string;
   effectiveReferenceLabel: string;
 }
@@ -38,12 +39,6 @@ interface NominalChangeModalProps {
   todayISO: string;
   onSubmitMonthly: (payload: MonthlyNominalSubmitPayload) => boolean;
   onSubmitCatalog: (payload: CatalogNominalSubmitPayload) => boolean;
-  onOpenEmergency: (target: {
-    type: 'monthly_rule' | 'bill_catalog';
-    id: string;
-    name: string;
-    currentAmount: number;
-  }) => void;
 }
 
 export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
@@ -53,25 +48,34 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
   todayISO,
   onSubmitMonthly,
   onSubmitCatalog,
-  onOpenEmergency,
 }) => {
   const [kind, setKind] = useState<'bulanan' | 'nonbulanan'>('bulanan');
-  const [ruleId, setRuleId] = useState(state.monthlyRules[0]?.id ?? '');
-  const [catId, setCatId] = useState(state.catalog.find((c) => c.isActive)?.id ?? state.catalog[0]?.id ?? '');
+  const activeMonthlyRules = useMemo(
+    () => state.monthlyRules.filter((r) => r.isActive),
+    [state.monthlyRules]
+  );
+  const activeCatalogItems = useMemo(
+    () => state.catalog.filter((c) => c.isActive),
+    [state.catalog]
+  );
+
+  const [ruleId, setRuleId] = useState(activeMonthlyRules[0]?.id ?? '');
+  const [catId, setCatId] = useState(activeCatalogItems[0]?.id ?? '');
+  const [changeDate, setChangeDate] = useState(todayISO);
   const [newAmt, setNewAmt] = useState('');
-  const [effFrom, setEffFrom] = useState(todayISO.slice(0, 7));
   const [notes, setNotes] = useState('');
   const [confirmChecked, setConfirmChecked] = useState(false);
   const [formError, setFormError] = useState('');
+  const [warnField, setWarnField] = useState<'' | 'target' | 'changeDate' | 'newAmount' | 'notes' | 'confirmed'>('');
 
   const selectedRule = useMemo(
-    () => state.monthlyRules.find((r) => r.id === ruleId) ?? state.monthlyRules[0] ?? null,
-    [state.monthlyRules, ruleId]
+    () => activeMonthlyRules.find((r) => r.id === ruleId) ?? activeMonthlyRules[0] ?? null,
+    [activeMonthlyRules, ruleId]
   );
 
   const selectedCatalog = useMemo(
-    () => state.catalog.find((c) => c.id === catId) ?? state.catalog[0] ?? null,
-    [state.catalog, catId]
+    () => activeCatalogItems.find((c) => c.id === catId) ?? activeCatalogItems[0] ?? null,
+    [activeCatalogItems, catId]
   );
 
   const monthlyPolicy = useMemo(
@@ -93,138 +97,89 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setFormError('');
+    setWarnField('');
     setConfirmChecked(false);
     setNotes('');
-    if (kind === 'bulanan' && selectedRule && monthlyPolicy) {
-      setRuleId(selectedRule.id);
-      setEffFrom(monthlyPolicy.minEffectiveMonth);
-      setNewAmt(String(selectedRule.pendingAmount ?? selectedRule.amount));
-    } else if (kind === 'nonbulanan' && selectedCatalog) {
-      setCatId(selectedCatalog.id);
-      setNewAmt(String(selectedCatalog.defaultAmount));
+    setChangeDate(todayISO);
+    if (kind === 'bulanan') {
+      const nextRule = activeMonthlyRules.find((r) => r.id === ruleId) ?? activeMonthlyRules[0] ?? null;
+      setRuleId(nextRule?.id ?? '');
+      setNewAmt(nextRule ? String(nextRule.pendingAmount ?? nextRule.amount) : '');
+    } else {
+      const nextCat = activeCatalogItems.find((c) => c.id === catId) ?? activeCatalogItems[0] ?? null;
+      setCatId(nextCat?.id ?? '');
+      setNewAmt(nextCat ? String(nextCat.defaultAmount) : '');
     }
-  }, [open, kind, selectedRule?.id, selectedCatalog?.id]);
-
-  // Sinkronkan bulan efektif minimum saat ganti aturan bulanan
-  useEffect(() => {
-    if (open && kind === 'bulanan' && monthlyPolicy && effFrom < monthlyPolicy.minEffectiveMonth) {
-      setEffFrom(monthlyPolicy.minEffectiveMonth);
-    }
-  }, [open, kind, monthlyPolicy, effFrom]);
+  }, [open, kind, todayISO]);
 
   const numericNewAmt = Number(newAmt) || 0;
   const oldAmt = kind === 'bulanan' ? selectedRule?.amount ?? 0 : selectedCatalog?.defaultAmount ?? 0;
 
-  // Pratinjau dampak tagihan bulanan: HANYA tagihan estimasi atau >= effFrom yang belum terbit resmi
-  const monthlyPreview = useMemo(() => {
-    if (kind !== 'bulanan' || !selectedRule) {
-      return {count: 0, excessToDeposit: 0, shortfallAdded: 0};
-    }
-    const affected = state.bills.filter((b) => {
-      if (b.category !== 'bulanan' || b.monthlyRuleId !== selectedRule.id || b.status === 'batal') return false;
-      const period = b.periodMonth ?? '';
-      if (period < effFrom) return false;
-      const isEst = isBillEstimateStatus(b, state.monthlyRules);
-      // Tagihan yang masih estimasi atau belum resmi pada periode efektif ke depan ikut disesuaikan
-      return isEst || period >= (monthlyPolicy?.minEffectiveMonth ?? effFrom);
-    });
-    let excess = 0;
-    let shortfall = 0;
-    for (const b of affected) {
-      const period = b.periodMonth ?? effFrom;
-      const disc = computeMonthlyConcessionDiscount({
-        concessions: state.concessions,
-        monthlyRuleId: selectedRule.id,
-        studentId: b.studentId,
-        baseAmount: numericNewAmt,
-        periodMonth: period,
-      });
-      const newNet = Math.max(numericNewAmt - disc, 0);
-      if (b.paidAmount > newNet) {
-        excess += b.paidAmount - newNet;
-      } else if (numericNewAmt > b.latestAmount) {
-        shortfall += newNet - Math.max(b.latestAmount - b.concessionAmount, 0);
-      }
-    }
-    return {count: affected.length, excessToDeposit: excess, shortfallAdded: shortfall};
-  }, [kind, selectedRule, state.bills, state.concessions, state.monthlyRules, effFrom, numericNewAmt, monthlyPolicy]);
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    setWarnField('');
 
     if (kind === 'bulanan') {
-      if (!selectedRule || !monthlyPolicy) {
-        setFormError('Pilih aturan tagihan bulanan terlebih dahulu.');
+      const check = validateNominalChangeForm({
+        selectedId: selectedRule?.id ?? '',
+        changeDate,
+        todayISO,
+        currentAmount: selectedRule?.amount ?? 0,
+        newAmountRaw: newAmt,
+        notes,
+        confirmed: confirmChecked,
+        label: 'aturan tagihan bulanan',
+      });
+      if (!check.valid) {
+        setFormError(check.message ?? 'Lengkapi seluruh kolom yang wajib diisi.');
+        setWarnField(check.field ?? '');
         return;
       }
-      if (numericNewAmt <= 0) {
-        setFormError('Nominal baru harus lebih dari Rp 0.');
-        return;
-      }
-      if (numericNewAmt === selectedRule.amount && !selectedRule.pendingAmount) {
-        setFormError('Nominal baru harus lebih tinggi atau lebih rendah dari nominal lama.');
-        return;
-      }
-      if (effFrom < monthlyPolicy.minEffectiveMonth) {
-        setFormError(
-          `Bulan efektif minimal ${formatIndonesianMonth(monthlyPolicy.minEffectiveMonth)} (tidak boleh mengubah tagihan yang sudah resmi diterbitkan / terkunci otomatisasi).`
-        );
-        return;
-      }
-      if (!notes.trim()) {
-        setFormError('Kolom Catatan Perubahan wajib diisi dengan alasan yang jelas.');
-        return;
-      }
-      if (!confirmChecked) {
-        setFormError('Centang konfirmasi batas berlaku perubahan nominal terlebih dahulu.');
-        return;
-      }
+      if (!selectedRule || !monthlyPolicy) return;
+      const effFrom = monthlyPolicy.minEffectiveMonth;
       const ok = onSubmitMonthly({
         rule: selectedRule,
         newAmount: numericNewAmt,
+        changeDate,
         effectiveFromMonth: effFrom,
         notes: notes.trim(),
         scheduleAsPending: monthlyPolicy.isAutoLockedNow,
-        affectedBillCount: monthlyPreview.count,
-        excessToDeposit: monthlyPreview.excessToDeposit,
-        shortfallAdded: monthlyPreview.shortfallAdded,
-        effectiveReferenceLabel: monthlyPolicy.effectiveReferenceLabel,
+        affectedBillCount: 0,
+        excessToDeposit: 0,
+        shortfallAdded: 0,
+        effectiveReferenceLabel: `Perubahan ${changeDate} · ${monthlyPolicy.effectiveReferenceLabel}`,
       });
       if (ok) onClose();
       return;
     }
 
-    // Nonbulanan (A.5 + Konfirmasi #5)
-    if (!selectedCatalog || !catalogPolicy) {
-      setFormError('Pilih katalog tagihan nonbulanan terlebih dahulu.');
-      return;
-    }
-    if (catalogPolicy.blockedByAutoSchedule) {
+    if (catalogPolicy?.blockedByAutoSchedule) {
       setFormError(catalogPolicy.blockReason || 'Nominal katalog terkunci hingga jadwal otomatis selesai.');
       return;
     }
-    if (numericNewAmt <= 0) {
-      setFormError('Nominal baru harus lebih dari Rp 0.');
+    const check = validateNominalChangeForm({
+      selectedId: selectedCatalog?.id ?? '',
+      changeDate,
+      todayISO,
+      currentAmount: selectedCatalog?.defaultAmount ?? 0,
+      newAmountRaw: newAmt,
+      notes,
+      confirmed: confirmChecked,
+      label: 'katalog tagihan nonbulanan',
+    });
+    if (!check.valid) {
+      setFormError(check.message ?? 'Lengkapi seluruh kolom yang wajib diisi.');
+      setWarnField(check.field ?? '');
       return;
     }
-    if (numericNewAmt === selectedCatalog.defaultAmount) {
-      setFormError('Nominal baru harus lebih tinggi atau lebih rendah dari nominal lama.');
-      return;
-    }
-    if (!notes.trim()) {
-      setFormError('Kolom Catatan Perubahan wajib diisi dengan alasan yang jelas.');
-      return;
-    }
-    if (!confirmChecked) {
-      setFormError('Centang konfirmasi batas berlaku perubahan nominal terlebih dahulu.');
-      return;
-    }
+    if (!selectedCatalog || !catalogPolicy) return;
     const ok = onSubmitCatalog({
       catalog: selectedCatalog,
       newAmount: numericNewAmt,
+      changeDate,
       notes: notes.trim(),
-      effectiveReferenceLabel: catalogPolicy.effectiveReferenceLabel,
+      effectiveReferenceLabel: `Perubahan ${changeDate} · ${catalogPolicy.effectiveReferenceLabel}`,
     });
     if (ok) onClose();
   };
@@ -233,8 +188,8 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title="Ubah Nominal Tagihan"
-      subtitle="Hanya berlaku untuk tagihan yang belum terbit resmi dan transaksi estimasi sementara"
+      title="Penyesuaian Tarif Tagihan"
+      subtitle="Perubahan nominal hanya berlaku untuk tagihan yang belum diterbitkan atau diotomatisasikan. Seluruh tagihan terbit, tunggakan, dan transaksi sah sebelumnya tidak berubah."
       maxWidthClass="max-w-2xl"
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
@@ -245,6 +200,7 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
           onChange={(v) => {
             setKind(v);
             setFormError('');
+            setWarnField('');
             setConfirmChecked(false);
           }}
           options={[
@@ -253,265 +209,288 @@ export const NominalChangeModal: React.FC<NominalChangeModalProps> = ({
           ]}
         />
 
-        <div className="min-h-[410px] sm:min-h-[380px] flex flex-col justify-between gap-4">
-        <div className="space-y-4">
-        {formError && (
-          <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{formError}</span>
-          </div>
-        )}
-
-        {kind === 'bulanan' ? (
-          selectedRule && monthlyPolicy ? (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="Aturan Tagihan Bulanan *">
-                  <select
-                    value={ruleId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setRuleId(nextId);
-                      const nextRule = state.monthlyRules.find((r) => r.id === nextId);
-                      if (nextRule) {
-                        setNewAmt(String(nextRule.pendingAmount ?? nextRule.amount));
-                      }
-                      setConfirmChecked(false);
-                      setFormError('');
-                    }}
-                    className="input-pill"
-                  >
-                    {state.monthlyRules.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({formatIDR(r.amount)})
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Berlaku Mulai Bulan *">
-                  <input
-                    type="month"
-                    min={monthlyPolicy.minEffectiveMonth}
-                    value={effFrom}
-                    onChange={(e) => setEffFrom(e.target.value)}
-                    className="input-pill font-mono"
-                    required
-                  />
-                </Field>
+        <div className="min-h-[430px] sm:min-h-[400px] flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)] flex items-start gap-2"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{formError}</span>
               </div>
+            )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="Nominal Saat Ini (Terkunci)">
-                  <input
-                    type="text"
-                    readOnly
-                    value={formatIDR(selectedRule.amount)}
-                    className="input-pill font-mono opacity-75 cursor-not-allowed"
-                  />
-                </Field>
-                <Field label="Nominal Baru (IDR) *">
-                  <input
-                    type="number"
-                    min={1}
-                    value={newAmt}
-                    onChange={(e) => setNewAmt(e.target.value)}
-                    placeholder="Berbeda dari nominal lama"
-                    className="input-pill font-mono"
-                    required
-                  />
-                </Field>
-              </div>
-
-              {monthlyPolicy.isAutoLockedNow && (
-                <div className="rounded-2xl border border-[var(--accent-primary)]/35 bg-[var(--accent-primary-soft)]/50 p-3.5 space-y-2.5">
-                  <div className="flex items-start gap-2 text-[var(--text-primary)] leading-relaxed">
-                    <Lock className="h-4 w-4 shrink-0 text-[var(--accent-primary)] mt-0.5" />
-                    <span>
-                      Aturan ini sedang terkunci otomatisasi hingga <strong>{formatIndonesianMonth(selectedRule.autoPublishUntilMonth ?? todayISO.slice(0, 7))}</strong>. Sesuai aturan baru, Anda dapat langsung menjadwalkan nominal baru untuk <strong>mulai {formatIndonesianMonth(monthlyPolicy.minEffectiveMonth)}</strong> tanpa persetujuan tambahan — tagihan selama masa otomatisasi tetap memakai nominal lama ({formatIDR(selectedRule.amount)}).
-                    </span>
+            {kind === 'bulanan' ? (
+              activeMonthlyRules.length === 0 ? (
+                <p className="py-10 text-center text-[var(--text-muted)]">
+                  Belum ada aturan tagihan bulanan yang berstatus aktif.
+                </p>
+              ) : selectedRule && monthlyPolicy ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label="Aturan Tagihan Bulanan *">
+                      <select
+                        value={ruleId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setRuleId(nextId);
+                          const nextRule = activeMonthlyRules.find((r) => r.id === nextId);
+                          if (nextRule) {
+                            setNewAmt(String(nextRule.pendingAmount ?? nextRule.amount));
+                          }
+                          setConfirmChecked(false);
+                          setFormError('');
+                          setWarnField('');
+                        }}
+                        className={`input-pill ${warnField === 'target' ? 'warning-highlight' : ''}`}
+                      >
+                        {activeMonthlyRules.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name} ({formatIDR(r.amount)})
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Tanggal Perubahan Nominal (Hari Ini) *">
+                      <input
+                        type="date"
+                        min={todayISO}
+                        max={todayISO}
+                        value={changeDate}
+                        onChange={(e) => {
+                          setChangeDate(e.target.value);
+                          if (warnField === 'changeDate') setWarnField('');
+                        }}
+                        className={`input-pill font-mono ${warnField === 'changeDate' ? 'warning-highlight' : ''}`}
+                      />
+                    </Field>
                   </div>
-                  <div className="flex justify-end">
-                    <MagneticButton
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        onClose();
-                        onOpenEmergency({
-                          type: 'monthly_rule',
-                          id: selectedRule.id,
-                          name: selectedRule.name,
-                          currentAmount: selectedRule.amount,
-                        });
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Field label="Nominal Saat Ini (Terkunci) *">
+                      <input
+                        type="text"
+                        readOnly
+                        value={formatIDR(selectedRule.amount)}
+                        className="input-pill font-mono opacity-75 cursor-not-allowed"
+                      />
+                    </Field>
+                    <Field label="Nominal Baru (IDR) *">
+                      <input
+                        type="number"
+                        min={1}
+                        value={newAmt}
+                        onChange={(e) => {
+                          setNewAmt(e.target.value);
+                          if (warnField === 'newAmount') setWarnField('');
+                        }}
+                        placeholder="Masukkan nominal baru"
+                        className={`input-pill font-mono ${warnField === 'newAmount' ? 'warning-highlight' : ''}`}
+                      />
+                    </Field>
+                  </div>
+
+                  {monthlyPolicy.isAutoLockedNow && (
+                    <div className="rounded-2xl border border-[var(--accent-primary)]/35 bg-[var(--accent-primary-soft)]/50 p-3.5 flex items-start gap-2 text-[var(--text-primary)] leading-relaxed">
+                      <Lock className="h-4 w-4 shrink-0 text-[var(--accent-primary)] mt-0.5" />
+                      <span>
+                        Aturan ini sedang terkunci otomatisasi hingga akhir <strong>{formatIndonesianMonth(selectedRule.autoPublishUntilMonth ?? todayISO.slice(0, 7))}</strong>. Nominal selama masa otomatisasi tidak dapat diubah (koreksi khusus gunakan menu <strong>Keringanan</strong>). Nominal baru ini dijadwalkan untuk penerbitan mulai <strong>{formatIndonesianMonth(monthlyPolicy.minEffectiveMonth)}</strong>.
+                      </span>
+                    </div>
+                  )}
+
+                  <Field label="Catatan Alasan Perubahan *">
+                    <textarea
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => {
+                        setNotes(e.target.value);
+                        if (warnField === 'notes') setWarnField('');
                       }}
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" /> Koreksi Darurat Dalam Masa Otomatisasi
-                    </MagneticButton>
-                  </div>
-                </div>
-              )}
+                      placeholder="Contoh: Penyesuaian tarif mulai semester baru berdasarkan keputusan rapat yayasan..."
+                      className={`w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] ${
+                        warnField === 'notes' ? 'warning-highlight' : ''
+                      }`}
+                    />
+                  </Field>
 
-              <Field label="Catatan Perubahan (Wajib Diisi) *">
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Tuliskan alasan perubahan nominal secara jelas..."
-                  className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                  required
-                />
-              </Field>
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] text-[var(--text-muted)]">Perubahan Tarif Mendatang</div>
+                      <div className="mt-0.5 font-mono font-bold text-[var(--text-primary)]">
+                        {formatIDR(oldAmt)} → {formatIDR(numericNewAmt)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-[var(--text-muted)]">Berlaku Mulai</div>
+                      <div className="mt-0.5 font-semibold text-[var(--accent-mint)]">
+                        {monthlyPolicy.isAutoLockedNow
+                          ? formatIndonesianMonth(monthlyPolicy.minEffectiveMonth)
+                          : `Penerbitan ≥ ${changeDate}`}
+                      </div>
+                    </div>
+                  </div>
 
-              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <div className="text-[var(--text-muted)]">Perubahan Tarif</div>
-                  <div className="mt-0.5 font-mono font-bold text-[var(--text-primary)]">
-                    {formatIDR(oldAmt)} → {formatIDR(numericNewAmt)}
+                  <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed text-[var(--text-primary)]">
+                    {monthlyPolicy.confirmationSummary}
                   </div>
-                </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">Estimasi/Tagihan Terdampak</div>
-                  <div className="mt-0.5 font-mono font-bold text-[var(--text-primary)]">
-                    {monthlyPreview.count} baris
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">
-                    {numericNewAmt < oldAmt ? 'Kelebihan → Deposit' : 'Selisih Naik'}
-                  </div>
-                  <div
-                    className={`mt-0.5 font-mono font-bold ${
-                      numericNewAmt < oldAmt ? 'text-[var(--accent-mint)]' : 'text-[var(--accent-amber)]'
+
+                  <label
+                    className={`flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer ${
+                      warnField === 'confirmed' ? 'warning-highlight' : ''
                     }`}
                   >
-                    {numericNewAmt < oldAmt
-                      ? `+${formatIDR(monthlyPreview.excessToDeposit)}`
-                      : formatIDR(monthlyPreview.shortfallAdded)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed text-[var(--text-primary)]">
-                {monthlyPolicy.confirmationSummary}
-              </div>
-
-              <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={confirmChecked}
-                  onChange={(e) => setConfirmChecked(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span className="font-medium text-[var(--text-primary)] leading-snug">
-                  Saya memahami bahwa perubahan ini hanya berlaku untuk transaksi/tagihan setelah batas penerbitan terakhir tersebut (kelebihan bayar estimasi menjadi deposit, kekurangan menjadi sisa tagihan).
-                </span>
-              </label>
-            </>
-          ) : (
-            <p className="py-6 text-center text-[var(--text-muted)]">Belum ada aturan tagihan bulanan.</p>
-          )
-        ) : selectedCatalog && catalogPolicy ? (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="Katalog Nonbulanan *">
-                <select
-                  value={catId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setCatId(nextId);
-                    const nextCat = state.catalog.find((c) => c.id === nextId);
-                    if (nextCat) setNewAmt(String(nextCat.defaultAmount));
-                    setConfirmChecked(false);
-                    setFormError('');
-                  }}
-                  className="input-pill"
-                >
-                  {state.catalog.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({formatIDR(c.defaultAmount)})
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Nominal Saat Ini">
-                <input
-                  type="text"
-                  readOnly
-                  value={formatIDR(selectedCatalog.defaultAmount)}
-                  className="input-pill font-mono opacity-75 cursor-not-allowed"
-                />
-              </Field>
-            </div>
-
-            {catalogPolicy.blockedByAutoSchedule ? (
-              <div className="rounded-2xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger-soft)] p-4 flex items-start gap-2.5 text-[var(--accent-danger)] leading-relaxed">
-                <Lock className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{catalogPolicy.blockReason}</span>
-              </div>
-            ) : (
+                    <input
+                      type="checkbox"
+                      checked={confirmChecked}
+                      onChange={(e) => {
+                        setConfirmChecked(e.target.checked);
+                        if (warnField === 'confirmed') setWarnField('');
+                      }}
+                      className="mt-0.5"
+                    />
+                    <span className="font-medium text-[var(--text-primary)] leading-snug">
+                      Saya memahami bahwa perubahan ini tidak mengubah tagihan, tunggakan, otomatisasi yang sudah berjalan, maupun transaksi sah sebelumnya.
+                    </span>
+                  </label>
+                </>
+              ) : null
+            ) : activeCatalogItems.length === 0 ? (
+              <p className="py-10 text-center text-[var(--text-muted)]">
+                Belum ada katalog tagihan nonbulanan yang berstatus aktif.
+              </p>
+            ) : selectedCatalog && catalogPolicy ? (
               <>
-                <Field label="Nominal Baru (IDR) *">
-                  <input
-                    type="number"
-                    min={1}
-                    value={newAmt}
-                    onChange={(e) => setNewAmt(e.target.value)}
-                    placeholder="Berbeda dari nominal lama"
-                    className="input-pill font-mono"
-                    required
-                  />
-                </Field>
-
-                <Field label="Catatan Perubahan (Wajib Diisi) *">
-                  <textarea
-                    rows={2}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Tuliskan alasan perubahan nominal katalog..."
-                    className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                    required
-                  />
-                </Field>
-
-                <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed text-[var(--text-primary)]">
-                  {catalogPolicy.confirmationSummary}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Field label="Katalog Nonbulanan *">
+                    <select
+                      value={catId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setCatId(nextId);
+                        const nextCat = activeCatalogItems.find((c) => c.id === nextId);
+                        if (nextCat) setNewAmt(String(nextCat.defaultAmount));
+                        setConfirmChecked(false);
+                        setFormError('');
+                        setWarnField('');
+                      }}
+                      className={`input-pill ${warnField === 'target' ? 'warning-highlight' : ''}`}
+                    >
+                      {activeCatalogItems.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({formatIDR(c.defaultAmount)})
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Tanggal Perubahan Nominal (Hari Ini) *">
+                    <input
+                      type="date"
+                      min={todayISO}
+                      max={todayISO}
+                      value={changeDate}
+                      onChange={(e) => {
+                        setChangeDate(e.target.value);
+                        if (warnField === 'changeDate') setWarnField('');
+                      }}
+                      className={`input-pill font-mono ${warnField === 'changeDate' ? 'warning-highlight' : ''}`}
+                    />
+                  </Field>
                 </div>
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={confirmChecked}
-                    onChange={(e) => setConfirmChecked(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span className="font-medium text-[var(--text-primary)] leading-snug">
-                    Saya memahami bahwa perubahan nominal ini hanya berlaku untuk penerbitan yang akan datang (setelah penerbitan terakhir tersebut).
-                  </span>
-                </label>
-              </>
-            )}
-          </>
-        ) : (
-          <p className="py-6 text-center text-[var(--text-muted)]">Belum ada katalog tagihan nonbulanan.</p>
-        )}
+                {catalogPolicy.blockedByAutoSchedule ? (
+                  <div className="rounded-2xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger-soft)] p-4 flex items-start gap-2.5 text-[var(--accent-danger)] leading-relaxed">
+                    <Lock className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>
+                      {catalogPolicy.blockReason} Jika diperlukan penyesuaian nominal untuk tagihan yang sudah terjadwal, gunakan menu <strong>Keringanan Satuan / Massal</strong>.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Field label="Nominal Saat Ini (Terkunci) *">
+                        <input
+                          type="text"
+                          readOnly
+                          value={formatIDR(selectedCatalog.defaultAmount)}
+                          className="input-pill font-mono opacity-75 cursor-not-allowed"
+                        />
+                      </Field>
+                      <Field label="Nominal Baru (IDR) *">
+                        <input
+                          type="number"
+                          min={1}
+                          value={newAmt}
+                          onChange={(e) => {
+                            setNewAmt(e.target.value);
+                            if (warnField === 'newAmount') setWarnField('');
+                          }}
+                          placeholder="Masukkan nominal baru"
+                          className={`input-pill font-mono ${warnField === 'newAmount' ? 'warning-highlight' : ''}`}
+                        />
+                      </Field>
+                    </div>
 
-        </div>
-        <div className="pt-2 flex justify-end gap-2">
-          <MagneticButton type="button" variant="ghost" onClick={onClose}>
-            Batal
-          </MagneticButton>
-          <MagneticButton
-            type="submit"
-            variant="primary"
-            disabled={
-              kind === 'nonbulanan'
-                ? !selectedCatalog || Boolean(catalogPolicy?.blockedByAutoSchedule)
-                : !selectedRule
-            }
-          >
-            Simpan Perubahan Nominal
-          </MagneticButton>
-        </div>
+                    <Field label="Catatan Alasan Perubahan *">
+                      <textarea
+                        rows={3}
+                        value={notes}
+                        onChange={(e) => {
+                          setNotes(e.target.value);
+                          if (warnField === 'notes') setWarnField('');
+                        }}
+                        placeholder="Contoh: Pembaruan harga cetak kitab & seragam untuk angkatan berikutnya..."
+                        className={`w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] ${
+                          warnField === 'notes' ? 'warning-highlight' : ''
+                        }`}
+                      />
+                    </Field>
+
+                    <div className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 p-3 text-[11px] leading-relaxed text-[var(--text-primary)]">
+                      {catalogPolicy.confirmationSummary}
+                    </div>
+
+                    <label
+                      className={`flex items-start gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3 cursor-pointer ${
+                        warnField === 'confirmed' ? 'warning-highlight' : ''
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={confirmChecked}
+                        onChange={(e) => {
+                          setConfirmChecked(e.target.checked);
+                          if (warnField === 'confirmed') setWarnField('');
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span className="font-medium text-[var(--text-primary)] leading-snug">
+                        Saya memahami bahwa perubahan ini langsung memperbarui tarif katalog hanya untuk penerbitan selanjutnya (tagihan yang sudah terbit tidak berubah).
+                      </span>
+                    </label>
+                  </>
+                )}
+              </>
+            ) : null}
+          </div>
+
+          <div className="pt-2 flex justify-end gap-2">
+            <MagneticButton type="button" variant="ghost" onClick={onClose}>
+              Batal
+            </MagneticButton>
+            <MagneticButton
+              type="submit"
+              variant="primary"
+              disabled={
+                kind === 'nonbulanan'
+                  ? !selectedCatalog || Boolean(catalogPolicy?.blockedByAutoSchedule)
+                  : !selectedRule
+              }
+            >
+              Simpan Perubahan Nominal
+            </MagneticButton>
+          </div>
         </div>
       </form>
     </BottomSheet>
