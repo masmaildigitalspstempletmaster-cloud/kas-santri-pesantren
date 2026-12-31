@@ -120,6 +120,7 @@ export interface MonthlyBillingRule {
   name: string;
   dueDay: number;
   startDate: string;
+  createdDate?: string; // YYYY-MM-DD
   deactivatedAt?: string;
   amount: number;
   pendingAmount?: number;
@@ -139,6 +140,7 @@ export interface BillCatalogItem {
   code: string;
   name: string;
   defaultAmount: number;
+  createdDate?: string; // YYYY-MM-DD
   isActive: boolean;
   notes: string;
   autoPublish?: boolean;
@@ -185,7 +187,9 @@ export interface Bill {
   latestAmount: number;
   concessionAmount: number;
   paidAmount: number;
+  createdDate?: string; // YYYY-MM-DD
   dueDate: string;
+  notes?: string;
   status: BillStatus;
   isEstimate?: boolean;
 }
@@ -213,6 +217,7 @@ export interface ConcessionRule {
   billCategory: BillCategory;
   monthlyRuleId?: string;
   catalogId?: string;
+  targetBillId?: string;
   billName: string;
   studentId?: string;
   targetLabel: string;
