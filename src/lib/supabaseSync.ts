@@ -721,6 +721,8 @@ export async function loadStateFromSupabase(
       endDate: c.end_date ? String(c.end_date) : undefined,
       isActive: Boolean(c.is_active),
       notes: String(c.notes || ''),
+      sourceType: c.source_type === 'massal' ? 'massal' : 'satuan',
+      concessionBatchId: c.concession_batch_id ? String(c.concession_batch_id) : undefined,
     };
   });
 
@@ -795,6 +797,7 @@ export async function loadStateFromSupabase(
     balanceAfter: Number(d.balance_after ?? 0),
     refundMethod: d.refund_method ? (d.refund_method as DepositLedgerEntry['refundMethod']) : undefined,
     refundReference: d.refund_reference ? String(d.refund_reference) : undefined,
+    refundProofUrl: d.refund_proof_url ? String(d.refund_proof_url) : undefined,
     reason: String(d.reason || ''),
     actorName: userNameById.get(String(d.actor_id)) ?? 'Admin',
     createdAt: String(d.created_at || ''),
@@ -823,6 +826,7 @@ export async function loadStateFromSupabase(
     incomeDate: String(o.income_date || ''),
     description: String(o.description || ''),
     createdByName: userNameById.get(String(o.created_by)) ?? 'Admin',
+    receiptProofUrl: o.receipt_proof_url ? String(o.receipt_proof_url) : undefined,
   }));
 
   const histByExpense = new Map<string, ExpenseAuditEntry[]>();
@@ -854,6 +858,7 @@ export async function loadStateFromSupabase(
     createdByName: userNameById.get(String(e.created_by)) ?? 'Admin',
     approvedByName: userNameById.get(String(e.approved_by)) ?? 'Admin',
     approvedAt: String(e.approved_at || e.created_at || ''),
+    receiptProofUrl: e.receipt_proof_url ? String(e.receipt_proof_url) : undefined,
     history: histByExpense.get(String(e.id)) ?? [],
   }));
 
@@ -1431,23 +1436,32 @@ export async function syncStateDiffToSupabase(
     const cnDiff = diffById(prev.concessions, next.concessions);
     for (const cn of [...cnDiff.added, ...cnDiff.updated]) {
       const id = toUuid(cn.id)!;
-      await run('Keringanan', () =>
-        db.from('concession_rules').upsert({
-          id,
-          bill_category: cn.billCategory,
-          monthly_rule_id: toUuid(cn.monthlyRuleId),
-          catalog_id: toUuid(cn.catalogId),
-          student_id: toUuid(cn.studentId),
-          concession_type: cn.concessionType,
-          value: Math.max(0.01, Number(cn.value || 0)),
-          start_date: toSqlDate(cn.startDate),
-          end_date: cn.endDate ? toSqlDate(cn.endDate) : null,
-          is_active: Boolean(cn.isActive),
-          notes: cn.notes || null,
-          created_by: isUuid(activeUser.id) ? activeUser.id : null,
-          updated_at: new Date().toISOString(),
-        })
-      );
+      const baseConcession = {
+        id,
+        bill_category: cn.billCategory,
+        monthly_rule_id: toUuid(cn.monthlyRuleId),
+        catalog_id: toUuid(cn.catalogId),
+        student_id: toUuid(cn.studentId),
+        concession_type: cn.concessionType,
+        value: Math.max(0.01, Number(cn.value || 0)),
+        start_date: toSqlDate(cn.startDate),
+        end_date: cn.endDate ? toSqlDate(cn.endDate) : null,
+        is_active: Boolean(cn.isActive),
+        notes: cn.notes || null,
+        created_by: isUuid(activeUser.id) ? activeUser.id : null,
+        updated_at: new Date().toISOString(),
+      };
+      await run('Keringanan', async () => {
+        const res = await db.from('concession_rules').upsert({
+          ...baseConcession,
+          source_type: cn.sourceType ?? 'satuan',
+          concession_batch_id: cn.concessionBatchId || null,
+        });
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('concession_rules').upsert(baseConcession);
+        }
+        return res;
+      });
     }
   }
 
@@ -1634,21 +1648,29 @@ export async function syncStateDiffToSupabase(
   const dlDiff = diffById(prev.depositLedger, next.depositLedger);
   for (const dl of dlDiff.added) {
     const id = toUuid(dl.id)!;
-    await run('Mutasi Deposit Santri', () =>
-      db.from('student_deposit_ledger').upsert({
-        id,
-        student_id: toUuid(dl.studentId),
-        tx_type: dl.txType,
-        amount: Math.max(0.01, Number(dl.amount || 0)),
-        balance_before: Math.max(0, Number(dl.balanceBefore || 0)),
-        balance_after: Math.max(0, Number(dl.balanceAfter || 0)),
-        refund_method: dl.refundMethod || null,
-        refund_reference: dl.refundReference || null,
-        reason: dl.reason || '-',
-        actor_id: resolveUserUuid(activeUser.id),
-        created_at: toSqlTimestamp(dl.createdAt),
-      })
-    );
+    const baseDl = {
+      id,
+      student_id: toUuid(dl.studentId),
+      tx_type: dl.txType,
+      amount: Math.max(0.01, Number(dl.amount || 0)),
+      balance_before: Math.max(0, Number(dl.balanceBefore || 0)),
+      balance_after: Math.max(0, Number(dl.balanceAfter || 0)),
+      refund_method: dl.refundMethod || null,
+      refund_reference: dl.refundReference || null,
+      reason: dl.reason || '-',
+      actor_id: resolveUserUuid(activeUser.id),
+      created_at: toSqlTimestamp(dl.createdAt),
+    };
+    await run('Mutasi Deposit Santri', async () => {
+      const res = await db.from('student_deposit_ledger').upsert({
+        ...baseDl,
+        refund_proof_url: dl.refundProofUrl || null,
+      });
+      if (res.error && /column|schema cache/i.test(res.error.message)) {
+        return db.from('student_deposit_ledger').upsert(baseDl);
+      }
+      return res;
+    });
   }
 
   // 14. Cash Accounts (hanya Admin yang boleh ubah saldo akun kas langsung)
@@ -1698,18 +1720,26 @@ export async function syncStateDiffToSupabase(
         errors.push('Pemasukan Lain: belum ada akun kas di database.');
         continue;
       }
-      await run('Pemasukan Lain', () =>
-        db.from('other_income').insert({
-          id,
-          category_label: oi.categoryLabel,
-          amount: Math.max(0.01, Number(oi.amount || 0)),
-          method: oi.method,
-          cash_account_id: cashId,
-          income_date: toSqlDate(oi.incomeDate),
-          description: oi.description || oi.categoryLabel,
-          created_by: resolveUserUuid(activeUser.id),
-        })
-      );
+      const baseOi = {
+        id,
+        category_label: oi.categoryLabel,
+        amount: Math.max(0.01, Number(oi.amount || 0)),
+        method: oi.method,
+        cash_account_id: cashId,
+        income_date: toSqlDate(oi.incomeDate),
+        description: oi.description || oi.categoryLabel,
+        created_by: resolveUserUuid(activeUser.id),
+      };
+      await run('Pemasukan Lain', async () => {
+        const res = await db.from('other_income').insert({
+          ...baseOi,
+          receipt_proof_url: oi.receiptProofUrl || null,
+        });
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('other_income').insert(baseOi);
+        }
+        return res;
+      });
     }
   }
 
@@ -1723,22 +1753,30 @@ export async function syncStateDiffToSupabase(
         errors.push('Pengeluaran: belum ada akun kas di database.');
         continue;
       }
-      await run('Pengeluaran', () =>
-        db.from('expenses').insert({
-          id,
-          category_label: ex.categoryLabel,
-          amount: Math.max(0.01, Number(ex.amount || 0)),
-          method: ex.method,
-          cash_account_id: cashId,
-          expense_date: toSqlDate(ex.expenseDate),
-          description: ex.description || ex.categoryLabel,
-          status: ex.status,
-          created_by: resolveUserUuid(ex.createdByName),
-          approved_by: resolveUserUuid(ex.approvedByName),
-          approved_at: toSqlTimestamp(ex.approvedAt),
-          updated_at: new Date().toISOString(),
-        })
-      );
+      const baseEx = {
+        id,
+        category_label: ex.categoryLabel,
+        amount: Math.max(0.01, Number(ex.amount || 0)),
+        method: ex.method,
+        cash_account_id: cashId,
+        expense_date: toSqlDate(ex.expenseDate),
+        description: ex.description || ex.categoryLabel,
+        status: ex.status,
+        created_by: resolveUserUuid(ex.createdByName),
+        approved_by: resolveUserUuid(ex.approvedByName),
+        approved_at: toSqlTimestamp(ex.approvedAt),
+        updated_at: new Date().toISOString(),
+      };
+      await run('Pengeluaran', async () => {
+        const res = await db.from('expenses').insert({
+          ...baseEx,
+          receipt_proof_url: ex.receiptProofUrl || null,
+        });
+        if (res.error && /column|schema cache/i.test(res.error.message)) {
+          return db.from('expenses').insert(baseEx);
+        }
+        return res;
+      });
     }
     for (const ex of exDiff.updated) {
       const id = toUuid(ex.id)!;
