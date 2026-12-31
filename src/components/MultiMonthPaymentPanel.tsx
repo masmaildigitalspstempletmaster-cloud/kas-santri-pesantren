@@ -1,4 +1,4 @@
-import React, {useMemo} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -114,9 +114,11 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
   onChangeKeys,
   onClearWarning,
 }) => {
+  const [visibleMonths, setVisibleMonths] = useState<3 | 6 | 12>(3);
+
   const groups = useMemo(
-    () => buildMultiMonthEntries({state, student, startMonth, monthsCount: 12}),
-    [state, student, startMonth]
+    () => buildMultiMonthEntries({state, student, startMonth, monthsCount: visibleMonths}),
+    [state, student, startMonth, visibleMonths]
   );
 
   const selectedEntries = useMemo(() => {
@@ -140,21 +142,6 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
       ...selectedKeys,
       [entry.key]: !selectedKeys[entry.key],
     });
-  };
-
-  const applyQuickRangeForRule = (entries: MultiMonthEntry[], count: number) => {
-    onClearWarning();
-    const next = {...selectedKeys};
-    for (const e of entries) delete next[e.key];
-    let picked = 0;
-    for (const e of entries) {
-      if (e.status === 'lunas' || e.payableAmount <= 0) continue;
-      if (picked < count) {
-        next[e.key] = true;
-        picked += 1;
-      }
-    }
-    onChangeKeys(next);
   };
 
   const clearRule = (entries: MultiMonthEntry[]) => {
@@ -189,19 +176,38 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)] px-1">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[var(--accent-primary)]" />
-          Sudah Terbit
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[var(--accent-mint)]" />
-          Terjadwal Otomatis (Sah)
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[var(--accent-amber)]" />
-          Estimasi Sementara
-        </span>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-primary)]" />
+            Sudah Terbit
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-mint)]" />
+            Terjadwal Otomatis (Sah)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-amber)]" />
+            Estimasi Sementara
+          </span>
+        </div>
+
+        <div className="inline-flex items-center gap-1 self-start sm:self-auto rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-1" role="group" aria-label="Rentang bulan yang ditampilkan">
+          {([3, 6, 12] as const).map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => setVisibleMonths(n)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer transition-all ${
+                visibleMonths === n
+                  ? 'bg-[var(--accent-primary)] text-white shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {n} Bulan
+            </button>
+          ))}
+        </div>
       </div>
 
       {hasSelectedEstimate && (
@@ -239,16 +245,6 @@ export const MultiMonthPaymentPanel: React.FC<MultiMonthPaymentPanelProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {[3, 6, 12].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => applyQuickRangeForRule(entries, n)}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors"
-                  >
-                    {n} Bln
-                  </button>
-                ))}
                 {pickedCount > 0 && (
                   <button
                     type="button"
