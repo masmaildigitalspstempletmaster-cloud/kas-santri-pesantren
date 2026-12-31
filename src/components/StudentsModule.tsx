@@ -34,6 +34,8 @@ import type {
 import {
   formatIDR,
   generateNISPreview,
+  getBillRemaining,
+  isBillOverdue,
   makeId,
 } from '../lib/format';
 import {isSupabaseConfigured, supabase} from '../lib/supabase';
@@ -46,6 +48,8 @@ import {
   SegmentedControl,
 } from './MotionUI';
 import {StudentDetailSheet} from './StudentDetailSheet';
+import {FloatingActionButton} from './ReusableFab';
+import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {useActionFeedback} from './ActionFeedback';
 import {
   canActivateAcademicYear,
@@ -60,7 +64,7 @@ import {
   getTodayWIBISO,
 } from '../lib/automationHelpers';
 import {SmoothHeight} from './SmoothMotion';
-import {AppPageShell, CompactFilterSelect, PageFilterBar} from './PageShell';
+import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -454,28 +458,18 @@ export const SantriPage: React.FC<ModuleProps> = ({
         },
       ]}
       action={
-        isAdmin ? (
-          <MagneticButton variant="primary" size="sm" onClick={openAddForm}>
-            <UserPlus className="h-4 w-4" />
-            Tambah Santri
-          </MagneticButton>
-        ) : (
+        !isAdmin ? (
           <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
             <Eye className="h-3.5 w-3.5" /> Mode Lihat Saja
           </span>
-        )
+        ) : undefined
       }
       mobileAction={
-        isAdmin ? (
-          <MagneticButton variant="primary" size="sm" onClick={openAddForm}>
-            <UserPlus className="h-4 w-4" />
-            Tambah
-          </MagneticButton>
-        ) : (
+        !isAdmin ? (
           <span className="inline-flex items-center gap-1 text-[11px] text-white/85 whitespace-nowrap px-1.5">
             <Eye className="h-3.5 w-3.5" />
           </span>
-        )
+        ) : undefined
       }
       mobileFilterBar={
         <PageFilterBar
@@ -651,6 +645,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
           (onNavigate ? () => onNavigate('pembayaran') : undefined)
         }
         onAddConcession={onAddConcession}
+        onEditProfile={isAdmin ? openEditForm : undefined}
       />
 
       {/* Bottom Sheet Form Tambah / Edit Santri (HANYA ADMIN) */}
@@ -870,26 +865,52 @@ export const SantriPage: React.FC<ModuleProps> = ({
           </div>
         </form>
       </BottomSheet>
+
+      {isAdmin && (
+        <FloatingActionButton
+          ariaLabel="Tambah Santri Baru"
+          onSingleClick={openAddForm}
+        />
+      )}
     </AppPageShell>
   );
 };
 
 /* ==========================================================================
-   HALAMAN KELAS & KAMAR (+ Utilitas Kenaikan Kelas Massal Opsional)
+   HALAMAN KELAS & KAMAR (+ Utilitas Kenaikan Kelas Massal)
    ========================================================================== */
+type KelasKamarTab = 'daftar' | 'kenaikan';
+type KelasKamarFilter = 'all' | 'kelas' | 'kamar' | 'aktif' | 'arsip';
+
+interface KelasKamarRow {
+  id: string;
+  kind: 'kelas' | 'kamar';
+  name: string;
+  code: string;
+  isActive: boolean;
+  totalStudents: number;
+  activeStudents: number;
+  archivedStudents: number;
+  unpaidAmount: number;
+  overdueAmount: number;
+  paidAmount: number;
+  billCount: number;
+}
+
 export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
-  const [newClass, setNewClass] = useState('');
-  const [newRoom, setNewRoom] = useState('');
-  const [showArchivedClasses, setShowArchivedClasses] = useState(false);
-  const [showArchivedRooms, setShowArchivedRooms] = useState(false);
+  const [tab, setTab] = useState<KelasKamarTab>('daftar');
+  const [search, setSearch] = useState('');
+  const [listFilter, setListFilter] = useState<KelasKamarFilter>('all');
+  const [fabOpen, setFabOpen] = useState(false);
+  const [addModalKind, setAddModalKind] = useState<'kelas' | 'kamar' | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newCode, setNewCode] = useState('');
+  const [formError, setFormError] = useState('');
+  const [detailTarget, setDetailTarget] = useState<KelasKamarRow | null>(null);
 
   const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
-  const archivedClasses = useMemo(() => state.classes.filter((c) => !c.isActive), [state.classes]);
-  const activeRooms = useMemo(() => state.rooms.filter((r) => r.isActive), [state.rooms]);
-  const archivedRooms = useMemo(() => state.rooms.filter((r) => !r.isActive), [state.rooms]);
-
   const [fromCls, setFromCls] = useState(activeClasses[0]?.id ?? '');
   const [toCls, setToCls] = useState(activeClasses[1]?.id ?? activeClasses[0]?.id ?? '');
 
@@ -902,102 +923,178 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
     }
   }, [activeClasses, fromCls, toCls]);
 
-  const addClass = () => {
-    if (!isAdmin) return;
-    const trimmed = newClass.trim();
+  // Hitung metrik lengkap per kelas & kamar
+  const allRows = useMemo<KelasKamarRow[]>(() => {
+    const buildRow = (kind: 'kelas' | 'kamar', item: {id: string; name: string; code: string; isActive: boolean}): KelasKamarRow => {
+      const members = state.students.filter((s) => (kind === 'kelas' ? s.classId === item.id : s.roomId === item.id));
+      const memberIds = new Set(members.map((s) => s.id));
+      const memberBills = state.bills.filter((b) => b.status !== 'batal' && memberIds.has(b.studentId));
+      const unpaidAmount = memberBills.reduce((sum, b) => sum + getBillRemaining(b), 0);
+      const overdueAmount = memberBills
+        .filter((b) => isBillOverdue(b))
+        .reduce((sum, b) => sum + getBillRemaining(b), 0);
+      const paidAmount = memberBills.reduce((sum, b) => sum + b.paidAmount, 0);
+      return {
+        id: item.id,
+        kind,
+        name: item.name,
+        code: item.code,
+        isActive: item.isActive,
+        totalStudents: members.length,
+        activeStudents: members.filter((s) => s.status === 'aktif').length,
+        archivedStudents: members.filter((s) => s.status !== 'aktif').length,
+        unpaidAmount,
+        overdueAmount,
+        paidAmount,
+        billCount: memberBills.length,
+      };
+    };
+
+    return [
+      ...state.classes.map((c) => buildRow('kelas', c)),
+      ...state.rooms.map((r) => buildRow('kamar', r)),
+    ];
+  }, [state.classes, state.rooms, state.students, state.bills]);
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allRows.filter((row) => {
+      if (listFilter === 'kelas' && row.kind !== 'kelas') return false;
+      if (listFilter === 'kamar' && row.kind !== 'kamar') return false;
+      if (listFilter === 'aktif' && !row.isActive) return false;
+      if (listFilter === 'arsip' && row.isActive) return false;
+      if (!q) return true;
+      return (
+        row.name.toLowerCase().includes(q) ||
+        row.code.toLowerCase().includes(q) ||
+        row.kind.includes(q)
+      );
+    });
+  }, [allRows, listFilter, search]);
+
+  // Kartu KPI atas otomatis mengikuti filter aktif
+  const summaryStats = useMemo(() => {
+    const memberIds = new Set<string>();
+    const activeMemberIds = new Set<string>();
+    for (const row of filteredRows) {
+      for (const s of state.students) {
+        const match = row.kind === 'kelas' ? s.classId === row.id : s.roomId === row.id;
+        if (match) {
+          memberIds.add(s.id);
+          if (s.status === 'aktif') activeMemberIds.add(s.id);
+        }
+      }
+    }
+    const matchingBills = state.bills.filter((b) => b.status !== 'batal' && memberIds.has(b.studentId));
+    const unpaidTotal = matchingBills.reduce((s, b) => s + getBillRemaining(b), 0);
+    const overdueTotal = matchingBills
+      .filter((b) => isBillOverdue(b))
+      .reduce((s, b) => s + getBillRemaining(b), 0);
+
+    return {
+      itemCount: filteredRows.length,
+      activeStudents: activeMemberIds.size,
+      unpaidTotal,
+      overdueTotal,
+    };
+  }, [filteredRows, state.students, state.bills]);
+
+  const openAddModal = (kind: 'kelas' | 'kamar') => {
+    setFormError('');
+    setNewName('');
+    setNewCode('');
+    setAddModalKind(kind);
+  };
+
+  const handleSaveGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !addModalKind) return;
+    const trimmed = newName.trim();
     if (!trimmed) {
-      notify('Isi nama kelas terlebih dahulu sebelum menambahkan.', 'error');
+      setFormError(`Nama ${addModalKind} wajib diisi.`);
       return;
     }
-    if (state.classes.some((c) => c.name.trim().toLowerCase() === trimmed.toLowerCase())) {
-      notify(`Nama kelas "${trimmed}" sudah ada. Gunakan nama lain.`, 'error');
+    const targetList = addModalKind === 'kelas' ? state.classes : state.rooms;
+    if (targetList.some((x) => x.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+      setFormError(`Nama ${addModalKind} "${trimmed}" sudah ada. Gunakan nama lain.`);
       return;
     }
-    onUpdate((prev) => ({
-      ...prev,
-      classes: [
-        ...prev.classes,
-        {id: makeId('cls'), name: trimmed, code: trimmed.slice(0, 3).toUpperCase(), isActive: true},
-      ],
-    }), `Kelas "${trimmed}" berhasil ditambahkan.`);
-    setNewClass('');
+    const code = (newCode.trim() || trimmed.slice(0, 3)).toUpperCase().slice(0, 8);
+    if (addModalKind === 'kelas') {
+      onUpdate(
+        (prev) => ({
+          ...prev,
+          classes: [...prev.classes, {id: makeId('cls'), name: trimmed, code, isActive: true}],
+        }),
+        `Kelas "${trimmed}" berhasil ditambahkan.`
+      );
+    } else {
+      onUpdate(
+        (prev) => ({
+          ...prev,
+          rooms: [...prev.rooms, {id: makeId('rm'), name: trimmed, code, isActive: true}],
+        }),
+        `Kamar "${trimmed}" berhasil ditambahkan.`
+      );
+    }
+    setAddModalKind(null);
+    setNewName('');
+    setNewCode('');
+    setFormError('');
   };
 
-  const addRoom = () => {
+  const toggleItemActive = (row: KelasKamarRow, nextActive: boolean) => {
     if (!isAdmin) return;
-    const trimmed = newRoom.trim();
-    if (!trimmed) {
-      notify('Isi nama kamar terlebih dahulu sebelum menambahkan.', 'error');
-      return;
+    if (row.kind === 'kelas') {
+      onUpdate(
+        (prev) => ({
+          ...prev,
+          classes: prev.classes.map((c) => (c.id === row.id ? {...c, isActive: nextActive} : c)),
+          auditLogs: [
+            {
+              id: makeId('au'),
+              actorName: user.fullName,
+              actorRole: user.role,
+              action: nextActive ? 'PULIHKAN_KELAS' : 'ARSIP_KELAS',
+              entityTable: 'classes',
+              summary: nextActive
+                ? `Memulihkan kelas "${row.name}" ke pilihan formulir santri baru`
+                : `Mengarsipkan kelas "${row.name}" (${row.totalStudents} data santri tetap aman)`,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.auditLogs,
+          ],
+        }),
+        nextActive
+          ? `Kelas "${row.name}" berhasil dipulihkan.`
+          : `Kelas "${row.name}" dipindahkan ke Arsip.`
+      );
+    } else {
+      onUpdate(
+        (prev) => ({
+          ...prev,
+          rooms: prev.rooms.map((r) => (r.id === row.id ? {...r, isActive: nextActive} : r)),
+          auditLogs: [
+            {
+              id: makeId('au'),
+              actorName: user.fullName,
+              actorRole: user.role,
+              action: nextActive ? 'PULIHKAN_KAMAR' : 'ARSIP_KAMAR',
+              entityTable: 'rooms',
+              summary: nextActive
+                ? `Memulihkan kamar "${row.name}" ke pilihan formulir santri baru`
+                : `Mengarsipkan kamar "${row.name}" (${row.totalStudents} data santri tetap aman)`,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.auditLogs,
+          ],
+        }),
+        nextActive
+          ? `Kamar "${row.name}" berhasil dipulihkan.`
+          : `Kamar "${row.name}" dipindahkan ke Arsip.`
+      );
     }
-    if (state.rooms.some((r) => r.name.trim().toLowerCase() === trimmed.toLowerCase())) {
-      notify(`Nama kamar "${trimmed}" sudah ada. Gunakan nama lain.`, 'error');
-      return;
-    }
-    onUpdate((prev) => ({
-      ...prev,
-      rooms: [
-        ...prev.rooms,
-        {id: makeId('rm'), name: trimmed, code: trimmed.slice(0, 3).toUpperCase(), isActive: true},
-      ],
-    }), `Kamar "${trimmed}" berhasil ditambahkan.`);
-    setNewRoom('');
-  };
-
-  const toggleClassActive = (clsId: string, clsName: string, nextActive: boolean) => {
-    if (!isAdmin) return;
-    const assignedCount = state.students.filter((s) => s.classId === clsId).length;
-    onUpdate(
-      (prev) => ({
-        ...prev,
-        classes: prev.classes.map((c) => (c.id === clsId ? {...c, isActive: nextActive} : c)),
-        auditLogs: [
-          {
-            id: makeId('au'),
-            actorName: user.fullName,
-            actorRole: user.role,
-            action: nextActive ? 'PULIHKAN_KELAS' : 'HAPUS_KELAS',
-            entityTable: 'classes',
-            summary: nextActive
-              ? `Memulihkan kelas "${clsName}" ke pilihan formulir santri baru`
-              : `Menghapus kelas "${clsName}" dari pilihan formulir santri baru (${assignedCount} data santri lama tetap aman)`,
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.auditLogs,
-        ],
-      }),
-      nextActive
-        ? `Kelas "${clsName}" dipulihkan.`
-        : `Kelas "${clsName}" dihapus dari pilihan santri baru. Data santri yang sudah ada tetap aman.`
-    );
-  };
-
-  const toggleRoomActive = (rmId: string, rmName: string, nextActive: boolean) => {
-    if (!isAdmin) return;
-    const assignedCount = state.students.filter((s) => s.roomId === rmId).length;
-    onUpdate(
-      (prev) => ({
-        ...prev,
-        rooms: prev.rooms.map((r) => (r.id === rmId ? {...r, isActive: nextActive} : r)),
-        auditLogs: [
-          {
-            id: makeId('au'),
-            actorName: user.fullName,
-            actorRole: user.role,
-            action: nextActive ? 'PULIHKAN_KAMAR' : 'HAPUS_KAMAR',
-            entityTable: 'rooms',
-            summary: nextActive
-              ? `Memulihkan kamar "${rmName}" ke pilihan formulir santri baru`
-              : `Menghapus kamar "${rmName}" dari pilihan formulir santri baru (${assignedCount} data santri lama tetap aman)`,
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.auditLogs,
-        ],
-      }),
-      nextActive
-        ? `Kamar "${rmName}" dipulihkan.`
-        : `Kamar "${rmName}" dihapus dari pilihan santri baru. Data santri yang sudah ada tetap aman.`
-    );
+    setDetailTarget(null);
   };
 
   const promoteClass = () => {
@@ -1038,184 +1135,366 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
     }, 'Kenaikan kelas massal selesai; tagihan lama tidak berubah.');
   };
 
+  const activeRowCount = allRows.filter((r) => r.isActive).length;
+  const archivedRowCount = allRows.filter((r) => !r.isActive).length;
+
   return (
     <AppPageShell
       icon={<Layers className="h-6 w-6" />}
       title="Kelas dan Kamar"
-      description="Atur daftar kelas dan asrama. Menonaktifkan item hanya menyembunyikannya dari pendaftaran baru tanpa mengubah data santri maupun tagihan lama."
+      description="Atur daftar kelas dan asrama beserta ringkasan santri, tagihan belum lunas, dan tunggakan. Mengarsipkan item tidak mengubah data santri maupun tagihan lama."
       stats={[
-        {label: 'Kelas Aktif', value: activeClasses.length, icon: <Layers className="h-4 w-4" />},
-        {label: 'Kamar Aktif', value: activeRooms.length, icon: <BedDouble className="h-4 w-4" />},
+        {
+          label: listFilter === 'kelas' ? 'Jumlah Kelas' : listFilter === 'kamar' ? 'Jumlah Kamar' : 'Kelas & Kamar',
+          value: summaryStats.itemCount,
+          sublabel: `${activeRowCount} aktif · ${archivedRowCount} arsip`,
+          icon: <Layers className="h-4 w-4" />,
+        },
         {
           label: 'Santri Aktif',
-          value: state.students.filter((s) => s.status === 'aktif').length,
+          value: summaryStats.activeStudents,
           tone: 'mint',
           icon: <UserCheck className="h-4 w-4" />,
         },
+        {
+          label: 'Tagihan Belum Lunas',
+          value: formatIDR(summaryStats.unpaidTotal),
+          tone: 'amber',
+          icon: <Receipt className="h-4 w-4" />,
+        },
+        {
+          label: 'Tunggakan',
+          value: formatIDR(summaryStats.overdueTotal),
+          tone: summaryStats.overdueTotal > 0 ? 'coral' : 'mint',
+          icon: <AlertTriangle className="h-4 w-4" />,
+        },
       ]}
+      contentKey={tab}
+      mobileSubmenu={
+        <SubmenuDropdownBar
+          ariaLabel="Navigasi kelas dan kamar"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {
+              id: 'daftar',
+              label: 'Daftar Kelas & Kamar',
+              description: 'Kelola seluruh kelas dan asrama',
+              icon: <Layers className="h-4 w-4" />,
+              badge: allRows.length,
+            },
+            {
+              id: 'kenaikan',
+              label: 'Kenaikan Kelas Massal',
+              description: 'Pindahkan santri antar kelas sekaligus',
+              icon: <GraduationCap className="h-4 w-4" />,
+            },
+          ]}
+        />
+      }
+      desktopSubmenu={
+        <SegmentedControl
+          ariaLabel="Navigasi kelas dan kamar"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {id: 'daftar', label: 'Daftar Kelas & Kamar', icon: <Layers className="h-3.5 w-3.5" />, badge: allRows.length},
+            {id: 'kenaikan', label: 'Kenaikan Kelas Massal', icon: <GraduationCap className="h-3.5 w-3.5" />},
+          ]}
+        />
+      }
+      mobileFilterBar={
+        tab === 'daftar' ? (
+          <PageFilterBar
+            searchValue={search}
+            onSearchChange={setSearch}
+            searchPlaceholder="Cari nama kelas atau kamar..."
+            showReset={Boolean(search.trim() || listFilter !== 'all')}
+            onReset={() => {
+              setSearch('');
+              setListFilter('all');
+            }}
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter daftar kelas dan kamar"
+              value={listFilter}
+              onChange={setListFilter}
+              options={[
+                {id: 'all', label: `Semua (${allRows.length})`},
+                {id: 'kelas', label: `Kelas (${state.classes.length})`},
+                {id: 'kamar', label: `Kamar (${state.rooms.length})`},
+                {id: 'aktif', label: `Aktif (${activeRowCount})`},
+                {id: 'arsip', label: `Arsip (${archivedRowCount})`},
+              ]}
+            />
+          </PageFilterBar>
+        ) : undefined
+      }
+      desktopFilterBar={
+        tab === 'daftar' ? (
+          <div className="bento-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama kelas, kamar, atau kode..."
+                className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+              />
+            </div>
+            <SegmentedControl
+              ariaLabel="Filter daftar kelas dan kamar"
+              size="sm"
+              value={listFilter}
+              onChange={setListFilter}
+              options={[
+                {id: 'all', label: 'Semua', badge: allRows.length},
+                {id: 'kelas', label: 'Kelas', badge: state.classes.length},
+                {id: 'kamar', label: 'Kamar', badge: state.rooms.length},
+                {id: 'aktif', label: 'Aktif', badge: activeRowCount},
+                {id: 'arsip', label: 'Arsip', badge: archivedRowCount},
+              ]}
+            />
+          </div>
+        ) : undefined
+      }
     >
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bento-card p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold">Daftar Kelas</h2>
-            <span className="font-mono text-xs text-[var(--text-muted)]">{activeClasses.length} aktif</span>
-          </div>
-          {isAdmin && (
-            <div className="flex gap-2">
-              <input value={newClass} onChange={(e) => setNewClass(e.target.value)} placeholder="Nama kelas baru..." className="input-pill flex-1" />
-              <MagneticButton size="sm" onClick={addClass}><Plus className="h-4 w-4" /> Tambah</MagneticButton>
-            </div>
-          )}
-          <div className="divide-y divide-[var(--border)]">
-            {activeClasses.length === 0 ? (
-              <p className="py-4 text-center text-xs text-[var(--text-muted)]">Belum ada kelas aktif.</p>
+      {tab === 'daftar' ? (
+        <SmoothHeight>
+          <div key={listFilter} className="space-y-2 md:bento-card md:space-y-0 md:divide-y md:divide-[var(--border)] md:overflow-hidden content-swap-enter">
+            {filteredRows.length === 0 ? (
+              <div className="bento-card md:border-0 md:shadow-none md:bg-transparent p-10 text-center text-xs text-[var(--text-muted)]">
+                Tidak ada data kelas atau kamar yang sesuai filter.
+              </div>
             ) : (
-              activeClasses.map((c) => (
-                <div key={c.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{c.name}</div>
-                    <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri aktif
+              filteredRows.map((row) => (
+                <button
+                  key={`${row.kind}-${row.id}`}
+                  type="button"
+                  onClick={() => setDetailTarget(row)}
+                  className="w-full text-left rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 px-3.5 py-3 md:rounded-none md:border-0 md:bg-transparent md:px-5 md:py-3.5 flex items-center justify-between gap-3 interactive-row cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                        !row.isActive
+                          ? 'bg-[var(--surface-muted)] text-[var(--text-muted)] border-[var(--border)]'
+                          : row.kind === 'kelas'
+                          ? 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border-[var(--accent-plum)]/20'
+                          : 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] border-[var(--accent-mint)]/20'
+                      }`}
+                    >
+                      {row.kind === 'kelas' ? <Layers className="h-4 w-4" /> : <BedDouble className="h-4 w-4" />}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-sm font-bold truncate ${row.isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] line-through'}`}>
+                          {row.name}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            row.kind === 'kelas'
+                              ? 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
+                              : 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                          }`}
+                        >
+                          {row.kind}
+                        </span>
+                        {!row.isActive && (
+                          <span className="rounded-full bg-[var(--accent-amber-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-amber)]">
+                            Arsip
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
+                        {row.activeStudents} santri aktif
+                      </div>
                     </div>
                   </div>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => toggleClassActive(c.id, c.name, false)}
-                      title="Hapus dari pilihan santri baru (data santri lama tetap aman)"
-                      aria-label={`Hapus kelas ${c.name}`}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:brightness-95 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-mono text-xs sm:text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                      {formatIDR(row.unpaidAmount)}
+                    </div>
+                    <div className={`text-[10px] font-medium ${row.overdueAmount > 0 ? 'text-[var(--accent-danger)]' : 'text-[var(--text-muted)]'}`}>
+                      {row.overdueAmount > 0 ? `Tunggakan ${formatIDR(row.overdueAmount)}` : 'Belum lunas'}
+                    </div>
+                  </div>
+                </button>
               ))
             )}
           </div>
-          {isAdmin && archivedClasses.length > 0 && (
-            <div className="pt-2 border-t border-[var(--border)] space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowArchivedClasses((v) => !v)}
-                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {showArchivedClasses ? 'Sembunyikan' : 'Lihat'} kelas yang dihapus ({archivedClasses.length})
-              </button>
-              {showArchivedClasses && (
-                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface-muted)] px-3">
-                  {archivedClasses.map((c) => (
-                    <div key={c.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                      <span className="text-[var(--text-muted)] line-through truncate">
-                        {c.name} ({state.students.filter((s) => s.classId === c.id).length} santri lama)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleClassActive(c.id, c.name, true)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-mint-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-mint)] cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="h-3 w-3" /> Pulihkan
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
+        </SmoothHeight>
+      ) : (
         <div className="bento-card p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold">Daftar Kamar</h2>
-            <span className="font-mono text-xs text-[var(--text-muted)]">{activeRooms.length} aktif</span>
-          </div>
-          {isAdmin && (
-            <div className="flex gap-2">
-              <input value={newRoom} onChange={(e) => setNewRoom(e.target.value)} placeholder="Nama kamar baru..." className="input-pill flex-1" />
-              <MagneticButton size="sm" variant="mint" onClick={addRoom}><Plus className="h-4 w-4" /> Tambah</MagneticButton>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]">
+              <GraduationCap className="h-5 w-5" />
             </div>
-          )}
-          <div className="divide-y divide-[var(--border)]">
-            {activeRooms.length === 0 ? (
-              <p className="py-4 text-center text-xs text-[var(--text-muted)]">Belum ada kamar aktif.</p>
-            ) : (
-              activeRooms.map((r) => (
-                <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{r.name}</div>
-                    <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                      {state.students.filter((s) => s.roomId === r.id && s.status === 'aktif').length} santri aktif
-                    </div>
-                  </div>
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => toggleRoomActive(r.id, r.name, false)}
-                      title="Hapus dari pilihan santri baru (data santri lama tetap aman)"
-                      aria-label={`Hapus kamar ${r.name}`}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] hover:brightness-95 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))
-            )}
+            <div>
+              <h2 className="font-display text-base font-bold text-[var(--text-primary)]">Kenaikan Kelas Massal</h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Memindahkan seluruh santri aktif dari satu kelas ke kelas tujuan tanpa mengubah histori tagihan yang sudah terbit.
+              </p>
+            </div>
           </div>
-          {isAdmin && archivedRooms.length > 0 && (
-            <div className="pt-2 border-t border-[var(--border)] space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowArchivedRooms((v) => !v)}
-                className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {showArchivedRooms ? 'Sembunyikan' : 'Lihat'} kamar yang dihapus ({archivedRooms.length})
-              </button>
-              {showArchivedRooms && (
-                <div className="divide-y divide-[var(--border)] rounded-2xl bg-[var(--surface-muted)] px-3">
-                  {archivedRooms.map((r) => (
-                    <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                      <span className="text-[var(--text-muted)] line-through truncate">
-                        {r.name} ({state.students.filter((s) => s.roomId === r.id).length} santri lama)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleRoomActive(r.id, r.name, true)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-mint-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-mint)] cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="h-3 w-3" /> Pulihkan
-                      </button>
-                    </div>
+          {isAdmin ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <Field label="Kelas Asal">
+                <select value={fromCls} onChange={(e) => setFromCls(e.target.value)} className="input-pill">
+                  {activeClasses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri)
+                    </option>
                   ))}
-                </div>
-              )}
+                </select>
+              </Field>
+              <Field label="Kelas Tujuan">
+                <select value={toCls} onChange={(e) => setToCls(e.target.value)} className="input-pill">
+                  {activeClasses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <MagneticButton
+                variant="primary"
+                disabled={activeClasses.length < 2 || fromCls === toCls}
+                onClick={promoteClass}
+                className="justify-center h-[42px]"
+              >
+                <GraduationCap className="h-4 w-4" /> Proses Kenaikan
+              </MagneticButton>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[var(--surface-muted)] p-4 text-xs text-[var(--text-muted)] flex items-center gap-2">
+              <Lock className="h-4 w-4 shrink-0" /> Hanya Admin yang dapat memproses kenaikan kelas massal.
             </div>
           )}
         </div>
-      </div>
+      )}
 
-      {isAdmin && (
-        <div className="bento-card p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <GraduationCap className="h-5 w-5 text-[var(--accent-plum)]" />
-            <h2 className="font-display text-base font-bold">Kenaikan Kelas Massal (Opsional)</h2>
-          </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            Memindahkan santri aktif dari satu kelas ke kelas berikutnya tanpa mengubah histori tagihan yang sudah terbit.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-            <select value={fromCls} onChange={(e) => setFromCls(e.target.value)} className="input-pill flex-1">
-              {activeClasses.map((c) => <option key={c.id} value={c.id}>Dari: {c.name}</option>)}
-            </select>
-            <select value={toCls} onChange={(e) => setToCls(e.target.value)} className="input-pill flex-1">
-              {activeClasses.map((c) => <option key={c.id} value={c.id}>Ke: {c.name}</option>)}
-            </select>
-            <MagneticButton size="sm" variant="primary" disabled={activeClasses.length < 2 || fromCls === toCls} onClick={promoteClass}>
-              Proses Pindah
+      {/* Detail Lengkap Kelas / Kamar */}
+      <RowDetailModal
+        detail={
+          detailTarget
+            ? {
+                title: `${detailTarget.kind === 'kelas' ? 'Kelas' : 'Kamar'} · ${detailTarget.name}`,
+                subtitle: `Kode ${detailTarget.code}`,
+                badge: detailTarget.isActive ? 'Aktif' : 'Arsip',
+                badgeTone: detailTarget.isActive ? 'mint' : 'amber',
+                highlightLabel: 'Tagihan Belum Lunas',
+                highlightValue: formatIDR(detailTarget.unpaidAmount),
+                highlightTone: detailTarget.overdueAmount > 0 ? 'danger' : 'amber',
+                fields: [
+                  {label: 'Jenis', value: detailTarget.kind === 'kelas' ? 'Kelas' : 'Kamar Asrama'},
+                  {label: 'Kode', value: detailTarget.code, mono: true},
+                  {label: 'Santri Aktif', value: `${detailTarget.activeStudents} santri`, mono: true, tone: 'mint'},
+                  {label: 'Santri Arsip / Lulus', value: `${detailTarget.archivedStudents} santri`, mono: true},
+                  {label: 'Total Santri Terdata', value: `${detailTarget.totalStudents} santri`, mono: true},
+                  {label: 'Jumlah Baris Tagihan', value: `${detailTarget.billCount} tagihan`, mono: true},
+                  {label: 'Sudah Terbayar', value: formatIDR(detailTarget.paidAmount), mono: true, tone: 'mint'},
+                  {label: 'Total Tunggakan', value: formatIDR(detailTarget.overdueAmount), mono: true, tone: detailTarget.overdueAmount > 0 ? 'danger' : 'mint'},
+                ],
+                footer: isAdmin ? (
+                  detailTarget.isActive ? (
+                    <MagneticButton
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => toggleItemActive(detailTarget, false)}
+                    >
+                      <Archive className="h-4 w-4" /> Arsipkan {detailTarget.kind === 'kelas' ? 'Kelas' : 'Kamar'}
+                    </MagneticButton>
+                  ) : (
+                    <MagneticButton
+                      size="sm"
+                      variant="mint"
+                      onClick={() => toggleItemActive(detailTarget, true)}
+                    >
+                      <RotateCcw className="h-4 w-4" /> Pulihkan {detailTarget.kind === 'kelas' ? 'Kelas' : 'Kamar'}
+                    </MagneticButton>
+                  )
+                ) : undefined,
+              }
+            : null
+        }
+        onClose={() => setDetailTarget(null)}
+      />
+
+      {/* BottomSheet Formulir Tambah Kelas / Kamar */}
+      <BottomSheet
+        open={Boolean(addModalKind) && isAdmin}
+        onClose={() => setAddModalKind(null)}
+        title={addModalKind === 'kelas' ? 'Tambah Kelas Baru' : 'Tambah Kamar Baru'}
+        subtitle="Nama harus unik dan langsung tersedia pada formulir pendaftaran santri baru"
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleSaveGroup} className="space-y-4 text-sm">
+          {formError && (
+            <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)]">
+              {formError}
+            </div>
+          )}
+          <Field label={addModalKind === 'kelas' ? 'Nama Kelas (Wajib)' : 'Nama Kamar (Wajib)'}>
+            <input
+              value={newName}
+              onChange={(e) => {
+                setNewName(e.target.value);
+                if (formError) setFormError('');
+              }}
+              placeholder={addModalKind === 'kelas' ? 'Contoh: Kelas VII C' : 'Contoh: Kamar Al-Mulk 2'}
+              className="input-pill"
+              autoFocus
+              required
+            />
+          </Field>
+          <Field label="Kode Singkat (Wajib)">
+            <input
+              value={newCode}
+              onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+              maxLength={8}
+              placeholder={addModalKind === 'kelas' ? 'Contoh: 7C' : 'Contoh: MLK2'}
+              className="input-pill font-mono uppercase"
+              required
+            />
+          </Field>
+          <div className="pt-2 flex justify-end gap-2">
+            <MagneticButton type="button" variant="ghost" onClick={() => setAddModalKind(null)}>
+              Batal
+            </MagneticButton>
+            <MagneticButton type="submit" variant={addModalKind === 'kamar' ? 'mint' : 'primary'}>
+              <Plus className="h-4 w-4" />
+              Simpan {addModalKind === 'kelas' ? 'Kelas' : 'Kamar'}
             </MagneticButton>
           </div>
-        </div>
+        </form>
+      </BottomSheet>
+
+      {/* Floating Action Button (+) dengan 2 pilihan: Tambah Kelas & Tambah Kamar */}
+      {isAdmin && (
+        <FloatingActionButton
+          ariaLabel="Tambah Kelas atau Kamar"
+          open={fabOpen}
+          onToggle={() => setFabOpen((v) => !v)}
+          onClose={() => setFabOpen(false)}
+          onSelect={(id) => openAddModal(id === 'kamar' ? 'kamar' : 'kelas')}
+          options={[
+            {
+              id: 'kelas',
+              label: 'Tambah Kelas',
+              description: 'Buat rombel atau jenjang kelas baru',
+              icon: <Layers className="h-4 w-4" />,
+              accentClass: 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]',
+            },
+            {
+              id: 'kamar',
+              label: 'Tambah Kamar',
+              description: 'Buat kamar atau asrama santri baru',
+              icon: <BedDouble className="h-4 w-4" />,
+              accentClass: 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]',
+            },
+          ]}
+        />
       )}
     </AppPageShell>
   );
@@ -1238,6 +1517,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
   const [name, setName] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
   const [warningField, setWarningField] = useState<'name' | 'startDate' | 'endDate' | null>(null);
   const [highlightList, setHighlightList] = useState(false);
 
@@ -1245,7 +1525,6 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
   const [confirmActivateId, setConfirmActivateId] = useState<string | null>(null);
   const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false);
 
-  const formCardRef = useRef<HTMLDivElement>(null);
   const periodListRef = useRef<HTMLDivElement>(null);
 
   const activeYear = useMemo(
@@ -1296,7 +1575,6 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
     if (!check.valid) {
       setWarningField(check.field ?? null);
       notify(check.message ?? 'Periksa kembali kolom periode.', 'error');
-      formCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
       return;
     }
 
@@ -1320,6 +1598,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
     setStart('');
     setEnd('');
     setWarningField(null);
+    setFormOpen(false);
   };
 
   const handleToggleMaster = () => {
@@ -1330,11 +1609,11 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
     }
     if (validPeriods.length === 0) {
       setWarningField('name');
+      setFormOpen(true);
       notify(
         'Belum ada periode yang masih berlaku (hari ini atau akan datang). Buat periode baru terlebih dahulu lalu aktifkan.',
         'error'
       );
-      formCardRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
       return;
     }
     setHighlightList(true);
@@ -1390,7 +1669,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
             actorRole: user.role,
             action: 'NONAKTIFKAN_TAHUN_AJARAN',
             entityTable: 'academic_years',
-            summary: `Menonaktifkan pengelompokan periode ${prevName || '-'} (mode opsional OFF)`,
+            summary: `Menonaktifkan pengelompokan periode ${prevName || '-'}`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
@@ -1404,7 +1683,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
   return (
     <AppPageShell
       icon={<CalendarRange className="h-6 w-6" />}
-      title="Tahun Ajaran (Opsional)"
+      title="Tahun Ajaran"
       description={
         activeYear
           ? `Periode "${activeYear.name}" sedang aktif. Tagihan, pembayaran, dan laporan baru dikelompokkan ke periode ini tanpa mengubah arsip sebelumnya.`
@@ -1497,65 +1776,6 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
           <p className="leading-relaxed">
             Saat ini <strong>tidak ada periode aktif</strong>. Aktivitas baru tetap bisa dicatat tanpa pengelompokan periode. Aktifkan salah satu periode yang masih berlaku (selesai hari ini atau di masa mendatang) untuk memaksimalkan pelaporan.
           </p>
-        </div>
-      )}
-
-      {isAdmin && (
-        <div ref={formCardRef} className="bento-card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-bold text-[var(--text-primary)]">
-                Buat Periode Baru
-              </h2>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Nama periode harus unik. Rentang tanggal boleh sama dengan periode lain.
-              </p>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-            <div className={warningField === 'name' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-              <Field label="Nama Periode (mis. 2027/2028)">
-                <input
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    if (warningField === 'name') setWarningField(null);
-                  }}
-                  placeholder="Contoh: 2027/2028"
-                  className="input-pill"
-                />
-              </Field>
-            </div>
-            <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-              <Field label="Tanggal Mulai">
-                <input
-                  type="date"
-                  value={start}
-                  onChange={(e) => {
-                    setStart(e.target.value);
-                    if (warningField === 'startDate') setWarningField(null);
-                  }}
-                  className="input-pill font-mono"
-                />
-              </Field>
-            </div>
-            <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-              <Field label="Tanggal Selesai">
-                <input
-                  type="date"
-                  value={end}
-                  onChange={(e) => {
-                    setEnd(e.target.value);
-                    if (warningField === 'endDate') setWarningField(null);
-                  }}
-                  className="input-pill font-mono"
-                />
-              </Field>
-            </div>
-            <MagneticButton type="button" onClick={handleAddPeriod} className="w-full sm:w-auto">
-              <Plus className="h-4 w-4" /> Tambah
-            </MagneticButton>
-          </div>
         </div>
       )}
 
@@ -1712,7 +1932,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
         )}
       </BottomSheet>
 
-      {/* Modal Konfirmasi Nonaktifkan Tahun Ajaran (Mode Opsional OFF) */}
+      {/* Modal Konfirmasi Nonaktifkan Tahun Ajaran */}
       <BottomSheet
         open={confirmDeactivateOpen && Boolean(activeYear)}
         onClose={() => setConfirmDeactivateOpen(false)}
@@ -1723,7 +1943,7 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
         <div className="space-y-4 text-sm">
           <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-muted)] p-4 text-xs leading-relaxed text-[var(--text-secondary)] space-y-2">
             <p>
-              Karena Tahun Ajaran bersifat <strong>opsional</strong>, menonaktifkan periode tidak akan menghapus data atau mengubah riwayat aktivitas yang sudah tercatat.
+              Menonaktifkan periode tidak akan menghapus data atau mengubah riwayat aktivitas yang sudah tercatat.
             </p>
             <p>
               Aktivitas baru setelah ini akan disimpan <strong>tanpa periode aktif</strong> hingga Anda mengaktifkan kembali salah satu periode yang berlaku.
@@ -1739,6 +1959,87 @@ export const TahunAjaranPage: React.FC<ModuleProps> = ({
           </div>
         </div>
       </BottomSheet>
+
+      {/* BottomSheet Buat Periode Baru (C.2) */}
+      <BottomSheet
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title="Buat Periode Baru"
+        subtitle="Semua kolom wajib diisi. Nama periode harus unik."
+        maxWidthClass="max-w-lg"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAddPeriod();
+          }}
+          noValidate
+          className="space-y-4 text-xs"
+        >
+          <div className={warningField === 'name' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+            <Field label="Nama Periode *">
+              <input
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (warningField === 'name') setWarningField(null);
+                }}
+                placeholder="Contoh: 2027/2028"
+                className="input-pill"
+                required
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+              <Field label="Tanggal Mulai *">
+                <input
+                  type="date"
+                  value={start}
+                  onChange={(e) => {
+                    setStart(e.target.value);
+                    if (warningField === 'startDate') setWarningField(null);
+                  }}
+                  className="input-pill font-mono"
+                  required
+                />
+              </Field>
+            </div>
+            <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+              <Field label="Tanggal Selesai *">
+                <input
+                  type="date"
+                  value={end}
+                  onChange={(e) => {
+                    setEnd(e.target.value);
+                    if (warningField === 'endDate') setWarningField(null);
+                  }}
+                  className="input-pill font-mono"
+                  required
+                />
+              </Field>
+            </div>
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+            <MagneticButton type="button" variant="ghost" onClick={() => setFormOpen(false)}>
+              Batal
+            </MagneticButton>
+            <MagneticButton type="submit" variant="primary">
+              <Plus className="h-4 w-4" /> Simpan Periode
+            </MagneticButton>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {isAdmin && (
+        <FloatingActionButton
+          ariaLabel="Buat Periode Baru"
+          onSingleClick={() => {
+            setWarningField(null);
+            setFormOpen(true);
+          }}
+        />
+      )}
     </AppPageShell>
   );
 };
