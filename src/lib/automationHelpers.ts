@@ -128,7 +128,8 @@ export function computeFirstAutoPublishDate(params: {
   let periodMonth = `${parsedStart.year}-${pad2(parsedStart.month)}`;
   let candidateDate = `${periodMonth}-${pad2(params.autoPublishDay)}`;
 
-  if (candidateDate <= params.startDate) {
+  // Boleh mulai pada bulan yang sama jika tanggal terbit >= tanggal mulai
+  if (candidateDate < params.startDate) {
     periodMonth = addMonthsToYM(periodMonth, 1);
     candidateDate = `${periodMonth}-${pad2(params.autoPublishDay)}`;
   }
@@ -215,6 +216,7 @@ export function validateCatalogAutoPublishConfig(params: {
   autoPublish: boolean;
   autoPublishDate?: string | null;
   dueDate?: string | null;
+  createdDate?: string | null;
 }): AutoPublishValidationResult {
   if (!params.autoPublish) {
     return {valid: true, errors: {}};
@@ -222,15 +224,20 @@ export function validateCatalogAutoPublishConfig(params: {
   const errors: Record<string, string> = {};
   const autoDate = (params.autoPublishDate ?? '').trim();
   const dueDate = (params.dueDate ?? '').trim();
+  const createdDate = (params.createdDate ?? '').trim();
 
   if (!autoDate || !parseISODate(autoDate)) {
     errors.autoPublishDate = 'Isi tanggal penerbitan otomatis yang valid.';
+  } else if (createdDate && parseISODate(createdDate) && autoDate < createdDate) {
+    errors.autoPublishDate = `Tanggal terbit otomatis (${autoDate}) harus sama atau setelah tanggal dibuat katalog (${createdDate}).`;
   }
   if (!dueDate || !parseISODate(dueDate)) {
     errors.dueDate = 'Isi tanggal jatuh tempo tagihan nonbulanan yang valid.';
+  } else if (createdDate && parseISODate(createdDate) && dueDate < createdDate) {
+    errors.dueDate = `Tanggal jatuh tempo (${dueDate}) harus sama atau setelah tanggal dibuat katalog (${createdDate}).`;
   }
   if (!errors.autoPublishDate && !errors.dueDate && autoDate > dueDate) {
-    errors.autoPublishDate = 'Tanggal penerbitan otomatis tidak boleh melewati tanggal jatuh tempo.';
+    errors.dueDate = 'Tanggal jatuh tempo harus sama atau setelah tanggal penerbitan otomatis.';
   }
 
   return {
@@ -773,8 +780,8 @@ export function getMonthlyNominalChangePolicy(params: {
     : `Mulai ${formatIndonesianMonth(minEffectiveMonth)} (belum ada penerbitan sebelumnya)`;
 
   const confirmationSummary = boundaryMonth
-    ? `Perubahan nominal "${rule.name}" HANYA berlaku untuk tagihan & transaksi estimasi setelah ${formatIndonesianMonth(boundaryMonth)} (penerbitan terakhir: ${lastPublishedDateLabel}), mulai periode ${formatIndonesianMonth(minEffectiveMonth)}. Tagihan yang sudah resmi diterbitkan sebelumnya tidak berubah.`
-    : `Perubahan nominal "${rule.name}" akan diterapkan untuk tagihan mulai ${formatIndonesianMonth(minEffectiveMonth)} serta transaksi yang masih berstatus estimasi.`;
+    ? `Perubahan nominal "${rule.name}" HANYA berlaku untuk penerbitan dan otomatisasi tagihan yang belum diterbitkan setelah ${formatIndonesianMonth(boundaryMonth)} (batas terakhir: ${lastPublishedDateLabel}), mulai ${formatIndonesianMonth(minEffectiveMonth)}. Seluruh tagihan, tunggakan, dan transaksi sah sebelumnya tidak berubah.`
+    : `Perubahan nominal "${rule.name}" hanya berlaku untuk tagihan yang belum diterbitkan atau diotomatisasikan mulai ${formatIndonesianMonth(minEffectiveMonth)}. Tagihan dan transaksi sah yang sudah lewat tidak berubah.`;
 
   return {
     isAutoLockedNow,
