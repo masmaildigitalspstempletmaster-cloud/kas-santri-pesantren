@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {
   CreditCard,
+  Pencil,
   Percent,
   QrCode,
   Receipt,
@@ -31,6 +32,7 @@ interface StudentDetailSheetProps {
   onClose: () => void;
   onPayStudent?: (studentId: string) => void;
   onAddConcession?: (studentId: string) => void;
+  onEditProfile?: (student: Student) => void;
   hidePayButton?: boolean;
 }
 
@@ -68,6 +70,7 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
   onClose,
   onPayStudent,
   onAddConcession,
+  onEditProfile,
   hidePayButton = false,
 }) => {
   const [detailTab, setDetailTab] = useState<'profil' | 'transaksi' | 'keringanan' | 'deposit'>('profil');
@@ -186,19 +189,18 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                   </div>
                 </div>
 
-                {showPayButton && onPayStudent && (
+                {user.role === 'admin' && onEditProfile && (
                   <MagneticButton
-                    variant="mint"
+                    variant="primary"
                     className="w-full"
                     onClick={() => {
-                      const targetId = student.id;
+                      const target = student;
                       onClose();
-                      onPayStudent(targetId);
+                      onEditProfile(target);
                     }}
                   >
-                    <CreditCard className="h-4 w-4" />
-                    Lanjut ke Pembayaran Santri
-                    {student.status !== 'aktif' && unpaidCount > 0 ? ` (${unpaidCount} Tagihan)` : ''}
+                    <Pencil className="h-4 w-4" />
+                    Edit Profil
                   </MagneticButton>
                 )}
 
@@ -277,6 +279,21 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                     )}
                   </div>
                 </div>
+                {showPayButton && onPayStudent && (
+                  <MagneticButton
+                    variant="mint"
+                    className="w-full"
+                    onClick={() => {
+                      const targetId = student.id;
+                      onClose();
+                      onPayStudent(targetId);
+                    }}
+                  >
+                    <CreditCard className="h-4 w-4" />
+                    Lanjut ke Pembayaran Santri
+                    {student.status !== 'aktif' && unpaidCount > 0 ? ` (${unpaidCount} Tagihan)` : ''}
+                  </MagneticButton>
+                )}
                 <div>
                   <h3 className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
                     Riwayat Pembayaran ({selectedPayments.length})
