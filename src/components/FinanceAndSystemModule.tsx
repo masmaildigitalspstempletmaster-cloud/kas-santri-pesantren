@@ -52,16 +52,19 @@ import {
   makeId,
 } from '../lib/format';
 import {isSupabaseConfigured} from '../lib/supabase';
-import {createSupabaseAuthMember} from '../lib/supabaseSync';
+import {createSupabaseAuthMember, uploadTransferProofFile} from '../lib/supabaseSync';
 import {evaluateEmergencyEditApproval} from '../lib/automationHelpers';
 import {SmoothHeight} from './SmoothMotion';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
-import {AppPageShell, CompactFilterSelect, SubmenuDropdownBar} from './PageShell';
+import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {Field} from './StudentsModule';
+import {StudentSearchSelector} from './StudentSearchSelector';
+import {FloatingActionButton} from './ReusableFab';
+import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
 
 interface ModuleProps {
   state: AppStateSnapshot;
@@ -79,24 +82,119 @@ interface ModuleProps {
    ========================================================================== */
 export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const isAdmin = user.role === 'admin';
-  const [studentId, setStudentId] = useState(
-    state.students.find((s) => s.depositBalance > 0)?.id ?? state.students[0]?.id ?? ''
-  );
+  const {notify} = useActionFeedback();
+  const {inspectStudent, inspectUser} = useQuickEntity();
+
+  const [refundOpen, setRefundOpen] = useState(false);
+  const [studentId, setStudentId] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('tunai');
   const [refundReason, setRefundReason] = useState('');
   const [refundRef, setRefundRef] = useState('');
+  const [refundProofUrl, setRefundProofUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [formError, setFormError] = useState('');
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
 
-  const withDeposit = state.students.filter((s) => s.depositBalance > 0);
-  const totalDeposit = withDeposit.reduce((s, x) => s + x.depositBalance, 0);
-  const selectedStudent = state.students.find((s) => s.id === studentId);
+  // Filter & pencarian komprehensif (H.5 + Idea #2)
+  const [search, setSearch] = useState('');
+  const [studentScope, setStudentScope] = useState<'all' | 'berdeposit' | 'arsip_berdeposit'>('all');
+  const [txTypeFilter, setTxTypeFilter] = useState<'all' | 'tambah' | 'pakai' | 'pengembalian' | 'koreksi'>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | 'tunai' | 'transfer'>('all');
+  const [actorFilter, setActorFilter] = useState<string>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const withDeposit = useMemo(() => state.students.filter((s) => s.depositBalance > 0), [state.students]);
+  const archivedWithDeposit = useMemo(
+    () => withDeposit.filter((s) => s.status !== 'aktif'),
+    [withDeposit]
+  );
+  const totalDeposit = useMemo(() => withDeposit.reduce((s, x) => s + x.depositBalance, 0), [withDeposit]);
+  const selectedStudent = studentId ? studentMap.get(studentId) : undefined;
+
+  const actorOptions = useMemo(() => {
+    const names = new Set<string>();
+    state.depositLedger.forEach((d) => d.actorName && names.add(d.actorName));
+    return Array.from(names).sort();
+  }, [state.depositLedger]);
+
+  const filteredLedger = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.depositLedger.filter((d) => {
+      const stu = studentMap.get(d.studentId);
+      if (studentScope === 'berdeposit' && (stu?.depositBalance ?? 0) <= 0) return false;
+      if (studentScope === 'arsip_berdeposit' && ((stu?.depositBalance ?? 0) <= 0 || stu?.status === 'aktif')) {
+        return false;
+      }
+      if (txTypeFilter !== 'all' && !d.txType.toLowerCase().includes(txTypeFilter)) return false;
+      if (methodFilter !== 'all' && d.refundMethod !== methodFilter) return false;
+      if (actorFilter !== 'all' && d.actorName !== actorFilter) return false;
+      const day = d.createdAt.slice(0, 10);
+      if (startDate && day < startDate) return false;
+      if (endDate && day > endDate) return false;
+      if (!q) return true;
+      return (
+        d.studentName.toLowerCase().includes(q) ||
+        (stu?.nis ?? '').toLowerCase().includes(q) ||
+        d.reason.toLowerCase().includes(q) ||
+        (d.refundReference ?? '').toLowerCase().includes(q) ||
+        d.actorName.toLowerCase().includes(q)
+      );
+    });
+  }, [state.depositLedger, studentMap, search, studentScope, txTypeFilter, methodFilter, actorFilter, startDate, endDate]);
+
+  const hasFilter = Boolean(
+    search.trim() || studentScope !== 'all' || txTypeFilter !== 'all' || methodFilter !== 'all' || actorFilter !== 'all' || startDate || endDate
+  );
+
+  const resetFilters = () => {
+    setSearch('');
+    setStudentScope('all');
+    setTxTypeFilter('all');
+    setMethodFilter('all');
+    setActorFilter('all');
+    setStartDate('');
+    setEndDate('');
+  };
+
+  const handleProofUpload = async (file?: File) => {
+    if (!file) return;
+    setUploadingProof(true);
+    setFormError('');
+    try {
+      const url = await uploadTransferProofFile(file, selectedStudent?.id || 'deposit-refund');
+      setRefundProofUrl(url);
+      notify('Bukti transfer berhasil diunggah.', 'success');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal mengunggah bukti transfer.');
+    } finally {
+      setUploadingProof(false);
+    }
+  };
 
   const handleRefund = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin || !selectedStudent) return;
+    setFormError('');
+    if (!isAdmin) return;
+    if (!selectedStudent) {
+      setFormError('Pilih santri terlebih dahulu (santri aktif maupun arsip yang memiliki deposit).');
+      return;
+    }
     const amt = Number(refundAmount) || 0;
-    if (amt <= 0 || amt > selectedStudent.depositBalance || !refundReason.trim()) return;
+    if (amt <= 0) {
+      setFormError('Nominal pengembalian harus lebih dari Rp 0.');
+      return;
+    }
+    if (amt > selectedStudent.depositBalance) {
+      setFormError(`Nominal melebihi saldo deposit santri (${formatIDR(selectedStudent.depositBalance)}).`);
+      return;
+    }
+    if (!refundReason.trim()) {
+      setFormError('Alasan pengembalian wajib diisi.');
+      return;
+    }
 
     onUpdate((prev) => ({
       ...prev,
@@ -113,7 +211,8 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           balanceBefore: selectedStudent.depositBalance,
           balanceAfter: selectedStudent.depositBalance - amt,
           refundMethod,
-          refundReference: refundRef || undefined,
+          refundReference: refundRef.trim() || undefined,
+          refundProofUrl: refundMethod === 'transfer' && refundProofUrl ? refundProofUrl : undefined,
           reason: refundReason.trim(),
           actorName: user.fullName,
           createdAt: new Date().toISOString(),
@@ -134,16 +233,20 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       ],
     }), 'Pengembalian deposit tercatat di buku mutasi.');
 
+    setStudentId('');
     setRefundAmount('');
     setRefundReason('');
     setRefundRef('');
+    setRefundProofUrl('');
+    setFormError('');
+    setRefundOpen(false);
   };
 
   return (
     <AppPageShell
       icon={<DepositAmanahIcon className="h-6 w-6" />}
       title="Deposit Santri"
-      description="Pantau saldo kredit milik santri yang terbentuk dari kelebihan pembayaran dan dapat digunakan untuk melunasi tagihan berikutnya."
+      description="Pantau saldo kredit milik santri (termasuk arsip berdeposit) beserta seluruh mutasi dan pengembalian yang terdokumentasi."
       stats={[
         {
           label: 'Total Saldo Deposit',
@@ -152,107 +255,418 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           icon: <DepositAmanahIcon className="h-4 w-4" />,
         },
         {
-          label: 'Santri Memiliki Deposit',
+          label: 'Santri Berdeposit',
           value: withDeposit.length,
           tone: 'plum',
           icon: <Users className="h-4 w-4" />,
         },
         {
+          label: 'Arsip Berdeposit',
+          value: archivedWithDeposit.length,
+          tone: 'amber',
+          icon: <Archive className="h-4 w-4" />,
+        },
+        {
           label: 'Jumlah Mutasi',
-          value: state.depositLedger.length,
+          value: filteredLedger.length,
           icon: <History className="h-4 w-4" />,
         },
       ]}
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari santri, NIS, alasan, referensi, petugas..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter kelompok santri deposit"
+            value={studentScope}
+            onChange={setStudentScope}
+            options={[
+              {id: 'all', label: 'Semua Santri'},
+              {id: 'berdeposit', label: 'Saldo > 0'},
+              {id: 'arsip_berdeposit', label: `Arsip Berdeposit (${archivedWithDeposit.length})`},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter jenis mutasi deposit"
+            value={txTypeFilter}
+            onChange={setTxTypeFilter}
+            options={[
+              {id: 'all', label: 'Semua Mutasi'},
+              {id: 'tambah', label: 'Penambahan'},
+              {id: 'pakai', label: 'Pemakaian'},
+              {id: 'pengembalian', label: 'Pengembalian'},
+              {id: 'koreksi', label: 'Koreksi'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter metode pengembalian"
+            value={methodFilter}
+            onChange={setMethodFilter}
+            options={[
+              {id: 'all', label: 'Semua Metode'},
+              {id: 'tunai', label: 'Tunai'},
+              {id: 'transfer', label: 'Transfer'},
+            ]}
+          />
+        </PageFilterBar>
+      }
     >
+      {/* Filter lengkap Desktop & Tablet */}
+      <div className="bento-card p-3.5 sm:p-4 space-y-3">
+        <div className="hidden md:flex flex-wrap items-center gap-2.5">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari santri, NIS, alasan, referensi, atau petugas..."
+            className="input-pill flex-1 min-w-[220px]"
+          />
+          <SegmentedControl
+            ariaLabel="Filter kelompok saldo santri"
+            size="sm"
+            value={studentScope}
+            onChange={setStudentScope}
+            options={[
+              {id: 'all', label: 'Semua'},
+              {id: 'berdeposit', label: 'Saldo > 0'},
+              {id: 'arsip_berdeposit', label: 'Arsip Berdeposit', badge: archivedWithDeposit.length},
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
+          <Field label="Jenis Mutasi">
+            <select value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value as typeof txTypeFilter)} className="input-pill">
+              <option value="all">Semua Mutasi</option>
+              <option value="tambah">Penambahan</option>
+              <option value="pakai">Pemakaian</option>
+              <option value="pengembalian">Pengembalian</option>
+              <option value="koreksi">Koreksi</option>
+            </select>
+          </Field>
+          <Field label="Metode">
+            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
+              <option value="all">Semua</option>
+              <option value="tunai">Tunai</option>
+              <option value="transfer">Transfer</option>
+            </select>
+          </Field>
+          <Field label="Petugas">
+            <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} className="input-pill">
+              <option value="all">Semua</option>
+              {actorOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Dari Tanggal">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+          <Field label="Sampai Tanggal">
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+        </div>
+        {hasFilter && (
+          <div className="flex justify-end">
+            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
+              Reset Filter
+            </MagneticButton>
+          </div>
+        )}
+      </div>
 
-      {isAdmin && withDeposit.length > 0 && (
-        <form onSubmit={handleRefund} className="bento-card p-5 space-y-3">
-          <h2 className="font-display text-base font-bold">Pengembalian Deposit kepada Santri</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Field label="Santri">
-              <select value={studentId} onChange={(e) => setStudentId(e.target.value)} className="input-pill">
-                {withDeposit.map((s) => (
-                  <option key={s.id} value={s.id}>{s.fullName} ({formatIDR(s.depositBalance)})</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Nominal Pengembalian">
-              <input type="number" max={selectedStudent?.depositBalance ?? 0} value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} className="input-pill font-mono" required />
-            </Field>
-            <Field label="Metode">
-              <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value as PaymentMethod)} className="input-pill">
-                <option value="tunai">Tunai</option>
-                <option value="transfer">Transfer</option>
-              </select>
-            </Field>
-            <Field label="Referensi / Bukti">
-              <input value={refundRef} onChange={(e) => setRefundRef(e.target.value)} placeholder="Opsional..." className="input-pill font-mono" />
-            </Field>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-            <div className="flex-1">
-              <Field label="Alasan Pengembalian (Wajib)">
-                <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Contoh: Santri lulus, sisa deposit dikembalikan ke wali" className="input-pill" required />
-              </Field>
+      {/* Ringkasan kartu cepat santri arsip berdeposit jika dipilih */}
+      {studentScope === 'arsip_berdeposit' && archivedWithDeposit.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {archivedWithDeposit.map((st) => (
+            <div key={st.id} className="bento-card p-3.5 flex items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <EntityNameWithEye
+                  name={st.fullName}
+                  ariaLabel={`Lihat profil ${st.fullName}`}
+                  onInspect={(rect) => inspectStudent({studentId: st.id, studentName: st.fullName, rect})}
+                  className="font-bold text-[var(--text-primary)]"
+                />
+                <div className="text-[10px] uppercase text-[var(--accent-amber)] font-semibold mt-0.5">
+                  {st.status} · NIS {st.nis}
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="font-mono font-bold text-[var(--accent-mint)]">{formatIDR(st.depositBalance)}</div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStudentId(st.id);
+                      setRefundAmount(String(st.depositBalance));
+                      setRefundOpen(true);
+                    }}
+                    className="mt-1 text-[10px] font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    Kembalikan
+                  </button>
+                )}
+              </div>
             </div>
-            <MagneticButton type="submit" variant="primary">Catat Pengembalian</MagneticButton>
-          </div>
-        </form>
+          ))}
+        </div>
       )}
 
       <div className="bento-card overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
-              <th className="py-3 px-4 font-medium">Santri</th>
-              <th className="py-3 px-4 font-medium">Jenis Mutasi</th>
-              <th className="py-3 px-4 font-medium hidden md:table-cell">Keterangan</th>
-              <th className="py-3 px-4 font-medium text-right">Nominal</th>
-              <th className="py-3 px-4 font-medium text-right hidden sm:table-cell">Saldo Akhir</th>
+            <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/50 text-[var(--text-muted)]">
+              <th className="py-3 px-4 font-semibold">Santri</th>
+              <th className="py-3 px-4 font-semibold">Jenis Mutasi</th>
+              <th className="py-3 px-4 font-semibold hidden md:table-cell">Keterangan & Petugas</th>
+              <th className="py-3 px-4 font-semibold text-right">Nominal</th>
+              <th className="py-3 px-4 font-semibold text-right hidden sm:table-cell">Saldo Akhir</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {state.depositLedger.map((d) => (
-              <tr
-                key={d.id}
-                tabIndex={0}
-                onClick={() =>
-                  setDetailRow({
-                    title: `Mutasi Deposit · ${d.studentName}`,
-                    subtitle: d.txType.replaceAll('_', ' '),
-                    highlightLabel: 'Nominal Mutasi',
-                    highlightValue: formatIDR(d.amount),
-                    highlightTone: 'mint',
-                    badge: d.txType.replaceAll('_', ' '),
-                    badgeTone: 'plum',
-                    fields: [
-                      {label: 'Nama Santri', value: d.studentName},
-                      {label: 'Waktu WIB', value: formatDateWIB(d.createdAt, true), mono: true},
-                      {label: 'Saldo Sebelum', value: formatIDR(d.balanceBefore), mono: true},
-                      {label: 'Saldo Sesudah', value: formatIDR(d.balanceAfter), mono: true, tone: 'mint'},
-                      {label: 'Metode Pengembalian', value: d.refundMethod ?? '-'},
-                      {label: 'Referensi', value: d.refundReference ?? '-', mono: true},
-                      {label: 'Dicatat Oleh', value: d.actorName, fullWidth: true},
-                    ],
-                    notes: d.reason,
-                  })
-                }
-                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
-                className="interactive-row"
-              >
-                <td className="py-3 px-4">
-                  <div className="font-medium text-[var(--text-primary)]">{d.studentName}</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">{formatDateWIB(d.createdAt, true)}</div>
+            {filteredLedger.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-10 px-4 text-center text-[var(--text-muted)]">
+                  Tidak ada mutasi deposit yang sesuai filter.
                 </td>
-                <td className="py-3 px-4 capitalize">{d.txType.replaceAll('_', ' ')}</td>
-                <td className="py-3 px-4 hidden md:table-cell text-[var(--text-secondary)] max-w-xs truncate">{d.reason}</td>
-                <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatIDR(d.amount)}</td>
-                <td className="py-3 px-4 text-right font-mono tabular-nums hidden sm:table-cell text-[var(--accent-mint)]">{formatIDR(d.balanceAfter)}</td>
               </tr>
-            ))}
+            ) : (
+              filteredLedger.map((d) => {
+                const stu = studentMap.get(d.studentId);
+                return (
+                  <tr
+                    key={d.id}
+                    tabIndex={0}
+                    onClick={() =>
+                      setDetailRow({
+                        title: `Mutasi Deposit · ${d.studentName}`,
+                        subtitle: d.txType.replaceAll('_', ' '),
+                        highlightLabel: 'Nominal Mutasi',
+                        highlightValue: formatIDR(d.amount),
+                        highlightTone: 'mint',
+                        badge: d.txType.replaceAll('_', ' '),
+                        badgeTone: 'plum',
+                        fields: [
+                          {
+                            label: 'Nama Santri',
+                            value: (
+                              <EntityNameWithEye
+                                name={d.studentName}
+                                ariaLabel={`Lihat profil ${d.studentName}`}
+                                onInspect={(rect) =>
+                                  inspectStudent({studentId: d.studentId, studentName: d.studentName, rect})
+                                }
+                              />
+                            ),
+                          },
+                          {label: 'Waktu WIB', value: formatDateWIB(d.createdAt, true), mono: true},
+                          {label: 'Saldo Sebelum', value: formatIDR(d.balanceBefore), mono: true},
+                          {label: 'Saldo Sesudah', value: formatIDR(d.balanceAfter), mono: true, tone: 'mint'},
+                          {label: 'Metode Pengembalian', value: d.refundMethod ?? '-'},
+                          {label: 'Referensi', value: d.refundReference ?? '-', mono: true},
+                          {
+                            label: 'Dicatat Oleh',
+                            fullWidth: true,
+                            value: (
+                              <EntityNameWithEye
+                                name={d.actorName}
+                                ariaLabel={`Lihat profil ${d.actorName}`}
+                                onInspect={(rect) => inspectUser({userName: d.actorName, rect})}
+                              />
+                            ),
+                          },
+                          ...(d.refundProofUrl
+                            ? [
+                                {
+                                  label: 'Bukti Transfer',
+                                  fullWidth: true,
+                                  value: (
+                                    <img
+                                      src={d.refundProofUrl}
+                                      alt="Bukti transfer pengembalian deposit"
+                                      className="mt-1.5 max-h-56 rounded-xl border border-[var(--border)] object-contain"
+                                    />
+                                  ),
+                                },
+                              ]
+                            : []),
+                        ],
+                        notes: d.reason,
+                      })
+                    }
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
+                    className="interactive-row cursor-pointer"
+                  >
+                    <td className="py-3 px-4 min-w-[160px]" onClick={(e) => e.stopPropagation()}>
+                      <EntityNameWithEye
+                        name={d.studentName}
+                        ariaLabel={`Lihat profil ${d.studentName}`}
+                        onInspect={(rect) => inspectStudent({studentId: d.studentId, studentName: d.studentName, rect})}
+                        className="font-semibold text-[var(--text-primary)]"
+                      />
+                      <div className="text-[10px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1.5">
+                        <span>{formatDateWIB(d.createdAt, true)}</span>
+                        {stu && stu.status !== 'aktif' && (
+                          <span className="rounded bg-[var(--accent-amber-soft)] px-1 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
+                            {stu.status}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="capitalize font-medium text-[var(--text-primary)]">{d.txType.replaceAll('_', ' ')}</span>
+                      {d.refundMethod && (
+                        <div className="text-[10px] text-[var(--text-muted)] uppercase">{d.refundMethod}</div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 hidden md:table-cell text-[var(--text-secondary)] max-w-xs">
+                      <div className="truncate">{d.reason}</div>
+                      <div className="text-[10px] text-[var(--text-muted)] mt-0.5">Oleh {d.actorName}</div>
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">{formatIDR(d.amount)}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums hidden sm:table-cell text-[var(--accent-mint)]">{formatIDR(d.balanceAfter)}</td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>
+
+      {/* BottomSheet Form Pengembalian Deposit (dibuka dari FAB + kanan bawah — H.1–H.4) */}
+      <BottomSheet
+        open={refundOpen}
+        onClose={() => setRefundOpen(false)}
+        title="Pengembalian Deposit"
+        subtitle="Mencakup santri aktif maupun arsip (lulus/nonaktif) yang masih memiliki saldo deposit."
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleRefund} noValidate className="space-y-4 text-xs">
+          {formError && (
+            <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)]">
+              {formError}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif & Arsip) *</span>
+              {selectedStudent && (
+                <span className="font-mono font-bold text-[var(--accent-mint)]">
+                  Saldo: {formatIDR(selectedStudent.depositBalance)}
+                </span>
+              )}
+            </div>
+            <StudentSearchSelector
+              state={state}
+              selectedId={studentId}
+              onSelect={(id) => {
+                setStudentId(id);
+                setFormError('');
+              }}
+              onViewDetail={(s) => {
+                const activeEl = document.activeElement as HTMLElement | null;
+                const activeRect = activeEl && activeEl.tagName === 'BUTTON'
+                  ? activeEl.getBoundingClientRect()
+                  : new DOMRect(window.innerWidth / 2 - 12, window.innerHeight / 2 - 12, 24, 24);
+                inspectStudent({studentId: s.id, studentName: s.fullName, rect: activeRect});
+              }}
+              activeOnly={false}
+              maxHeightClass="max-h-52"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Nominal Pengembalian (IDR) *">
+              <input
+                type="number"
+                min={1}
+                max={selectedStudent?.depositBalance ?? undefined}
+                value={refundAmount}
+                onChange={(e) => setRefundAmount(e.target.value)}
+                placeholder="Contoh: 150000"
+                className="input-pill font-mono"
+                required
+              />
+            </Field>
+            <Field label="Metode Pengembalian *">
+              <select
+                value={refundMethod}
+                onChange={(e) => setRefundMethod(e.target.value as PaymentMethod)}
+                className="input-pill"
+              >
+                <option value="tunai">Tunai</option>
+                <option value="transfer">Transfer Bank</option>
+              </select>
+            </Field>
+          </div>
+
+          {refundMethod === 'transfer' && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 space-y-2.5">
+              <Field label="Nomor Referensi Transfer">
+                <input
+                  value={refundRef}
+                  onChange={(e) => setRefundRef(e.target.value)}
+                  placeholder="Contoh: TRF-20261230-001"
+                  className="input-pill font-mono"
+                />
+              </Field>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Unggah Bukti Transfer (JPG/PNG/WEBP ≤ 4 MB)</div>
+                <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-solid)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer transition-colors">
+                  <ImagePlus className="h-4 w-4" />
+                  <span>{uploadingProof ? 'Mengunggah...' : refundProofUrl ? 'Ganti Bukti Transfer' : 'Pilih Foto Bukti Transfer'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => void handleProofUpload(e.target.files?.[0])}
+                  />
+                </label>
+                {refundProofUrl && (
+                  <img
+                    src={refundProofUrl}
+                    alt="Pratinjau bukti transfer"
+                    className="mt-2 max-h-40 rounded-xl border border-[var(--border)] object-contain"
+                  />
+                )}
+              </div>
+            </div>
+          )}
+
+          <Field label="Alasan Pengembalian (Wajib) *">
+            <textarea
+              rows={2}
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="Contoh: Santri lulus, sisa saldo deposit dikembalikan ke wali santri"
+              className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)]"
+              required
+            />
+          </Field>
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+            <MagneticButton type="button" variant="ghost" onClick={() => setRefundOpen(false)}>
+              Batal
+            </MagneticButton>
+            <MagneticButton type="submit" variant="primary" disabled={uploadingProof}>
+              Catat Pengembalian
+            </MagneticButton>
+          </div>
+        </form>
+      </BottomSheet>
+
+      {isAdmin && (
+        <FloatingActionButton
+          ariaLabel="Catat Pengembalian Deposit"
+          onSingleClick={() => {
+            setFormError('');
+            setRefundOpen(true);
+          }}
+        />
+      )}
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </AppPageShell>
@@ -260,20 +674,92 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 };
 
 /* ==========================================================================
-   2. PEMASUKAN LAIN & PENGELUARAN (Admin sah langsung; Petugas DITOLAK!)
+   2. PEMASUKAN LAIN & PENGELUARAN (I.1–I.6 + Idea #3 — Tanpa submenu, FAB +)
    ========================================================================== */
 export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const isAdmin = user.role === 'admin';
-  const [tab, setTab] = useState<'pengeluaran' | 'pemasukan'>('pengeluaran');
+  const {notify} = useActionFeedback();
+  const {inspectUser} = useQuickEntity();
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [entryKind, setEntryKind] = useState<'pengeluaran' | 'pemasukan'>('pengeluaran');
   const [category, setCategory] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<'tunai' | 'transfer'>('tunai');
-  const [accountId, setAccountId] = useState(
-    state.cashAccounts.find((a) => a.bucketType === 'tunai_admin')?.id ?? state.cashAccounts[0]?.id ?? ''
-  );
+  const [accountId, setAccountId] = useState('');
   const [desc, setDesc] = useState('');
+  const [receiptProofUrl, setReceiptProofUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [formError, setFormError] = useState('');
   const [selectedExp, setSelectedExp] = useState<string | null>(null);
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
+
+  // Filter gabungan satu daftar (I.1–I.2)
+  const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | 'pengeluaran' | 'pemasukan'>('all');
+  const [methodFilter, setMethodFilter] = useState<'all' | 'tunai' | 'transfer'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'sah' | 'koreksi' | 'batal'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+
+  // Aturan ketat akun kas (I.3 & I.6): Transfer HANYA bank_pesantren, Tunai HANYA tunai_admin
+  const allowedAccounts = useMemo(() => {
+    const bucket = method === 'transfer' ? 'bank_pesantren' : 'tunai_admin';
+    return state.cashAccounts.filter((a) => a.bucketType === bucket);
+  }, [state.cashAccounts, method]);
+
+  useEffect(() => {
+    if (!allowedAccounts.some((a) => a.id === accountId)) {
+      setAccountId(allowedAccounts[0]?.id ?? '');
+    }
+  }, [allowedAccounts, accountId]);
+
+  const combinedRows = useMemo(() => {
+    const expRows = state.expenses.map((ex) => ({
+      kind: 'pengeluaran' as const,
+      id: ex.id,
+      category: ex.categoryLabel,
+      amount: ex.amount,
+      method: ex.method,
+      accountId: ex.cashAccountId,
+      date: ex.expenseDate,
+      description: ex.description,
+      status: ex.status as string,
+      actorName: ex.approvedByName || ex.createdByName,
+      receiptProofUrl: ex.receiptProofUrl,
+      historyCount: ex.history.length,
+    }));
+    const incRows = state.otherIncome.map((inc) => ({
+      kind: 'pemasukan' as const,
+      id: inc.id,
+      category: inc.categoryLabel,
+      amount: inc.amount,
+      method: inc.method,
+      accountId: inc.cashAccountId,
+      date: inc.incomeDate,
+      description: inc.description,
+      status: 'sah',
+      actorName: inc.createdByName,
+      receiptProofUrl: inc.receiptProofUrl,
+      historyCount: 0,
+    }));
+    const q = search.trim().toLowerCase();
+    return [...expRows, ...incRows]
+      .filter((r) => {
+        if (kindFilter !== 'all' && r.kind !== kindFilter) return false;
+        if (methodFilter !== 'all' && r.method !== methodFilter) return false;
+        if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+        if (startDate && r.date < startDate) return false;
+        if (endDate && r.date > endDate) return false;
+        if (!q) return true;
+        return (
+          r.category.toLowerCase().includes(q) ||
+          r.description.toLowerCase().includes(q) ||
+          r.actorName.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }, [state.expenses, state.otherIncome, search, kindFilter, methodFilter, statusFilter, startDate, endDate]);
 
   if (user.role === 'petugas') {
     return (
@@ -284,13 +770,62 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
     );
   }
 
+  const hasFilter = Boolean(
+    search.trim() || kindFilter !== 'all' || methodFilter !== 'all' || statusFilter !== 'all' || startDate || endDate
+  );
+
+  const resetFilters = () => {
+    setSearch('');
+    setKindFilter('all');
+    setMethodFilter('all');
+    setStatusFilter('all');
+    setStartDate('');
+    setEndDate('');
+  };
+
+  const handleProofUpload = async (file?: File) => {
+    if (!file) return;
+    setUploadingProof(true);
+    setFormError('');
+    try {
+      const url = await uploadTransferProofFile(file, `nota-${entryKind}`);
+      setReceiptProofUrl(url);
+      notify('Bukti nota berhasil diunggah.', 'success');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal mengunggah bukti nota.');
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
     if (!isAdmin) return;
     const amt = Number(amount) || 0;
-    if (amt <= 0 || !category.trim() || !desc.trim()) return;
+    if (!category.trim()) {
+      setFormError('Kategori wajib diisi.');
+      return;
+    }
+    if (amt <= 0) {
+      setFormError('Nominal harus lebih dari Rp 0.');
+      return;
+    }
+    if (!accountId) {
+      setFormError(
+        method === 'transfer'
+          ? 'Akun Bank Pesantren belum tersedia.'
+          : 'Akun Tunai Admin belum tersedia.'
+      );
+      return;
+    }
+    if (!desc.trim()) {
+      setFormError('Keterangan lengkap wajib diisi.');
+      return;
+    }
 
-    if (tab === 'pengeluaran') {
+    const today = new Date().toISOString().slice(0, 10);
+    if (entryKind === 'pengeluaran') {
       const expId = makeId('exp');
       onUpdate((prev) => ({
         ...prev,
@@ -301,12 +836,13 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
             amount: amt,
             method,
             cashAccountId: accountId,
-            expenseDate: new Date().toISOString().slice(0, 10),
+            expenseDate: today,
             description: desc.trim(),
             status: 'sah',
             createdByName: user.fullName,
             approvedByName: user.fullName,
             approvedAt: new Date().toISOString(),
+            receiptProofUrl: receiptProofUrl || undefined,
             history: [
               {
                 id: makeId('eh'),
@@ -346,9 +882,10 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
             amount: amt,
             method,
             cashAccountId: accountId,
-            incomeDate: new Date().toISOString().slice(0, 10),
+            incomeDate: today,
             description: desc.trim(),
             createdByName: user.fullName,
+            receiptProofUrl: receiptProofUrl || undefined,
           },
           ...prev.otherIncome,
         ],
@@ -361,6 +898,9 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
     setCategory('');
     setAmount('');
     setDesc('');
+    setReceiptProofUrl('');
+    setFormError('');
+    setFormOpen(false);
   };
 
   const expenseObj = state.expenses.find((x) => x.id === selectedExp);
@@ -369,7 +909,7 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
     <AppPageShell
       icon={<ArrowUpRight className="h-6 w-6" />}
       title="Pemasukan & Pengeluaran"
-      description="Catat pemasukan non-tagihan dan pengeluaran operasional lembaga lengkap dengan riwayat pencatatan yang transparan."
+      description="Satu daftar kronologis pemasukan non-tagihan dan pengeluaran operasional lembaga. Metode Transfer hanya ke Bank Pesantren dan Tunai hanya ke Tunai Admin."
       stats={[
         {
           label: 'Total Pemasukan Lain',
@@ -383,137 +923,339 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
           tone: 'coral',
           icon: <ArrowUpRight className="h-4 w-4" />,
         },
+        {
+          label: 'Total Catatan',
+          value: combinedRows.length,
+          icon: <History className="h-4 w-4" />,
+        },
       ]}
-      contentKey={tab}
-      mobileSubmenu={
-        <SubmenuDropdownBar
-          ariaLabel="Pilih jenis catatan kas"
-          value={tab}
-          onChange={setTab}
-          options={[
-            {
-              id: 'pengeluaran',
-              label: 'Pengeluaran',
-              description: 'Catat & sahkan biaya operasional',
-              icon: <ArrowUpRight className="h-4 w-4" />,
-            },
-            {
-              id: 'pemasukan',
-              label: 'Pemasukan Lain',
-              description: 'Donasi, infaq & pemasukan non-tagihan',
-              icon: <ArrowDownLeft className="h-4 w-4" />,
-            },
-          ]}
-        />
-      }
-      desktopSubmenu={
-        <SegmentedControl
-          ariaLabel="Pilih jenis catatan kas"
-          value={tab}
-          onChange={setTab}
-          options={[
-            {id: 'pengeluaran', label: 'Pengeluaran', icon: <ArrowUpRight className="h-3.5 w-3.5" />},
-            {id: 'pemasukan', label: 'Pemasukan Lain', icon: <ArrowDownLeft className="h-3.5 w-3.5" />},
-          ]}
-        />
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari kategori, keterangan, atau petugas..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter jenis transaksi"
+            value={kindFilter}
+            onChange={setKindFilter}
+            options={[
+              {id: 'all', label: 'Semua Jenis'},
+              {id: 'pengeluaran', label: 'Pengeluaran'},
+              {id: 'pemasukan', label: 'Pemasukan Lain'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter metode transaksi"
+            value={methodFilter}
+            onChange={setMethodFilter}
+            options={[
+              {id: 'all', label: 'Semua Metode'},
+              {id: 'tunai', label: 'Tunai'},
+              {id: 'transfer', label: 'Transfer'},
+            ]}
+          />
+          <CompactFilterSelect
+            ariaLabel="Filter status transaksi"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              {id: 'all', label: 'Semua Status'},
+              {id: 'sah', label: 'Sah'},
+              {id: 'koreksi', label: 'Koreksi'},
+              {id: 'batal', label: 'Batal'},
+            ]}
+          />
+        </PageFilterBar>
       }
     >
+      {/* Filter gabungan Desktop & Tablet */}
+      <div className="bento-card p-3.5 sm:p-4 space-y-3">
+        <div className="hidden md:flex flex-wrap items-center gap-2.5">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari kategori, keterangan, atau nama petugas..."
+            className="input-pill flex-1 min-w-[220px]"
+          />
+          <SegmentedControl
+            ariaLabel="Filter jenis catatan kas"
+            size="sm"
+            value={kindFilter}
+            onChange={setKindFilter}
+            options={[
+              {id: 'all', label: 'Semua'},
+              {id: 'pengeluaran', label: 'Pengeluaran'},
+              {id: 'pemasukan', label: 'Pemasukan'},
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
+          <Field label="Metode">
+            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
+              <option value="all">Semua Metode</option>
+              <option value="tunai">Tunai</option>
+              <option value="transfer">Transfer</option>
+            </select>
+          </Field>
+          <Field label="Status">
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="input-pill">
+              <option value="all">Semua Status</option>
+              <option value="sah">Sah</option>
+              <option value="koreksi">Koreksi</option>
+              <option value="batal">Batal</option>
+            </select>
+          </Field>
+          <Field label="Dari Tanggal">
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+          <Field label="Sampai Tanggal">
+            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+          </Field>
+        </div>
+        {hasFilter && (
+          <div className="flex justify-end">
+            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
+              Reset Filter
+            </MagneticButton>
+          </div>
+        )}
+      </div>
 
-      {isAdmin && (
-        <form onSubmit={handleAdd} className="bento-card p-5 space-y-3">
-          <h2 className="font-display text-base font-bold">
-            {tab === 'pengeluaran' ? 'Catat & Sahkan Pengeluaran Baru' : 'Catat Pemasukan Lain'}
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <Field label="Kategori">
-              <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder={tab === 'pengeluaran' ? 'Contoh: Listrik & Air' : 'Contoh: Donasi / Infaq'} className="input-pill" required />
+      {/* Daftar Kronologis Gabungan */}
+      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
+        {combinedRows.length === 0 ? (
+          <div className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
+            Belum ada catatan pemasukan lain atau pengeluaran yang sesuai filter.
+          </div>
+        ) : (
+          combinedRows.map((row) => (
+            <div
+              key={`${row.kind}-${row.id}`}
+              onClick={() => {
+                if (row.kind === 'pengeluaran') {
+                  setSelectedExp(row.id);
+                } else {
+                  setDetailRow({
+                    title: `Pemasukan Lain · ${row.category}`,
+                    subtitle: row.date,
+                    highlightLabel: 'Nominal Diterima',
+                    highlightValue: formatIDR(row.amount),
+                    highlightTone: 'mint',
+                    badge: row.method,
+                    badgeTone: 'mint',
+                    fields: [
+                      {label: 'Kategori', value: row.category},
+                      {label: 'Tanggal', value: row.date, mono: true},
+                      {label: 'Metode', value: row.method},
+                      {label: 'Akun Kas Tujuan', value: state.cashAccounts.find((a) => a.id === row.accountId)?.label ?? '-'},
+                      {
+                        label: 'Dicatat Oleh',
+                        fullWidth: true,
+                        value: (
+                          <EntityNameWithEye
+                            name={row.actorName}
+                            ariaLabel={`Lihat profil ${row.actorName}`}
+                            onInspect={(rect) => inspectUser({userName: row.actorName, rect})}
+                          />
+                        ),
+                      },
+                      ...(row.receiptProofUrl
+                        ? [
+                            {
+                              label: 'Bukti Nota',
+                              fullWidth: true,
+                              value: (
+                                <img
+                                  src={row.receiptProofUrl}
+                                  alt="Bukti nota pemasukan"
+                                  className="mt-1.5 max-h-56 rounded-xl border border-[var(--border)] object-contain"
+                                />
+                              ),
+                            },
+                          ]
+                        : []),
+                    ],
+                    notes: row.description,
+                  });
+                }
+              }}
+              className="interactive-row p-4 flex items-center justify-between gap-3 text-xs cursor-pointer"
+            >
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                      row.kind === 'pemasukan'
+                        ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                        : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                    }`}
+                  >
+                    {row.kind === 'pemasukan' ? 'Masuk' : 'Keluar'}
+                  </span>
+                  <span className="font-semibold text-[var(--text-primary)] truncate">{row.category}</span>
+                  <span className="text-[10px] uppercase text-[var(--text-muted)]">· {row.method}</span>
+                </div>
+                <div className="text-[var(--text-secondary)] truncate">{row.description}</div>
+                <div className="text-[10px] text-[var(--text-muted)] flex flex-wrap items-center gap-2">
+                  <span className="font-mono">{row.date}</span>
+                  <span onClick={(e) => e.stopPropagation()} className="inline-flex max-w-[180px]">
+                    <EntityNameWithEye
+                      name={row.actorName}
+                      ariaLabel={`Lihat profil ${row.actorName}`}
+                      onInspect={(rect) => inspectUser({userName: row.actorName, rect})}
+                    />
+                  </span>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div
+                  className={`font-mono font-bold ${
+                    row.kind === 'pemasukan' ? 'text-[var(--accent-mint)]' : 'text-[var(--accent-primary)]'
+                  }`}
+                >
+                  {row.kind === 'pemasukan' ? '+' : '-'}{formatIDR(row.amount)}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)] capitalize">
+                  {row.kind === 'pengeluaran' ? `${row.status} · ${row.historyCount} jejak` : 'sah'}
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* BottomSheet Formulir Catat Baru (dibuka dari FAB + — I.1–I.6 + Idea #3) */}
+      <BottomSheet
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={entryKind === 'pengeluaran' ? 'Catat Pengeluaran Baru' : 'Catat Pemasukan Lain'}
+        subtitle="Semua kolom wajib diisi kecuali unggah bukti nota."
+        maxWidthClass="max-w-xl"
+      >
+        <form onSubmit={handleAdd} noValidate className="space-y-4 text-xs">
+          <SegmentedControl
+            ariaLabel="Pilih jenis catatan baru"
+            size="sm"
+            value={entryKind}
+            onChange={(v) => {
+              setEntryKind(v);
+              setFormError('');
+            }}
+            options={[
+              {id: 'pengeluaran', label: 'Pengeluaran', icon: <ArrowUpRight className="h-3.5 w-3.5" />},
+              {id: 'pemasukan', label: 'Pemasukan Lain', icon: <ArrowDownLeft className="h-3.5 w-3.5" />},
+            ]}
+          />
+
+          {formError && (
+            <div className="rounded-xl bg-[var(--accent-danger-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-danger)]">
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="Kategori *">
+              <input
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder={entryKind === 'pengeluaran' ? 'Contoh: Listrik & Air / Dapur' : 'Contoh: Donasi / Infaq'}
+                className="input-pill"
+                required
+              />
             </Field>
-            <Field label="Nominal (IDR)">
-              <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-pill font-mono" required />
+            <Field label="Nominal (IDR) *">
+              <input
+                type="number"
+                min={1}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Contoh: 250000"
+                className="input-pill font-mono"
+                required
+              />
             </Field>
-            <Field label="Metode">
-              <select value={method} onChange={(e) => setMethod(e.target.value as 'tunai' | 'transfer')} className="input-pill">
-                <option value="tunai">Tunai</option>
-                <option value="transfer">Transfer</option>
+            <Field label="Metode Pembayaran *">
+              <select
+                value={method}
+                onChange={(e) => setMethod(e.target.value as 'tunai' | 'transfer')}
+                className="input-pill"
+              >
+                <option value="tunai">Tunai (Tunai Admin)</option>
+                <option value="transfer">Transfer (Bank Pesantren)</option>
               </select>
             </Field>
-            <Field label="Akun Kas / Bank">
-              <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="input-pill">
-                {state.cashAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.label}</option>
-                ))}
+            <Field label="Akun Kas / Bank *">
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)} className="input-pill" required>
+                {allowedAccounts.length === 0 ? (
+                  <option value="">Akun tidak tersedia</option>
+                ) : (
+                  allowedAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))
+                )}
               </select>
             </Field>
           </div>
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-            <div className="flex-1">
-              <Field label="Keterangan Lengkap">
-                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Uraian singkat transaksi..." className="input-pill" required />
-              </Field>
-            </div>
-            <MagneticButton type="submit" variant={tab === 'pengeluaran' ? 'primary' : 'mint'}>
-              {tab === 'pengeluaran' ? 'Simpan & Sahkan' : 'Simpan Pemasukan'}
+
+          <Field label="Keterangan Lengkap (Wajib) *">
+            <textarea
+              rows={2}
+              value={desc}
+              onChange={(e) => setDesc(e.target.value)}
+              placeholder={
+                entryKind === 'pengeluaran'
+                  ? 'Contoh: Pembayaran tagihan listrik asrama putra bulan Desember'
+                  : 'Contoh: Donasi pembangunan aula dari alumni angkatan 2020'
+              }
+              className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--text-primary)]"
+              required
+            />
+          </Field>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-[var(--text-secondary)]">Bukti Nota / Kuitansi (Opsional)</div>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer transition-colors">
+              <ImagePlus className="h-4 w-4" />
+              <span>{uploadingProof ? 'Mengunggah...' : receiptProofUrl ? 'Ganti Bukti Nota' : 'Pilih Foto Nota'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => void handleProofUpload(e.target.files?.[0])}
+              />
+            </label>
+            {receiptProofUrl && (
+              <img
+                src={receiptProofUrl}
+                alt="Pratinjau bukti nota"
+                className="mt-2 max-h-40 rounded-xl border border-[var(--border)] object-contain"
+              />
+            )}
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+            <MagneticButton type="button" variant="ghost" onClick={() => setFormOpen(false)}>
+              Batal
+            </MagneticButton>
+            <MagneticButton type="submit" variant={entryKind === 'pengeluaran' ? 'primary' : 'mint'} disabled={uploadingProof}>
+              {entryKind === 'pengeluaran' ? 'Simpan & Sahkan' : 'Simpan Pemasukan'}
             </MagneticButton>
           </div>
         </form>
-      )}
+      </BottomSheet>
 
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {tab === 'pengeluaran'
-          ? state.expenses.map((ex) => (
-              <div
-                key={ex.id}
-                onClick={() => setSelectedExp(ex.id)}
-                className="interactive-row p-4 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--text-primary)]">{ex.categoryLabel}</div>
-                  <div className="text-[var(--text-muted)] truncate">
-                    {ex.description} · Disahkan {ex.approvedByName}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-mono font-bold text-[var(--accent-primary)]">-{formatIDR(ex.amount)}</div>
-                  <div className="text-[10px] text-[var(--text-muted)]">{ex.history.length} jejak histori</div>
-                </div>
-              </div>
-            ))
-          : state.otherIncome.map((inc) => (
-              <div
-                key={inc.id}
-                onClick={() =>
-                  setDetailRow({
-                    title: `Pemasukan Lain · ${inc.categoryLabel}`,
-                    subtitle: inc.incomeDate,
-                    highlightLabel: 'Nominal Diterima',
-                    highlightValue: formatIDR(inc.amount),
-                    highlightTone: 'mint',
-                    badge: inc.method,
-                    badgeTone: 'mint',
-                    fields: [
-                      {label: 'Kategori', value: inc.categoryLabel},
-                      {label: 'Tanggal', value: inc.incomeDate, mono: true},
-                      {label: 'Metode', value: inc.method},
-                      {label: 'Akun Kas Tujuan', value: state.cashAccounts.find((a) => a.id === inc.cashAccountId)?.label ?? '-'},
-                      {label: 'Dicatat Oleh', value: inc.createdByName, fullWidth: true},
-                    ],
-                    notes: inc.description,
-                  })
-                }
-                className="interactive-row p-4 flex items-center justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--text-primary)]">{inc.categoryLabel}</div>
-                  <div className="text-[var(--text-muted)] truncate">
-                    {inc.description} · {inc.incomeDate} · {inc.method}
-                  </div>
-                </div>
-                <div className="font-mono font-bold text-[var(--accent-mint)] shrink-0">
-                  +{formatIDR(inc.amount)}
-                </div>
-              </div>
-            ))}
-      </div>
+      {isAdmin && (
+        <FloatingActionButton
+          ariaLabel="Tambah Pemasukan atau Pengeluaran"
+          onSingleClick={() => {
+            setFormError('');
+            setFormOpen(true);
+          }}
+        />
+      )}
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
 
@@ -525,16 +1267,32 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
       >
         {expenseObj && (
           <div className="space-y-3 text-xs">
-            <div className="rounded-2xl bg-[var(--surface-muted)] p-3.5">
+            <div className="rounded-2xl bg-[var(--surface-muted)] p-3.5 space-y-2">
               <div className="font-medium text-[var(--text-primary)]">{expenseObj.description}</div>
-              <div className="mt-1 font-mono font-bold text-base text-[var(--accent-primary)]">
+              <div className="font-mono font-bold text-base text-[var(--accent-primary)]">
                 {formatIDR(expenseObj.amount)}
               </div>
+              {expenseObj.receiptProofUrl && (
+                <img
+                  src={expenseObj.receiptProofUrl}
+                  alt="Bukti nota pengeluaran"
+                  className="max-h-56 rounded-xl border border-[var(--border)] object-contain"
+                />
+              )}
             </div>
             <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)]">
               {expenseObj.history.map((h) => (
                 <div key={h.id} className="p-3 space-y-0.5">
-                  <div className="font-semibold capitalize">{h.action.replace('_', ' ')} · {h.actorName}</div>
+                  <div className="font-semibold capitalize flex items-center justify-between gap-2">
+                    <span>{h.action.replace('_', ' ')}</span>
+                    <span className="max-w-[55%]">
+                      <EntityNameWithEye
+                        name={h.actorName}
+                        ariaLabel={`Lihat profil ${h.actorName}`}
+                        onInspect={(rect) => inspectUser({userName: h.actorName, rect})}
+                      />
+                    </span>
+                  </div>
                   <div className="text-[var(--text-muted)]">{h.reason}</div>
                   <div className="font-mono text-[10px] text-[var(--text-muted)]">{formatDateWIB(h.createdAt, true)}</div>
                 </div>
@@ -2544,6 +3302,7 @@ export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate})
 };
 
 export const AuditPage: React.FC<ModuleProps> = ({state}) => {
+  const {inspectUser} = useQuickEntity();
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
   return (
     <AppPageShell
@@ -2563,7 +3322,16 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
                 badge: l.actorRole,
                 badgeTone: 'plum',
                 fields: [
-                  {label: 'Pelaku', value: l.actorName},
+                  {
+                    label: 'Pelaku',
+                    value: (
+                      <EntityNameWithEye
+                        name={l.actorName}
+                        ariaLabel={`Lihat profil ${l.actorName}`}
+                        onInspect={(rect) => inspectUser({userName: l.actorName, rect})}
+                      />
+                    ),
+                  },
                   {label: 'Peran', value: l.actorRole},
                   {label: 'Aksi', value: l.action, mono: true},
                   {label: 'Tabel / Entitas', value: l.entityTable, mono: true},
@@ -2572,11 +3340,20 @@ export const AuditPage: React.FC<ModuleProps> = ({state}) => {
                 notes: l.summary,
               })
             }
-            className="interactive-row p-4 flex items-start justify-between gap-3 text-xs"
+            className="interactive-row p-4 flex items-start justify-between gap-3 text-xs cursor-pointer"
           >
-            <div>
+            <div className="min-w-0">
               <div className="font-medium text-[var(--text-primary)]">{l.summary}</div>
-              <div className="text-[var(--text-muted)]">{l.actorName} · {l.actorRole} · {l.action}</div>
+              <div className="text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5" onClick={(e) => e.stopPropagation()}>
+                <span className="inline-flex max-w-[180px]">
+                  <EntityNameWithEye
+                    name={l.actorName}
+                    ariaLabel={`Lihat profil ${l.actorName}`}
+                    onInspect={(rect) => inspectUser({userName: l.actorName, rect})}
+                  />
+                </span>
+                <span>· {l.actorRole} · {l.action}</span>
+              </div>
             </div>
             <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">{formatDateWIB(l.createdAt, true)}</span>
           </div>
