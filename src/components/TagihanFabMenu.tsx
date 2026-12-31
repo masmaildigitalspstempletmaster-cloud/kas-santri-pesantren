@@ -12,6 +12,7 @@ import {
 export type TagihanFabActionId =
   | 'manual'
   | 'bulanan'
+  | 'terbit_bulanan'
   | 'katalog'
   | 'terbit_nonbulanan'
   | 'ubah_nominal';
@@ -38,6 +39,13 @@ const FAB_OPTIONS: FabOption[] = [
     description: 'Atur SPP, uang makan, atau iuran rutin',
     icon: <CalendarPlus className="h-4 w-4" />,
     accentClass: 'bg-[var(--accent-mint)]/15 text-[var(--accent-mint)]',
+  },
+  {
+    id: 'terbit_bulanan',
+    label: 'Terbitkan Tagihan Bulanan',
+    description: 'Terbitkan iuran bulanan resmi ke santri sasaran',
+    icon: <Send className="h-4 w-4" />,
+    accentClass: 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]',
   },
   {
     id: 'katalog',
