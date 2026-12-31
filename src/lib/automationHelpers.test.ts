@@ -109,7 +109,7 @@ test('validateCatalogAutoPublishConfig rejects publish date after due date', () 
     dueDate: '2027-02-05',
   });
   assert.equal(res.valid, false);
-  assert.ok(res.errors.autoPublishDate);
+  assert.ok(res.errors.dueDate);
 });
 
 test('isMonthlyRuleAutoLocked locks rule until end of autoPublishUntilMonth', () => {
