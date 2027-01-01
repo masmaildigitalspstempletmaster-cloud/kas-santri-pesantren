@@ -2,6 +2,8 @@ export type UserRole = 'pimpinan' | 'admin' | 'petugas';
 export type ThemeMode = 'dark-plum' | 'soft-lavender' | 'cream-peach';
 export type AmbienceMode = 'light' | 'dim' | 'dark';
 export type HeroRotationMode = 'sequential' | 'random';
+export type ImageFocusPosition = 'top' | 'center' | 'bottom';
+export type StoragePlanMode = 'free' | 'pro' | 'custom';
 
 export interface HeroBannerImage {
   id: string;
@@ -66,6 +68,14 @@ export interface InstitutionSettings {
   heroImageUrl?: string;
   heroImageGallery?: HeroBannerImage[];
   heroRotationMode?: HeroRotationMode;
+  heroImagePosition?: ImageFocusPosition;
+  bottomBannerEnabled?: boolean;
+  bottomBannerImageUrl?: string;
+  bottomBannerImagePosition?: ImageFocusPosition;
+  bottomBannerCaption?: string;
+  storagePlan?: StoragePlanMode;
+  storageDbLimitMB?: number;
+  storageBucketLimitMB?: number;
 }
 
 export interface UserProfile {
