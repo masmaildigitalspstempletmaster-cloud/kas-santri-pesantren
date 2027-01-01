@@ -222,6 +222,8 @@ export interface BillNominalChange {
   createdAt: string;
 }
 
+export type ConcessionInactiveReason = 'manual' | 'masa_berakhir' | 'lunas_otomatis';
+
 export interface ConcessionRule {
   id: string;
   billCategory: BillCategory;
@@ -236,6 +238,9 @@ export interface ConcessionRule {
   startDate: string;
   endDate?: string;
   isActive: boolean;
+  inactiveReason?: ConcessionInactiveReason;
+  lockedPermanent?: boolean;
+  isWaiver?: boolean;
   notes: string;
   sourceType?: 'satuan' | 'massal';
   concessionBatchId?: string;
@@ -374,6 +379,15 @@ export interface HandoverDeposit {
   toUserName?: string;
   fromAccountId: string;
   toAccountId?: string;
+  method?: 'tunai' | 'transfer';
+  proofUrl?: string;
+  transferReference?: string;
+  gpsLat?: number;
+  gpsLng?: number;
+  locationLabel?: string;
+  notes?: string;
+  balanceMovedAtSubmit?: boolean;
+  rejectedReason?: string;
   systemAmount: number;
   submittedAmount: number;
   receivedAmount?: number;
