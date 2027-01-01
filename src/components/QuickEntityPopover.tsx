@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Eye, ShieldCheck, UserRound, X} from 'lucide-react';
+import {ShieldCheck, UserRound, X} from 'lucide-react';
 import type {AppStateSnapshot, Student, UserProfile} from '../types';
 import {formatIDR, getBillRemaining} from '../lib/format';
 import {registerBackOverlay} from '../lib/backNavigation';
@@ -328,7 +328,8 @@ const MiniInfo: React.FC<{
 );
 
 /**
- * Helper baris nilai dengan ikon mata di sebelah kanan sejajar nama Santri/Petugas.
+ * Helper baris nilai: klik langsung nama Santri/Petugas untuk membuka ringkasan detail
+ * (tanpa ikon mata).
  */
 export const EntityNameWithEye: React.FC<{
   name: string;
@@ -336,21 +337,18 @@ export const EntityNameWithEye: React.FC<{
   onInspect: (rect: DOMRect) => void;
   className?: string;
 }> = ({name, ariaLabel, onInspect, className = ''}) => (
-  <span className={`inline-flex items-center justify-between gap-2 w-full min-w-0 ${className}`}>
-    <span className="truncate">{name}</span>
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      title={ariaLabel}
-      onClick={(e) => {
-        e.stopPropagation();
-        onInspect(e.currentTarget.getBoundingClientRect());
-      }}
-      className="submenu-icon-btn inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] hover:brightness-95 cursor-pointer"
-    >
-      <Eye className="h-3.5 w-3.5" />
-    </button>
-  </span>
+  <button
+    type="button"
+    aria-label={ariaLabel}
+    title={ariaLabel}
+    onClick={(e) => {
+      e.stopPropagation();
+      onInspect(e.currentTarget.getBoundingClientRect());
+    }}
+    className={`entity-name-link truncate ${className}`}
+  >
+    {name}
+  </button>
 );
 
 export interface QuickEntityContextValue {
