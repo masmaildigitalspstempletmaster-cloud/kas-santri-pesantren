@@ -15,6 +15,7 @@ import {
   Eye,
   FileSpreadsheet,
   HandCoins,
+  HandHeart,
   ImagePlus,
   Info,
   Lock,
@@ -94,6 +95,7 @@ import {
   validateMonthlyAutoPublishConfig,
 } from '../lib/automationHelpers';
 import {
+  getBillDisplayStatus,
   isCatalogPublishedOrAutomated,
   isMonthlyRulePublishedOrAutomated,
   validateCatalogAutoSetupForm,
@@ -101,6 +103,8 @@ import {
   validateMonthlyAutoSetupForm,
   validateNonMonthlyPublishDueDate,
 } from '../lib/billingRules';
+import {BillStatusBadge, CompactInfoNote} from './BillStatusBadge';
+import {TunggakanPembebasanPanel} from './TunggakanPembebasanPanel';
 import {SmoothHeight} from './SmoothMotion';
 import {TagihanFabMenu, type TagihanFabActionId} from './TagihanFabMenu';
 import {
@@ -154,7 +158,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
   // Filter daftar tagihan
   const [billSearch, setBillSearch] = useState('');
-  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'lunas' | 'terkunci' | 'arsip'>('all');
+  const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'dibebaskan' | 'lunas' | 'terkunci' | 'arsip'>('all');
   const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
 
   // Form tagihan satuan manual & semua modal aksi dari tombol + kanan bawah
@@ -367,10 +371,12 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         return false;
       }
       if (billKindFilter !== 'all' && classifyBillKind(b) !== billKindFilter) return false;
-      if (billStatusFilter === 'tunggakan' && !isBillOverdue(b)) return false;
-      if (billStatusFilter === 'belum_lunas' && b.status !== 'belum_lunas') return false;
-      if (billStatusFilter === 'sebagian' && b.status !== 'sebagian') return false;
-      if (billStatusFilter === 'lunas' && b.status !== 'lunas') return false;
+      const stInfo = getBillDisplayStatus(b, todayISO);
+      if (billStatusFilter === 'tunggakan' && stInfo.key !== 'tunggakan') return false;
+      if (billStatusFilter === 'dibebaskan' && !stInfo.isWaived) return false;
+      if (billStatusFilter === 'belum_lunas' && stInfo.key !== 'belum_lunas' && stInfo.key !== 'dipotong_sebagian') return false;
+      if (billStatusFilter === 'sebagian' && stInfo.key !== 'sebagian') return false;
+      if (billStatusFilter === 'lunas' && stInfo.key !== 'lunas') return false;
       if (billStatusFilter === 'terkunci' && !isBillLocked(b)) return false;
       if (!q) return true;
       const st = studentMap.get(b.studentId);
@@ -382,7 +388,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         (st?.nik ?? '').toLowerCase().includes(q)
       );
     });
-  }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap, lockedMonthlyRuleIds, lockedCatalogIds]);
+  }, [state.bills, billSearch, billKindFilter, billStatusFilter, studentMap, lockedMonthlyRuleIds, lockedCatalogIds, todayISO]);
 
   const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
   const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
@@ -1641,8 +1647,9 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 {id: 'belum_lunas', label: 'Belum Lunas'},
                 {id: 'sebagian', label: 'Sebagian'},
                 {id: 'tunggakan', label: 'Tunggakan'},
+                {id: 'dibebaskan', label: 'Dibebaskan'},
                 {id: 'lunas', label: 'Lunas'},
-                {id: 'terkunci', label: `Terkunci Otomatis (${lockedBillCount})`},
+                {id: 'terkunci', label: `Terkunci (${lockedBillCount})`},
                 {id: 'arsip', label: `Arsip (${archivedBillCount})`},
               ]}
             />
@@ -1762,12 +1769,12 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 ]}
               />
             </div>
-            <div className="w-full pt-1 border-t border-[var(--border)]/60">
+            <div className="w-full pt-1 border-t border-[var(--border)]/60 flex flex-wrap items-center justify-between gap-2">
               <SegmentedControl
                 ariaLabel="Filter status tagihan"
                 size="sm"
-                value={billStatusFilter}
-                onChange={setBillStatusFilter}
+                value={billStatusFilter === 'terkunci' || billStatusFilter === 'arsip' ? 'all' : billStatusFilter}
+                onChange={(v) => setBillStatusFilter(v)}
                 responsiveGrid
                 mobileCols={3}
                 options={[
@@ -1775,9 +1782,21 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                   {id: 'belum_lunas', label: 'Belum Lunas'},
                   {id: 'sebagian', label: 'Sebagian'},
                   {id: 'tunggakan', label: 'Tunggakan'},
+                  {id: 'dibebaskan', label: 'Dibebaskan'},
                   {id: 'lunas', label: 'Lunas'},
-                  {id: 'terkunci', label: 'Terkunci Otomatis', badge: lockedBillCount},
-                  {id: 'arsip', label: 'Arsip', badge: archivedBillCount},
+                ]}
+              />
+              <CompactFilterSelect
+                ariaLabel="Filter status tambahan"
+                value={billStatusFilter === 'terkunci' || billStatusFilter === 'arsip' ? billStatusFilter : 'lainnya'}
+                onChange={(v) => {
+                  if (v === 'terkunci' || v === 'arsip') setBillStatusFilter(v);
+                  else setBillStatusFilter('all');
+                }}
+                options={[
+                  {id: 'lainnya', label: 'Filter Lainnya'},
+                  {id: 'terkunci', label: `Terkunci (${lockedBillCount})`},
+                  {id: 'arsip', label: `Arsip (${archivedBillCount})`},
                 ]}
               />
             </div>
@@ -1833,6 +1852,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     const st = studentMap.get(b.studentId);
                     const rem = getBillRemaining(b);
                     const overdue = isBillOverdue(b);
+                    const stInfo = getBillDisplayStatus(b, todayISO);
                     const stillEst = isBillEstimateStatus(b, state.monthlyRules);
                     const displayTitle = formatDisplayBillTitle(b.title, stillEst);
                     const initials = (st?.fullName ?? '?')
@@ -1841,21 +1861,10 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                       .map((p) => p[0] ?? '')
                       .join('')
                       .toUpperCase();
-                    const statusLabel = overdue
-                      ? 'Tunggakan'
-                      : b.status === 'lunas'
-                        ? 'Lunas'
-                        : b.status === 'sebagian'
-                          ? 'Sebagian'
-                          : 'Belum Lunas';
-                    const statusClass =
-                      b.status === 'lunas'
-                        ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                        : overdue
-                          ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]'
-                          : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]';
                     const avatarClass =
-                      b.status === 'lunas'
+                      stInfo.isWaived
+                        ? 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)] border-[var(--accent-plum)]/25'
+                        : stInfo.key === 'lunas'
                         ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)] border-[var(--accent-mint)]/25'
                         : overdue
                           ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border-[var(--accent-danger)]/25'
@@ -1869,11 +1878,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           setDetailRow({
                             title: displayTitle,
                             subtitle: `${st?.fullName ?? '-'} (${st?.nis ?? '-'})`,
-                            highlightLabel: 'Sisa Tagihan',
-                            highlightValue: formatIDR(rem),
-                            highlightTone: rem === 0 ? 'mint' : overdue ? 'danger' : 'amber',
-                            badge: overdue ? 'Tunggakan' : stillEst ? 'Estimasi' : b.status.replace('_', ' '),
-                            badgeTone: b.status === 'lunas' ? 'mint' : overdue ? 'danger' : 'amber',
+                            highlightLabel: stInfo.isWaived ? 'Status' : 'Sisa Tagihan',
+                            highlightValue: stInfo.isWaived ? 'Dibebaskan' : formatIDR(rem),
+                            highlightTone: stInfo.isWaived ? 'plum' : rem === 0 ? 'mint' : overdue ? 'danger' : 'amber',
+                            badge: stillEst ? 'Estimasi' : stInfo.isPartiallyDiscounted && stInfo.key !== 'dipotong_sebagian' ? `${stInfo.label} · Dipotong Sebagian` : stInfo.label,
+                            badgeTone: stInfo.isWaived || stInfo.key === 'dipotong_sebagian' ? 'plum' : stInfo.key === 'lunas' ? 'mint' : overdue ? 'danger' : 'amber',
                             fields: [
                               {label: 'Nama Santri', value: st?.fullName ?? '-'},
                               {label: 'NIS', value: st?.nis ?? '-', mono: true},
@@ -1901,11 +1910,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             <span className="text-[13px] font-bold text-[var(--text-primary)] truncate">
                               {st?.fullName ?? '-'}
                             </span>
-                            <span
-                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold leading-none ${statusClass}`}
-                            >
-                              {statusLabel}
-                            </span>
+                            <BillStatusBadge bill={b} todayISO={todayISO} compact />
                           </div>
                           <div className="mt-0.5 flex items-end justify-between gap-2">
                             <div className="min-w-0">
@@ -1950,6 +1955,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     {filteredBills.map((b) => {
                       const st = studentMap.get(b.studentId);
                       const rem = getBillRemaining(b);
+                      const stInfo = getBillDisplayStatus(b, todayISO);
                       const stillEst = isBillEstimateStatus(b, state.monthlyRules);
                       const displayTitle = formatDisplayBillTitle(b.title, stillEst);
                       return (
@@ -1960,11 +1966,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             setDetailRow({
                               title: displayTitle,
                               subtitle: `${st?.fullName ?? '-'} (${st?.nis ?? '-'})`,
-                              highlightLabel: 'Sisa Tagihan',
-                              highlightValue: formatIDR(rem),
-                              highlightTone: rem === 0 ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
-                              badge: isBillOverdue(b) ? 'Tunggakan' : stillEst ? 'Estimasi' : b.status.replace('_', ' '),
-                              badgeTone: b.status === 'lunas' ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
+                              highlightLabel: stInfo.isWaived ? 'Status' : 'Sisa Tagihan',
+                              highlightValue: stInfo.isWaived ? 'Dibebaskan' : formatIDR(rem),
+                              highlightTone: stInfo.isWaived ? 'plum' : rem === 0 ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
+                              badge: stillEst ? 'Estimasi' : stInfo.isPartiallyDiscounted && stInfo.key !== 'dipotong_sebagian' ? `${stInfo.label} · Dipotong Sebagian` : stInfo.label,
+                              badgeTone: stInfo.isWaived || stInfo.key === 'dipotong_sebagian' ? 'plum' : stInfo.key === 'lunas' ? 'mint' : isBillOverdue(b) ? 'danger' : 'amber',
                               fields: [
                                 {label: 'Nama Santri', value: st?.fullName ?? '-'},
                                 {label: 'NIS', value: st?.nis ?? '-', mono: true},
@@ -2003,18 +2009,8 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold">
                             {formatIDR(rem)}
                           </td>
-                          <td className="py-3 px-4 capitalize">
-                            <span
-                              className={
-                                b.status === 'lunas'
-                                  ? 'text-[var(--accent-mint)] font-medium'
-                                  : isBillOverdue(b)
-                                    ? 'text-[var(--accent-danger)] font-medium'
-                                    : 'text-[var(--accent-amber)] font-medium'
-                              }
-                            >
-                              {isBillOverdue(b) ? 'Tunggakan' : b.status.replace('_', ' ')}
-                            </span>
+                          <td className="py-3 px-4">
+                            <BillStatusBadge bill={b} todayISO={todayISO} />
                           </td>
                         </tr>
                       );
@@ -4194,7 +4190,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   const {inspectStudent} = useQuickEntity();
   const todayISO = useMemo(() => getLocalTodayISO(), []);
 
-  const [tab, setTab] = useState<'daftar' | 'satuan' | 'massal'>(() =>
+  const [tab, setTab] = useState<'daftar' | 'satuan' | 'massal' | 'tunggakan'>(() =>
     preselectedConcessionStudentId && isAdmin ? 'satuan' : 'daftar'
   );
 
@@ -4530,17 +4526,37 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         }
         const disc =
           conType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), b.latestAmount)
-            : Math.min(clampedVal, b.latestAmount);
-        return {...b, concessionAmount: disc};
+            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
+            : Math.min(clampedVal, Math.max(b.latestAmount - b.paidAmount, 0));
+        const nextNet = Math.max(b.latestAmount - disc, 0);
+        return {
+          ...b,
+          concessionAmount: disc,
+          status: computeBillStatusAfterPayment(nextNet, b.paidAmount, b.status),
+        };
       });
+
+      const billLabel = chosenTarget.label.replace(/\s*\((Bulanan|Nonbulanan|Tagihan Satuan).*$/, '').trim();
+      const valDesc = conType === 'persentase' ? `${clampedVal}%` : formatIDR(clampedVal);
 
       return {
         ...prev,
         concessions: nextConcessions,
         bills: nextBills,
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'TAMBAH_KERINGANAN_SATUAN',
+            entityTable: 'concession_rules',
+            summary: `Menambahkan keringanan satuan "${billLabel}" (${valDesc}) untuk ${selectedStudent.fullName} (${selectedStudent.nis}). Alasan: ${notes.trim()}`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
       };
-    }, 'Keringanan satuan berhasil disimpan dan diterapkan sesuai masa berlaku.');
+    }, 'Keringanan satuan berhasil disimpan dan dicatat di Riwayat Audit.');
 
     setStudentId('');
     setTargetKey('');
@@ -4644,17 +4660,36 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         }
         const disc =
           bulkType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), b.latestAmount)
-            : Math.min(clampedVal, b.latestAmount);
-        return {...b, concessionAmount: disc};
+            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
+            : Math.min(clampedVal, Math.max(b.latestAmount - b.paidAmount, 0));
+        const nextNet = Math.max(b.latestAmount - disc, 0);
+        return {
+          ...b,
+          concessionAmount: disc,
+          status: computeBillStatusAfterPayment(nextNet, b.paidAmount, b.status),
+        };
       });
+
+      const valDesc = bulkType === 'persentase' ? `${clampedVal}%` : formatIDR(clampedVal);
 
       return {
         ...prev,
         concessions: [...created, ...nextExisting],
         bills: nextBills,
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: 'TAMBAH_KERINGANAN_MASSAL',
+            entityTable: 'concession_rules',
+            summary: `Menerapkan keringanan massal "${billNameClean}" (${valDesc}) ke ${bulkFinalStudents.length} santri. Alasan: ${bulkNotes.trim()}`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
       };
-    }, `Keringanan massal berhasil diterapkan ke ${bulkFinalStudents.length} santri.`);
+    }, `Keringanan massal berhasil diterapkan ke ${bulkFinalStudents.length} santri dan dicatat di Riwayat Audit.`);
 
     setBulkClassIds([]);
     setBulkRoomIds([]);
@@ -4694,14 +4729,24 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       });
 
       const nextBills = prev.bills.map((b) => {
-        if (b.studentId !== target.studentId || b.status === 'lunas' || b.status === 'batal') {
+        if (b.studentId !== target.studentId || b.status === 'batal') {
           return b;
         }
         const matchExactBill = target.targetBillId && b.id === target.targetBillId;
         const matchMonthly = target.monthlyRuleId && b.monthlyRuleId === target.monthlyRuleId;
         const matchCatalog = target.catalogId && b.catalogId === target.catalogId;
         if (!matchExactBill && !matchMonthly && !matchCatalog) return b;
-        if (!nextActive) return {...b, concessionAmount: 0};
+        // Lindungi tagihan yang sudah lunas karena pembayaran kas (kecuali saat membebaskan/mematikan tagihan hasil keringanan)
+        if (b.status === 'lunas' && b.paidAmount >= Math.max(b.latestAmount - b.concessionAmount, 0) && b.concessionAmount === 0) {
+          return b;
+        }
+        if (!nextActive) {
+          return {
+            ...b,
+            concessionAmount: 0,
+            status: computeBillStatusAfterPayment(b.latestAmount, b.paidAmount, 'belum_lunas'),
+          };
+        }
         if (
           matchMonthly &&
           !doesConcessionApplyToPeriod({
@@ -4714,17 +4759,34 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         }
         const disc =
           target.concessionType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (target.value / 100)), b.latestAmount)
-            : Math.min(target.value, b.latestAmount);
-        return {...b, concessionAmount: disc};
+            ? Math.min(Math.round(b.latestAmount * (target.value / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
+            : Math.min(target.value, Math.max(b.latestAmount - b.paidAmount, 0));
+        const nextNet = Math.max(b.latestAmount - disc, 0);
+        return {
+          ...b,
+          concessionAmount: disc,
+          status: computeBillStatusAfterPayment(nextNet, b.paidAmount, 'belum_lunas'),
+        };
       });
 
       return {
         ...prev,
         concessions: nextConcessions,
         bills: nextBills,
+        auditLogs: [
+          {
+            id: makeId('au'),
+            actorName: user.fullName,
+            actorRole: user.role,
+            action: nextActive ? 'AKTIFKAN_KERINGANAN' : 'NONAKTIFKAN_KERINGANAN',
+            entityTable: 'concession_rules',
+            summary: `${nextActive ? 'Mengaktifkan kembali' : 'Menonaktifkan'} keringanan "${target.billName}" untuk ${target.targetLabel}`,
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.auditLogs,
+        ],
       };
-    }, nextActive ? `Keringanan "${target.billName}" diaktifkan.` : `Keringanan "${target.billName}" dihentikan.`);
+    }, nextActive ? `Keringanan "${target.billName}" diaktifkan & dicatat.` : `Keringanan "${target.billName}" dihentikan & dicatat.`);
   };
 
   const filteredConcessions = useMemo(() => {
@@ -4750,7 +4812,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   }, [state.concessions, tableSearch, tableStatusFilter, tableCategoryFilter, tableSourceFilter, studentMap]);
 
   const submenuOptions = useMemo(() => {
-    const list: {id: 'daftar' | 'satuan' | 'massal'; label: string; description: string; icon: React.ReactNode; badge?: number}[] = [
+    const list: {id: 'daftar' | 'satuan' | 'massal' | 'tunggakan'; label: string; description: string; icon: React.ReactNode; badge?: number}[] = [
       {
         id: 'daftar',
         label: 'Daftar Keringanan',
@@ -4761,6 +4823,12 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     ];
     if (isAdmin) {
       list.push(
+        {
+          id: 'tunggakan',
+          label: 'Tunggakan / Pembebasan',
+          description: 'Bebaskan penuh atau potong sebagian tagihan lewat',
+          icon: <HandHeart className="h-4 w-4" />,
+        },
         {
           id: 'satuan',
           label: 'Keringanan Satuan',
@@ -4795,7 +4863,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     <AppPageShell
       icon={<Percent className="h-6 w-6" />}
       title="Potongan dan Keringanan"
-      description="Tetapkan keringanan biaya satuan maupun massal per santri dan jenis tagihan. Tidak ada tombol hapus; gunakan saklar ON/OFF agar riwayat tetap utuh."
+      description="Kelola potongan rutin, pembebasan tunggakan, dan riwayat keringanan (gunakan saklar ON/OFF)."
       stats={[
         {
           label: 'Aturan Aktif',
@@ -4894,6 +4962,16 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         ) : undefined
       }
     >
+      {tab === 'tunggakan' && isAdmin && (
+        <TunggakanPembebasanPanel
+          state={state}
+          user={user}
+          onUpdate={onUpdate}
+          onInspectStudent={(s) => setDetailStudent(s)}
+          onDone={() => setTab('daftar')}
+        />
+      )}
+
       {tab === 'satuan' && isAdmin && (
         <form onSubmit={addConcession} className="bento-card p-5 space-y-4 animate-fade-rise" noValidate>
           <div>
@@ -4993,12 +5071,10 @@ export const KeringananPage: React.FC<ModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/60 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
-              <Info className="h-4 w-4 text-[var(--accent-plum)] shrink-0 mt-0.5" />
-              <span>
-                <strong>Persentase (%)</strong> dihitung otomatis mengikuti tarif tagihan terbaru jika ada kenaikan/penurunan. <strong>Nominal Tetap (Rp)</strong> selalu memotong sebesar rupiah yang sama meskipun tarif berubah.
-              </span>
-            </div>
+            <CompactInfoNote
+              summary="Persentase (%) mengikuti tarif terbaru; Nominal Tetap (Rp) memotong angka tetap."
+              detail="Jika nominal tagihan berubah di kemudian hari, potongan persentase otomatis ikut menyesuaikan sementara potongan rupiah tetap sama."
+            />
 
             {singlePreview && (
               <div className="rounded-2xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint-soft)]/50 p-3.5 grid grid-cols-3 gap-2 text-center text-xs">
@@ -6363,9 +6439,9 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[var(--text-muted)]">
-                              Jatuh tempo {b.dueDate} · Sisa {formatIDR(rem)}
-                              {isBillOverdue(b) ? ' · Tunggakan' : ''}
+                            <div className="text-[11px] text-[var(--text-muted)] flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <span>Jatuh tempo {b.dueDate} · Sisa {formatIDR(rem)}</span>
+                              <BillStatusBadge bill={b} compact />
                             </div>
                           </button>
                           <input
