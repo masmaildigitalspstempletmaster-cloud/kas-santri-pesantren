@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Banknote,
   Bell,
+  Building2,
   CheckCircle2,
   DatabaseBackup,
   Download,
@@ -13,11 +14,13 @@ import {
   FileSpreadsheet,
   Filter,
   History,
+  Image,
   ImagePlus,
   Lock,
   LogOut,
   Palette,
   Printer,
+  Quote,
   RefreshCw,
   RotateCcw,
   Scale,
@@ -70,6 +73,7 @@ import {StudentSearchSelector} from './StudentSearchSelector';
 import {FloatingActionButton} from './ReusableFab';
 import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
 import {StorageCapacityCard} from './StorageCapacityCard';
+import {ScrollSpySubmenuBar} from './ScrollSpySubmenuBar';
 import {getImageObjectPositionClass} from '../lib/storageMetrics';
 
 interface ModuleProps {
@@ -283,9 +287,51 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         <PageFilterBar
           searchValue={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Cari santri, NIS, alasan, referensi, petugas..."
+          searchPlaceholder="Cari santri, NIS, alasan, petugas..."
           showReset={hasFilter}
           onReset={resetFilters}
+          advancedFilterTitle="Filter Deposit"
+          advancedFilterCount={
+            (txTypeFilter !== 'all' ? 1 : 0) +
+            (methodFilter !== 'all' ? 1 : 0) +
+            (actorFilter !== 'all' ? 1 : 0) +
+            (startDate ? 1 : 0) +
+            (endDate ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <Field label="Jenis Mutasi">
+                <select value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value as typeof txTypeFilter)} className="input-pill">
+                  <option value="all">Semua Mutasi</option>
+                  <option value="tambah">Penambahan</option>
+                  <option value="pakai">Pemakaian</option>
+                  <option value="pengembalian">Pengembalian</option>
+                  <option value="koreksi">Koreksi</option>
+                </select>
+              </Field>
+              <Field label="Metode">
+                <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
+                  <option value="all">Semua</option>
+                  <option value="tunai">Tunai</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+              </Field>
+              <Field label="Petugas">
+                <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} className="input-pill">
+                  <option value="all">Semua</option>
+                  {actorOptions.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
         >
           <CompactFilterSelect
             ariaLabel="Filter kelompok santri deposit"
@@ -294,95 +340,85 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
             options={[
               {id: 'all', label: 'Semua Santri'},
               {id: 'berdeposit', label: 'Saldo > 0'},
-              {id: 'arsip_berdeposit', label: `Arsip Berdeposit (${archivedWithDeposit.length})`},
-            ]}
-          />
-          <CompactFilterSelect
-            ariaLabel="Filter jenis mutasi deposit"
-            value={txTypeFilter}
-            onChange={setTxTypeFilter}
-            options={[
-              {id: 'all', label: 'Semua Mutasi'},
-              {id: 'tambah', label: 'Penambahan'},
-              {id: 'pakai', label: 'Pemakaian'},
-              {id: 'pengembalian', label: 'Pengembalian'},
-              {id: 'koreksi', label: 'Koreksi'},
-            ]}
-          />
-          <CompactFilterSelect
-            ariaLabel="Filter metode pengembalian"
-            value={methodFilter}
-            onChange={setMethodFilter}
-            options={[
-              {id: 'all', label: 'Semua Metode'},
-              {id: 'tunai', label: 'Tunai'},
-              {id: 'transfer', label: 'Transfer'},
+              {id: 'arsip_berdeposit', label: `Arsip (${archivedWithDeposit.length})`},
             ]}
           />
         </PageFilterBar>
       }
-    >
-      {/* Filter lengkap Desktop & Tablet */}
-      <div className="bento-card p-3.5 sm:p-4 space-y-3">
-        <div className="hidden md:flex flex-wrap items-center gap-2.5">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari santri, NIS, alasan, referensi, atau petugas..."
-            className="input-pill flex-1 min-w-[220px]"
-          />
-          <SegmentedControl
-            ariaLabel="Filter kelompok saldo santri"
-            size="sm"
-            value={studentScope}
-            onChange={setStudentScope}
-            options={[
-              {id: 'all', label: 'Semua'},
-              {id: 'berdeposit', label: 'Saldo > 0'},
-              {id: 'arsip_berdeposit', label: 'Arsip Berdeposit', badge: archivedWithDeposit.length},
-            ]}
-          />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
-          <Field label="Jenis Mutasi">
-            <select value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value as typeof txTypeFilter)} className="input-pill">
-              <option value="all">Semua Mutasi</option>
-              <option value="tambah">Penambahan</option>
-              <option value="pakai">Pemakaian</option>
-              <option value="pengembalian">Pengembalian</option>
-              <option value="koreksi">Koreksi</option>
-            </select>
-          </Field>
-          <Field label="Metode">
-            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
-              <option value="all">Semua</option>
-              <option value="tunai">Tunai</option>
-              <option value="transfer">Transfer</option>
-            </select>
-          </Field>
-          <Field label="Petugas">
-            <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} className="input-pill">
-              <option value="all">Semua</option>
-              {actorOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Dari Tanggal">
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          <Field label="Sampai Tanggal">
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-        </div>
-        {hasFilter && (
-          <div className="flex justify-end">
-            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
-              Reset Filter
-            </MagneticButton>
+      desktopFilterBar={
+        <PageFilterBar
+          inlineDesktop
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari santri, NIS, alasan, referensi, atau petugas..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+          advancedFilterTitle="Filter Lanjutan Deposit"
+          advancedFilterCount={
+            (actorFilter !== 'all' ? 1 : 0) + (startDate ? 1 : 0) + (endDate ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <Field label="Petugas">
+                <select value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} className="input-pill">
+                  <option value="all">Semua</option>
+                  {actorOptions.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-[155px]">
+              <CompactFilterSelect
+                ariaLabel="Filter kelompok santri deposit"
+                value={studentScope}
+                onChange={setStudentScope}
+                options={[
+                  {id: 'all', label: 'Semua Santri'},
+                  {id: 'berdeposit', label: 'Saldo > 0'},
+                  {id: 'arsip_berdeposit', label: `Arsip (${archivedWithDeposit.length})`},
+                ]}
+              />
+            </div>
+            <div className="w-[140px]">
+              <CompactFilterSelect
+                ariaLabel="Filter jenis mutasi deposit"
+                value={txTypeFilter}
+                onChange={setTxTypeFilter}
+                options={[
+                  {id: 'all', label: 'Semua Mutasi'},
+                  {id: 'tambah', label: 'Penambahan'},
+                  {id: 'pakai', label: 'Pemakaian'},
+                  {id: 'pengembalian', label: 'Pengembalian'},
+                  {id: 'koreksi', label: 'Koreksi'},
+                ]}
+              />
+            </div>
+            <div className="w-[130px]">
+              <CompactFilterSelect
+                ariaLabel="Filter metode pengembalian"
+                value={methodFilter}
+                onChange={setMethodFilter}
+                options={[
+                  {id: 'all', label: 'Semua Metode'},
+                  {id: 'tunai', label: 'Tunai'},
+                  {id: 'transfer', label: 'Transfer'},
+                ]}
+              />
+            </div>
           </div>
-        )}
-      </div>
+        </PageFilterBar>
+      }
+    >
 
       {/* Ringkasan kartu cepat santri arsip berdeposit jika dipilih */}
       {studentScope === 'arsip_berdeposit' && archivedWithDeposit.length > 0 && (
@@ -931,9 +967,41 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
         <PageFilterBar
           searchValue={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Cari kategori, keterangan, atau petugas..."
+          searchPlaceholder="Cari kategori, keterangan, petugas..."
           showReset={hasFilter}
           onReset={resetFilters}
+          advancedFilterTitle="Filter Kas"
+          advancedFilterCount={
+            (methodFilter !== 'all' ? 1 : 0) +
+            (statusFilter !== 'all' ? 1 : 0) +
+            (startDate ? 1 : 0) +
+            (endDate ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <Field label="Metode">
+                <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
+                  <option value="all">Semua Metode</option>
+                  <option value="tunai">Tunai</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+              </Field>
+              <Field label="Status">
+                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="input-pill">
+                  <option value="all">Semua Status</option>
+                  <option value="sah">Sah</option>
+                  <option value="koreksi">Koreksi</option>
+                  <option value="batal">Batal</option>
+                </select>
+              </Field>
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
         >
           <CompactFilterSelect
             ariaLabel="Filter jenis transaksi"
@@ -945,82 +1013,71 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
               {id: 'pemasukan', label: 'Pemasukan Lain'},
             ]}
           />
-          <CompactFilterSelect
-            ariaLabel="Filter metode transaksi"
-            value={methodFilter}
-            onChange={setMethodFilter}
-            options={[
-              {id: 'all', label: 'Semua Metode'},
-              {id: 'tunai', label: 'Tunai'},
-              {id: 'transfer', label: 'Transfer'},
-            ]}
-          />
-          <CompactFilterSelect
-            ariaLabel="Filter status transaksi"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              {id: 'all', label: 'Semua Status'},
-              {id: 'sah', label: 'Sah'},
-              {id: 'koreksi', label: 'Koreksi'},
-              {id: 'batal', label: 'Batal'},
-            ]}
-          />
+        </PageFilterBar>
+      }
+      desktopFilterBar={
+        <PageFilterBar
+          inlineDesktop
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari kategori, keterangan, atau nama petugas..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+          advancedFilterTitle="Filter Tanggal"
+          advancedFilterCount={(startDate ? 1 : 0) + (endDate ? 1 : 0)}
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-[145px]">
+              <CompactFilterSelect
+                ariaLabel="Filter jenis transaksi"
+                value={kindFilter}
+                onChange={setKindFilter}
+                options={[
+                  {id: 'all', label: 'Semua Jenis'},
+                  {id: 'pengeluaran', label: 'Pengeluaran'},
+                  {id: 'pemasukan', label: 'Pemasukan Lain'},
+                ]}
+              />
+            </div>
+            <div className="w-[135px]">
+              <CompactFilterSelect
+                ariaLabel="Filter metode transaksi"
+                value={methodFilter}
+                onChange={setMethodFilter}
+                options={[
+                  {id: 'all', label: 'Semua Metode'},
+                  {id: 'tunai', label: 'Tunai'},
+                  {id: 'transfer', label: 'Transfer'},
+                ]}
+              />
+            </div>
+            <div className="w-[130px]">
+              <CompactFilterSelect
+                ariaLabel="Filter status transaksi"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  {id: 'all', label: 'Semua Status'},
+                  {id: 'sah', label: 'Sah'},
+                  {id: 'koreksi', label: 'Koreksi'},
+                  {id: 'batal', label: 'Batal'},
+                ]}
+              />
+            </div>
+          </div>
         </PageFilterBar>
       }
     >
-      {/* Filter gabungan Desktop & Tablet */}
-      <div className="bento-card p-3.5 sm:p-4 space-y-3">
-        <div className="hidden md:flex flex-wrap items-center gap-2.5">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari kategori, keterangan, atau nama petugas..."
-            className="input-pill flex-1 min-w-[220px]"
-          />
-          <SegmentedControl
-            ariaLabel="Filter jenis catatan kas"
-            size="sm"
-            value={kindFilter}
-            onChange={setKindFilter}
-            options={[
-              {id: 'all', label: 'Semua'},
-              {id: 'pengeluaran', label: 'Pengeluaran'},
-              {id: 'pemasukan', label: 'Pemasukan'},
-            ]}
-          />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
-          <Field label="Metode">
-            <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as typeof methodFilter)} className="input-pill">
-              <option value="all">Semua Metode</option>
-              <option value="tunai">Tunai</option>
-              <option value="transfer">Transfer</option>
-            </select>
-          </Field>
-          <Field label="Status">
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)} className="input-pill">
-              <option value="all">Semua Status</option>
-              <option value="sah">Sah</option>
-              <option value="koreksi">Koreksi</option>
-              <option value="batal">Batal</option>
-            </select>
-          </Field>
-          <Field label="Dari Tanggal">
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          <Field label="Sampai Tanggal">
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-        </div>
-        {hasFilter && (
-          <div className="flex justify-end">
-            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
-              Reset Filter
-            </MagneticButton>
-          </div>
-        )}
-      </div>
 
       {/* Daftar Kronologis Gabungan */}
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
@@ -1656,91 +1713,93 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
         </div>
       }
       mobileFilterBar={
-        <div className="space-y-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {([
-              {id: 'semua', label: 'Semua'},
-              {id: 'hari_ini', label: 'Hari Ini'},
-              {id: '7_hari', label: '7 Hari'},
-              {id: 'bulan_ini', label: 'Bulan Ini'},
-              {id: 'tahun_ini', label: 'Tahun Ini'},
-            ] as const).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className="submenu-trigger-reset shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 h-8 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer"
-              >
-                {p.label}
-              </button>
-            ))}
-            {activeFilterCount > 0 && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="submenu-trigger-reset shrink-0 inline-flex items-center gap-1 rounded-xl bg-[var(--accent-danger-soft)] px-2.5 h-8 text-[11px] font-semibold text-[var(--accent-danger)] cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" /> Reset
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
-            <div className="shrink-0 min-w-[148px] flex">
-              <CompactFilterSelect
-                ariaLabel="Jenis Laporan"
-                value={reportType}
-                onChange={(v) => setReportType(v)}
-                activeWhen={() => false}
-                options={REPORT_TYPE_OPTIONS}
-              />
+        <PageFilterBar
+          showReset={activeFilterCount > 0}
+          onReset={resetFilters}
+          advancedFilterTitle="Filter Laporan"
+          advancedFilterCount={
+            (startDate ? 1 : 0) + (endDate ? 1 : 0) + (studentFilter ? 1 : 0) + (officerFilter ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="space-y-3 text-xs">
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  {id: 'semua', label: 'Semua'},
+                  {id: 'hari_ini', label: 'Hari Ini'},
+                  {id: '7_hari', label: '7 Hari'},
+                  {id: 'bulan_ini', label: 'Bulan Ini'},
+                  {id: 'tahun_ini', label: 'Tahun Ini'},
+                ] as const).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => applyPreset(p.id)}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] cursor-pointer hover:border-[var(--border-strong)]"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field label="Tanggal Awal">
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="input-pill font-mono"
+                  />
+                </Field>
+                <Field label="Tanggal Akhir">
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="input-pill font-mono"
+                  />
+                </Field>
+                {!(reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran') && (
+                  <Field label="Nama Santri">
+                    <select
+                      value={studentFilter}
+                      onChange={(e) => setStudentFilter(e.target.value)}
+                      className="input-pill"
+                    >
+                      <option value="">Semua Santri</option>
+                      {state.students.map((s) => (
+                        <option key={s.id} value={s.id}>{s.fullName} ({s.nis})</option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+                {reportType !== 'tunggakan' && (
+                  <Field label="Petugas">
+                    <select
+                      value={officerFilter}
+                      onChange={(e) => setOfficerFilter(e.target.value)}
+                      className="input-pill"
+                    >
+                      <option value="">Semua Petugas</option>
+                      {officerOptions.map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+              </div>
             </div>
-            <input
-              type="date"
-              aria-label="Tanggal Awal"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
-            />
-            <input
-              type="date"
-              aria-label="Tanggal Akhir"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2.5 font-mono text-[11px] text-[var(--text-primary)]"
-            />
-            {!(reportType === 'pemasukan' || reportType === 'pengeluaran' || reportType === 'setoran') && (
-              <div className="shrink-0 min-w-[140px] flex">
-                <CompactFilterSelect
-                  ariaLabel="Filter Nama Santri"
-                  value={studentFilter}
-                  onChange={setStudentFilter}
-                  activeWhen={(v) => Boolean(v)}
-                  options={[
-                    {id: '', label: 'Semua Santri'},
-                    ...state.students.map((s) => ({id: s.id, label: `${s.fullName} (${s.nis})`})),
-                  ]}
-                />
-              </div>
-            )}
-            {reportType !== 'tunggakan' && (
-              <div className="shrink-0 min-w-[140px] flex">
-                <CompactFilterSelect
-                  ariaLabel="Filter Petugas"
-                  value={officerFilter}
-                  onChange={setOfficerFilter}
-                  activeWhen={(v) => Boolean(v)}
-                  options={[
-                    {id: '', label: 'Semua Petugas'},
-                    ...officerOptions.map((name) => ({id: name, label: name})),
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-        </div>
+          }
+        >
+          <CompactFilterSelect
+            ariaLabel="Jenis Laporan"
+            value={reportType}
+            onChange={(v) => setReportType(v)}
+            activeWhen={() => false}
+            options={REPORT_TYPE_OPTIONS}
+          />
+        </PageFilterBar>
       }
       desktopFilterBar={
-        <div className="bento-card p-5 space-y-4 no-print">
+        <div className="layer-filter rounded-2xl p-4 space-y-3 no-print">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-display font-bold text-[var(--text-primary)]">
               <Filter className="h-4 w-4 text-[var(--accent-primary)]" />
@@ -2189,6 +2248,7 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
       icon={<DatabaseBackup className="h-6 w-6" />}
       title="Backup & Arsip Data"
       description="Simpan cadangan data secara berkala dan lakukan pengarsipan terkendali dengan persetujuan berjenjang."
+      lockedScroll={false}
       stats={[
         {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
         {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
@@ -2208,54 +2268,125 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
         )
       }
     >
-      <StorageCapacityCard state={state} user={user} onUpdate={onUpdate} />
+      <ScrollSpySubmenuBar
+        ariaLabel="Navigasi bagian Backup & Arsip"
+        sections={[
+          {id: 'bk-kapasitas', label: 'Kapasitas & Keamanan', icon: <DatabaseBackup />},
+          {id: 'bk-riwayat', label: 'Riwayat Backup', icon: <History />},
+          {id: 'bk-reset', label: 'Reset Aplikasi', icon: <ShieldAlert />},
+          {id: 'bk-arsip', label: 'Arsip Baca-Saja', icon: <Archive />},
+        ]}
+      />
 
-      {user.role === 'admin' && (
-        <form onSubmit={requestReset} className="bento-card p-5 space-y-3">
-          <div className="flex items-center gap-2 text-[var(--accent-danger)]">
-            <ShieldAlert className="h-5 w-5" />
-            <h2 className="font-display text-base font-bold">Ajukan Reset Aplikasi (Batas 24 Jam)</h2>
+      <div id="bk-kapasitas" className="scroll-mt-36">
+        <StorageCapacityCard state={state} user={user} onUpdate={onUpdate} />
+      </div>
+
+      <div id="bk-riwayat" className="bento-card p-5 space-y-3 scroll-mt-36">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-[var(--accent-mint)]" />
+            <h2 className="font-display text-base font-bold">Riwayat Backup JSON</h2>
           </div>
-          <Field label="Alasan Reset & Periode Arsip">
-            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: Tutup buku akhir tahun ajaran 2026/2027" className="input-pill" required />
-          </Field>
-          <MagneticButton type="submit" variant="danger" size="sm" disabled={verifiedBackups.length === 0}>
-            <RefreshCw className="h-4 w-4" /> Ajukan Permintaan Reset
-          </MagneticButton>
-        </form>
-      )}
-
-      {state.resetRequests.map((r) => {
-        const pimCount = r.approvals.filter((a) => a.approverRole === 'pimpinan').length;
-        const petCount = new Set(r.approvals.filter((a) => a.approverRole === 'petugas').map((a) => a.approverId)).size;
-        const alreadyApproved = r.approvals.some((a) => a.approverId === user.id);
-        return (
-          <div key={r.id} className="bento-card p-5 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-display text-sm font-bold">{r.reason}</div>
-              <span className="font-mono font-semibold uppercase text-[var(--accent-amber)]">{r.status.replace('_', ' ')}</span>
-            </div>
-            <p className="text-[var(--text-muted)]">{r.scopeSummary}</p>
-            <div className="font-mono text-[var(--text-secondary)]">
-              Persetujuan: Pimpinan {pimCount}/1 · Petugas Berbeda {petCount}/2 · Kedaluwarsa {formatDateWIB(r.expiresAt, true)}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {(user.role === 'pimpinan' || user.role === 'petugas') && r.status === 'menunggu_persetujuan' && !alreadyApproved && (
-                <MagneticButton size="sm" variant="danger" onClick={() => approveReset(r.id)}>
-                  Konfirmasi Reset Aplikasi
-                </MagneticButton>
-              )}
-              {user.role === 'admin' && r.status === 'siap_eksekusi' && (
-                <MagneticButton size="sm" variant="danger" onClick={() => executeReset(r.id)}>
-                  Konfirmasi Eksekusi Akhir Reset
-                </MagneticButton>
-              )}
-            </div>
+          <span className="font-mono text-[11px] text-[var(--text-muted)]">
+            {state.backups.length} cadangan
+          </span>
+        </div>
+        {state.backups.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            Belum ada backup JSON tercatat. Klik tombol Buat Backup JSON di atas untuk membuat cadangan penuh.
+          </p>
+        ) : (
+          <div className="app-table-wrap rounded-2xl border border-[var(--border)]">
+            <table className="app-table">
+              <thead>
+                <tr>
+                  <th className="py-2.5 px-3.5 font-semibold">Nama Backup</th>
+                  <th className="py-2.5 px-3.5 font-semibold hidden sm:table-cell">Checksum</th>
+                  <th className="py-2.5 px-3.5 font-semibold hidden md:table-cell">Oleh</th>
+                  <th className="py-2.5 px-3.5 font-semibold text-right">Tanggal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.backups.map((b) => (
+                  <tr key={b.id} className="text-xs">
+                    <td className="py-2.5 px-3.5">
+                      <div className="font-semibold text-[var(--text-primary)]">{b.label}</div>
+                      {b.verified && (
+                        <span className="text-[10px] font-semibold text-[var(--accent-mint)]">Terverifikasi</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3.5 hidden sm:table-cell font-mono text-[11px] text-[var(--text-muted)]">
+                      {b.checksum}
+                    </td>
+                    <td className="py-2.5 px-3.5 hidden md:table-cell text-[var(--text-secondary)]">
+                      {b.createdByName}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-mono text-[11px] text-[var(--text-muted)] whitespace-nowrap">
+                      {formatDateWIB(b.createdAt, true)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        );
-      })}
+        )}
+      </div>
 
-      <div className="bento-card p-5 space-y-2">
+      <div id="bk-reset" className="space-y-4 scroll-mt-36">
+        {user.role === 'admin' && (
+          <form onSubmit={requestReset} className="bento-card p-5 space-y-3">
+            <div className="flex items-center gap-2 text-[var(--accent-danger)]">
+              <ShieldAlert className="h-5 w-5" />
+              <h2 className="font-display text-base font-bold">Ajukan Reset Aplikasi (Batas 24 Jam)</h2>
+            </div>
+            <Field label="Alasan Reset & Periode Arsip">
+              <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Contoh: Tutup buku akhir tahun ajaran 2026/2027" className="input-pill" required />
+            </Field>
+            <MagneticButton type="submit" variant="danger" size="sm" disabled={verifiedBackups.length === 0}>
+              <RefreshCw className="h-4 w-4" /> Ajukan Permintaan Reset
+            </MagneticButton>
+          </form>
+        )}
+
+        {state.resetRequests.length === 0 && user.role !== 'admin' && (
+          <div className="bento-card p-5 text-xs text-[var(--text-muted)]">
+            Belum ada permintaan reset aplikasi yang aktif.
+          </div>
+        )}
+
+        {state.resetRequests.map((r) => {
+          const pimCount = r.approvals.filter((a) => a.approverRole === 'pimpinan').length;
+          const petCount = new Set(r.approvals.filter((a) => a.approverRole === 'petugas').map((a) => a.approverId)).size;
+          const alreadyApproved = r.approvals.some((a) => a.approverId === user.id);
+          return (
+            <div key={r.id} className="bento-card p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-display text-sm font-bold">{r.reason}</div>
+                <span className="font-mono font-semibold uppercase text-[var(--accent-amber)]">{r.status.replace('_', ' ')}</span>
+              </div>
+              <p className="text-[var(--text-muted)]">{r.scopeSummary}</p>
+              <div className="font-mono text-[var(--text-secondary)]">
+                Persetujuan: Pimpinan {pimCount}/1 · Petugas Berbeda {petCount}/2 · Kedaluwarsa {formatDateWIB(r.expiresAt, true)}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(user.role === 'pimpinan' || user.role === 'petugas') && r.status === 'menunggu_persetujuan' && !alreadyApproved && (
+                  <MagneticButton size="sm" variant="danger" onClick={() => approveReset(r.id)}>
+                    Konfirmasi Reset Aplikasi
+                  </MagneticButton>
+                )}
+                {user.role === 'admin' && r.status === 'siap_eksekusi' && (
+                  <MagneticButton size="sm" variant="danger" onClick={() => executeReset(r.id)}>
+                    Konfirmasi Eksekusi Akhir Reset
+                  </MagneticButton>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div id="bk-arsip" className="bento-card p-5 space-y-2 scroll-mt-36">
         <div className="flex items-center gap-2">
           <Archive className="h-4 w-4 text-[var(--accent-plum)]" />
           <h3 className="font-display text-sm font-bold">Arsip Keuangan Baca-Saja</h3>
@@ -2285,6 +2416,11 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
    ========================================================================== */
 export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const {notify, beginSaving, endSaving} = useActionFeedback();
+  const [formOpen, setFormOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRole>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'nonaktif'>('all');
+
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -2294,6 +2430,28 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.users.filter((u) => {
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (statusFilter === 'aktif' && !u.isActive) return false;
+      if (statusFilter === 'nonaktif' && u.isActive) return false;
+      if (!q) return true;
+      return (
+        u.fullName.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+      );
+    });
+  }, [state.users, search, roleFilter, statusFilter]);
+
+  const hasFilter = Boolean(search.trim() || roleFilter !== 'all' || statusFilter !== 'all');
+  const resetFilters = () => {
+    setSearch('');
+    setRoleFilter('all');
+    setStatusFilter('all');
+  };
 
   const addUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2336,6 +2494,7 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
         setUsername('');
         setEmail('');
         setPassword('');
+        setFormOpen(false);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Gagal membuat akun baru.';
         setFormError(msg);
@@ -2369,13 +2528,14 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
     setUsername('');
     setEmail('');
     setPassword('');
+    setFormOpen(false);
   };
 
   return (
     <AppPageShell
       icon={<Users className="h-6 w-6" />}
       title="Pengguna & Hak Akses"
-      description="Kelola akun dan peran petugas. Setiap pengguna baru wajib memperbarui kata sandi saat pertama kali masuk."
+      description="Kelola akun dan peran petugas. Gunakan tombol + di kanan bawah untuk menambah akun baru."
       stats={[
         {label: 'Total Pengguna', value: state.users.length, icon: <Users className="h-4 w-4" />},
         {
@@ -2391,26 +2551,247 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
           icon: <UserCheck className="h-4 w-4" />,
         },
       ]}
-    >
-      {user.role === 'admin' && (
-        <form onSubmit={addUser} className="bento-card p-5 space-y-3">
-          {formError && (
-            <div className="rounded-xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-3.5 py-2.5 text-xs text-[var(--accent-danger)]">
-              {formError}
+      mobileFilterBar={
+        <PageFilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari nama, username, atau email..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+          advancedFilterTitle="Filter Status Pengguna"
+          advancedFilterCount={statusFilter !== 'all' ? 1 : 0}
+          advancedFilters={
+            <Field label="Status Akun">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+                className="input-pill"
+              >
+                <option value="all">Semua Status</option>
+                <option value="aktif">Aktif</option>
+                <option value="nonaktif">Nonaktif</option>
+              </select>
+            </Field>
+          }
+        >
+          <CompactFilterSelect
+            ariaLabel="Filter peran pengguna"
+            value={roleFilter}
+            onChange={setRoleFilter}
+            options={[
+              {id: 'all', label: 'Semua Peran'},
+              {id: 'admin', label: 'Admin'},
+              {id: 'petugas', label: 'Petugas'},
+              {id: 'pimpinan', label: 'Pimpinan'},
+            ]}
+          />
+        </PageFilterBar>
+      }
+      desktopFilterBar={
+        <PageFilterBar
+          inlineDesktop
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari nama lengkap, username, atau email pengguna..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-[145px]">
+              <CompactFilterSelect
+                ariaLabel="Filter peran pengguna"
+                value={roleFilter}
+                onChange={setRoleFilter}
+                options={[
+                  {id: 'all', label: 'Semua Peran'},
+                  {id: 'admin', label: 'Admin'},
+                  {id: 'petugas', label: 'Petugas'},
+                  {id: 'pimpinan', label: 'Pimpinan'},
+                ]}
+              />
             </div>
-          )}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSupabaseConfigured ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3 items-end`}>
-            <Field label="Nama Lengkap">
-              <input value={name} onChange={(e) => setName(e.target.value)} className="input-pill" required />
-            </Field>
-            <Field label="Username">
-              <input value={username} onChange={(e) => setUsername(e.target.value)} className="input-pill font-mono" required />
-            </Field>
-            <Field label={isSupabaseConfigured ? 'Email Login (Wajib)' : 'Email'}>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-pill" required={isSupabaseConfigured} />
-            </Field>
+            <div className="w-[140px]">
+              <CompactFilterSelect
+                ariaLabel="Filter status pengguna"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  {id: 'all', label: 'Semua Status'},
+                  {id: 'aktif', label: 'Aktif'},
+                  {id: 'nonaktif', label: 'Nonaktif'},
+                ]}
+              />
+            </div>
+          </div>
+        </PageFilterBar>
+      }
+    >
+      <div className="bento-card app-table-wrap">
+        <table className="app-table">
+          <thead>
+            <tr>
+              <th className="py-3 px-4 font-semibold">Pengguna</th>
+              <th className="py-3 px-4 font-semibold hidden md:table-cell">Email</th>
+              <th className="py-3 px-4 font-semibold">Peran</th>
+              <th className="py-3 px-4 font-semibold">Status</th>
+              {user.role === 'admin' && (
+                <th className="py-3 px-4 font-semibold text-right">Pengaturan Akses</th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {filteredUsers.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={user.role === 'admin' ? 5 : 4}
+                  className="py-10 px-4 text-center text-xs text-[var(--text-muted)]"
+                >
+                  Tidak ada pengguna yang sesuai filter.
+                </td>
+              </tr>
+            ) : (
+              filteredUsers.map((u) => (
+                <tr
+                  key={u.id}
+                  onClick={() =>
+                    setDetailRow({
+                      title: u.fullName,
+                      subtitle: `${u.username} · ${u.role}`,
+                      badge: u.isActive ? 'Aktif' : 'Nonaktif',
+                      badgeTone: u.isActive ? 'mint' : 'danger',
+                      fields: [
+                        {label: 'Nama Lengkap', value: u.fullName},
+                        {label: 'Username', value: u.username, mono: true},
+                        {label: 'Email', value: u.email, mono: true},
+                        {label: 'Telepon', value: u.phone ?? '-', mono: true},
+                        {label: 'Peran', value: u.role},
+                        {label: 'Admin Utama', value: u.isFirstAdmin ? 'Ya (Dilindungi permanen)' : 'Tidak'},
+                        {label: 'Status Password', value: u.mustChangePassword ? 'Wajib ganti saat login pertama' : 'Sudah diperbarui', fullWidth: true},
+                      ],
+                    })
+                  }
+                  className="interactive-row cursor-pointer text-xs"
+                >
+                  <td className="py-3 px-4 min-w-[180px]">
+                    <div className="font-semibold text-[var(--text-primary)]">{u.fullName}</div>
+                    <div className="font-mono text-[10.5px] text-[var(--text-muted)]">@{u.username}</div>
+                  </td>
+                  <td className="py-3 px-4 hidden md:table-cell font-mono text-[11px] text-[var(--text-secondary)]">
+                    {u.email}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <span className="capitalize font-semibold text-[var(--accent-plum)]">
+                      {u.role}
+                    </span>
+                    {u.isFirstAdmin && (
+                      <div className="text-[10px] text-[var(--text-muted)]">Utama (Dilindungi)</div>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <span
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        u.isActive
+                          ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                          : 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]'
+                      }`}
+                    >
+                      {u.isActive ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                    {u.mustChangePassword && (
+                      <div className="text-[10px] text-[var(--accent-amber)] mt-0.5">Wajib ganti password</div>
+                    )}
+                  </td>
+                  {user.role === 'admin' && (
+                    <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      {!u.isFirstAdmin && u.id !== user.id ? (
+                        <div className="inline-flex items-center gap-2">
+                          <select
+                            aria-label={`Ubah peran ${u.fullName}`}
+                            value={u.role}
+                            onChange={(e) => {
+                              const nextRole = e.target.value as UserRole;
+                              onUpdate(
+                                (prev) => ({
+                                  ...prev,
+                                  users: prev.users.map((item) =>
+                                    item.id === u.id ? {...item, role: nextRole} : item
+                                  ),
+                                }),
+                                `Peran ${u.fullName} diubah menjadi ${nextRole}.`
+                              );
+                            }}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2 py-1 text-[11px] font-medium capitalize text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer focus:outline-none focus:border-[var(--accent-primary)]"
+                          >
+                            <option value="petugas">Petugas</option>
+                            <option value="admin">Admin</option>
+                            <option value="pimpinan">Pimpinan</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdate(
+                                (prev) => ({
+                                  ...prev,
+                                  users: prev.users.map((item) =>
+                                    item.id === u.id ? {...item, isActive: !item.isActive} : item
+                                  ),
+                                }),
+                                u.isActive ? `Akun ${u.fullName} dinonaktifkan.` : `Akun ${u.fullName} diaktifkan kembali.`
+                              );
+                            }}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
+                          >
+                            {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[10.5px] text-[var(--text-muted)]">—</span>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {user.role === 'admin' && (
+        <BottomSheet
+          open={formOpen}
+          onClose={() => setFormOpen(false)}
+          title="Tambah Pengguna Baru"
+          subtitle="Pengguna baru wajib mengganti kata sandi saat login pertama."
+          isDirty={Boolean(name || username || email || password)}
+        >
+          <form onSubmit={addUser} className="space-y-3.5 text-xs">
+            {formError && (
+              <div className="rounded-xl border border-[var(--accent-danger)]/40 bg-[var(--accent-danger)]/10 px-3.5 py-2.5 text-xs text-[var(--accent-danger)]">
+                {formError}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Nama Lengkap *">
+                <input value={name} onChange={(e) => setName(e.target.value)} className="input-pill" required />
+              </Field>
+              <Field label="Username *">
+                <input value={username} onChange={(e) => setUsername(e.target.value)} className="input-pill font-mono" required />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label={isSupabaseConfigured ? 'Email Login (Wajib) *' : 'Email'}>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-pill" required={isSupabaseConfigured} />
+              </Field>
+              <Field label="Peran *">
+                <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="input-pill">
+                  <option value="petugas">Petugas</option>
+                  <option value="admin">Admin</option>
+                  <option value="pimpinan">Pimpinan</option>
+                </select>
+              </Field>
+            </div>
             {isSupabaseConfigured && (
-              <Field label="Password Sementara">
+              <Field label="Password Sementara (Min. 8 Karakter) *">
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
@@ -2432,105 +2813,32 @@ export const PenggunaPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => 
                 </div>
               </Field>
             )}
-            <Field label="Peran">
-              <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className="input-pill">
-                <option value="petugas">Petugas</option>
-                <option value="admin">Admin</option>
-                <option value="pimpinan">Pimpinan</option>
-              </select>
-            </Field>
-            <AsyncButton type="submit" loading={creating} loadingText="Membuat akun..." variant="primary" className="justify-center h-[42px]">
-              Tambah Akun
-            </AsyncButton>
-          </div>
-          {isSupabaseConfigured && (
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Akun baru langsung didaftarkan ke Supabase Authentication &amp; tabel <code className="font-mono">user_profiles</code> tanpa mengeluarkan sesi Admin Anda.
-            </p>
-          )}
-        </form>
+            {isSupabaseConfigured && (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Akun baru langsung didaftarkan ke Supabase Authentication &amp; tabel <code className="font-mono">user_profiles</code> tanpa mengeluarkan sesi Admin Anda.
+              </p>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <MagneticButton type="button" variant="ghost" onClick={() => setFormOpen(false)}>
+                Batal
+              </MagneticButton>
+              <AsyncButton type="submit" loading={creating} loadingText="Membuat akun..." variant="primary">
+                Tambah Akun
+              </AsyncButton>
+            </div>
+          </form>
+        </BottomSheet>
       )}
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.users.map((u) => (
-          <div
-            key={u.id}
-            onClick={() =>
-              setDetailRow({
-                title: u.fullName,
-                subtitle: `${u.username} · ${u.role}`,
-                badge: u.isActive ? 'Aktif' : 'Nonaktif',
-                badgeTone: u.isActive ? 'mint' : 'danger',
-                fields: [
-                  {label: 'Nama Lengkap', value: u.fullName},
-                  {label: 'Username', value: u.username, mono: true},
-                  {label: 'Email', value: u.email, mono: true},
-                  {label: 'Telepon', value: u.phone ?? '-', mono: true},
-                  {label: 'Peran', value: u.role},
-                  {label: 'Admin Utama', value: u.isFirstAdmin ? 'Ya (Dilindungi permanen)' : 'Tidak'},
-                  {label: 'Status Password', value: u.mustChangePassword ? 'Wajib ganti saat login pertama' : 'Sudah diperbarui', fullWidth: true},
-                ],
-              })
-            }
-            className="interactive-row p-4 flex items-center justify-between gap-3 text-xs"
-          >
-            <div className="min-w-0">
-              <div className="font-semibold text-[var(--text-primary)] truncate">{u.fullName}</div>
-              <div className="font-mono text-[var(--text-muted)] truncate">{u.username} · {u.email}</div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="text-right">
-                <div className="capitalize font-semibold text-[var(--accent-plum)]">
-                  {u.role} {u.isFirstAdmin ? '· Utama (Dilindungi)' : ''}
-                </div>
-                {u.mustChangePassword && <div className="text-[var(--accent-amber)]">Wajib ganti password</div>}
-                {!u.isActive && <div className="text-[var(--accent-danger)] font-semibold">Nonaktif</div>}
-              </div>
-              {user.role === 'admin' && !u.isFirstAdmin && u.id !== user.id && (
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <select
-                    aria-label={`Ubah peran ${u.fullName}`}
-                    value={u.role}
-                    onChange={(e) => {
-                      const nextRole = e.target.value as UserRole;
-                      onUpdate(
-                        (prev) => ({
-                          ...prev,
-                          users: prev.users.map((item) =>
-                            item.id === u.id ? {...item, role: nextRole} : item
-                          ),
-                        }),
-                        `Peran ${u.fullName} diubah menjadi ${nextRole}.`
-                      );
-                    }}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-2 py-1 text-[11px] font-medium capitalize text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer focus:outline-none focus:border-[var(--accent-primary)]"
-                  >
-                    <option value="petugas">Petugas</option>
-                    <option value="admin">Admin</option>
-                    <option value="pimpinan">Pimpinan</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUpdate(
-                        (prev) => ({
-                          ...prev,
-                          users: prev.users.map((item) =>
-                            item.id === u.id ? {...item, isActive: !item.isActive} : item
-                          ),
-                        }),
-                        u.isActive ? `Akun ${u.fullName} dinonaktifkan.` : `Akun ${u.fullName} diaktifkan kembali.`
-                      );
-                    }}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium hover:border-[var(--border-strong)] cursor-pointer"
-                  >
-                    {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+
+      {user.role === 'admin' && (
+        <FloatingActionButton
+          ariaLabel="Tambah Pengguna Baru"
+          onSingleClick={() => {
+            setFormError(null);
+            setFormOpen(true);
+          }}
+        />
+      )}
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </AppPageShell>
@@ -2683,10 +2991,25 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
       icon={<Settings className="h-6 w-6" />}
       title="Pengaturan & Identitas"
       description="Sesuaikan mode tampilan, identitas pesantren, serta foto dan kutipan inspirasi pada halaman utama."
+      lockedScroll={false}
     >
+      <ScrollSpySubmenuBar
+        ariaLabel="Navigasi bagian Pengaturan"
+        sections={
+          user.role === 'admin'
+            ? [
+                {id: 'set-tampilan', label: 'Mode Tampilan', icon: <Palette />},
+                {id: 'set-identitas', label: 'Identitas Pesantren', icon: <Building2 />},
+                {id: 'set-banner-atas', label: 'Banner Atas', icon: <Image />},
+                {id: 'set-banner-bawah', label: 'Foto Bawah', icon: <ImagePlus />},
+                {id: 'set-kutipan', label: 'Kutipan Motivasi', icon: <Quote />},
+              ]
+            : [{id: 'set-tampilan', label: 'Mode Tampilan', icon: <Palette />}]
+        }
+      />
 
       {/* APPEARANCE & AMBIENCE */}
-      <div className="bento-card p-5 space-y-3.5">
+      <div id="set-tampilan" className="bento-card p-5 space-y-3.5 scroll-mt-36">
         <div className="flex items-center gap-2">
           <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
           <div>
@@ -2704,7 +3027,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
       {user.role === 'admin' && (
         <>
           {/* IDENTITAS PESANTREN */}
-          <div className="bento-card p-5 space-y-3">
+          <div id="set-identitas" className="bento-card p-5 space-y-3 scroll-mt-36">
             <h2 className="font-display text-base font-bold">Identitas Pesantren</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <Field label="Nama Pesantren">
@@ -2720,7 +3043,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
           </div>
 
           {/* PENGATURAN FOTO & ROTASI HERO BANNER */}
-          <div className="bento-card p-5 space-y-4">
+          <div id="set-banner-atas" className="bento-card p-5 space-y-4 scroll-mt-36">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold">Motivational Hero Banner</h2>
@@ -2927,7 +3250,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
           </div>
 
           {/* SLOT FOTO BAGIAN BAWAH DASHBOARD */}
-          <div className="bento-card p-5 space-y-4">
+          <div id="set-banner-bawah" className="bento-card p-5 space-y-4 scroll-mt-36">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold">Foto Bagian Bawah Dashboard</h2>
@@ -3086,7 +3409,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
           </div>
 
           {/* KUMPULAN KUTIPAN MOTIVASI */}
-          <div className="bento-card p-5 space-y-3">
+          <div id="set-kutipan" className="bento-card p-5 space-y-3 scroll-mt-36">
             <h2 className="font-display text-base font-bold">Kumpulan Kutipan Motivasi</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <Field label="Teks Motivasi">
@@ -3245,6 +3568,7 @@ export const ProfilPage: React.FC<
       icon={<UserCheck className="h-6 w-6" />}
       title="Profil Saya"
       description="Informasi akun yang sedang aktif pada perangkat ini beserta pilihan mode tampilan pribadi Anda."
+      lockedScroll={false}
     >
       <div className="bento-card p-5 space-y-5 text-sm">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
