@@ -35,6 +35,7 @@ import type {
   AppStateSnapshot,
   HandoverDeposit,
   HeroRotationMode,
+  ImageFocusPosition,
   NavPageId,
   PaymentMethod,
   ThemeMode,
@@ -66,6 +67,8 @@ import {Field} from './StudentsModule';
 import {StudentSearchSelector} from './StudentSearchSelector';
 import {FloatingActionButton} from './ReusableFab';
 import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
+import {StorageCapacityCard} from './StorageCapacityCard';
+import {getImageObjectPositionClass} from '../lib/storageMetrics';
 
 interface ModuleProps {
   state: AppStateSnapshot;
@@ -415,10 +418,10 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         </div>
       )}
 
-      <div className="bento-card overflow-x-auto">
-        <table className="w-full text-left text-xs">
+      <div className="bento-card app-table-wrap">
+        <table className="app-table">
           <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/50 text-[var(--text-muted)]">
+            <tr>
               <th className="py-3 px-4 font-semibold">Santri</th>
               <th className="py-3 px-4 font-semibold">Jenis Mutasi</th>
               <th className="py-3 px-4 font-semibold hidden md:table-cell">Keterangan & Petugas</th>
@@ -543,6 +546,7 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
         title="Pengembalian Deposit"
         subtitle="Mencakup santri aktif maupun arsip (lulus/nonaktif) yang masih memiliki saldo deposit."
         maxWidthClass="max-w-xl"
+        isDirty={Boolean(studentId || refundAmount)}
       >
         <form onSubmit={handleRefund} noValidate className="space-y-4 text-xs">
           {formError && (
@@ -552,14 +556,7 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           )}
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif & Arsip) *</span>
-              {selectedStudent && (
-                <span className="font-mono font-bold text-[var(--accent-mint)]">
-                  Saldo: {formatIDR(selectedStudent.depositBalance)}
-                </span>
-              )}
-            </div>
+            <span className="font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif &amp; Arsip) *</span>
             <StudentSearchSelector
               state={state}
               selectedId={studentId}
@@ -2073,10 +2070,10 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
       </div>
 
       {/* TABEL HASIL LAPORAN (Klik baris -> Detail Modal) */}
-      <div className="bento-card overflow-x-auto">
-        <table className="w-full text-left text-xs">
+      <div className="bento-card app-table-wrap">
+        <table className="app-table">
           <thead>
-            <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
+            <tr>
               <th className="py-3 px-4 font-medium">Tanggal / Ref</th>
               <th className="py-3 px-4 font-medium">Kategori / Jenis</th>
               <th className="py-3 px-4 font-medium">Santri / Pihak</th>
@@ -2412,6 +2409,7 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
         )
       }
     >
+      <StorageCapacityCard state={state} user={user} onUpdate={onUpdate} />
 
       {user.role === 'admin' && (
         <form onSubmit={requestReset} className="bento-card p-5 space-y-3">
@@ -2754,13 +2752,20 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
   const [instCode, setInstCode] = useState(state.settings.institutionCode);
   const [savingId, setSavingId] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingBottom, setUploadingBottom] = useState(false);
   const [photoLabel, setPhotoLabel] = useState('');
+  const [bottomCaption, setBottomCaption] = useState(state.settings.bottomBannerCaption ?? '');
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const bottomFileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setInstName(state.settings.institutionName);
     setInstCode(state.settings.institutionCode);
   }, [state.settings.institutionName, state.settings.institutionCode]);
+
+  useEffect(() => {
+    setBottomCaption(state.settings.bottomBannerCaption ?? '');
+  }, [state.settings.bottomBannerCaption]);
 
   const gallery =
     state.settings.heroImageGallery && state.settings.heroImageGallery.length > 0
@@ -2776,6 +2781,44 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
         ];
   const currentHero = state.settings.heroImageUrl || DEFAULT_HERO_BG;
   const rotationMode: HeroRotationMode = state.settings.heroRotationMode ?? 'sequential';
+  const heroPosition: ImageFocusPosition = state.settings.heroImagePosition ?? 'center';
+  const bottomEnabled = Boolean(state.settings.bottomBannerEnabled);
+  const currentBottomHero = state.settings.bottomBannerImageUrl || currentHero;
+  const bottomPosition: ImageFocusPosition = state.settings.bottomBannerImagePosition ?? 'center';
+
+  const handleUploadBottomBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBottom(true);
+    await runAction(
+      'Mengunggah foto bagian bawah dashboard...',
+      async () => {
+        const storedUrl = await uploadHeroBannerFile(file);
+        const newItem = {
+          id: makeId('hero'),
+          label: photoLabel.trim() || `Bawah - ${file.name.replace(/\.[^/.]+$/, '').slice(0, 24)}`,
+          url: storedUrl,
+          createdAt: new Date().toISOString(),
+        };
+        onUpdate(
+          (prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              bottomBannerEnabled: true,
+              bottomBannerImageUrl: storedUrl,
+              heroImageGallery: [newItem, ...(prev.settings.heroImageGallery ?? gallery)],
+            },
+          }),
+          'Foto bagian bawah dashboard berhasil diunggah & diaktifkan.'
+        );
+        setPhotoLabel('');
+      },
+      {overlay: true}
+    );
+    setUploadingBottom(false);
+    if (bottomFileInputRef.current) bottomFileInputRef.current.value = '';
+  };
 
   const handleSaveIdentity = async () => {
     if (!instName.trim() || instCode.trim().length < 3) {
@@ -2916,6 +2959,58 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
               </div>
             </div>
 
+            {/* Posisi Fokus Foto Banner Atas + Pratinjau */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    Posisi Fokus Foto Banner Atas
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Pilih area foto yang ingin difokuskan agar tidak terpotong di HP maupun desktop.
+                  </div>
+                </div>
+                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-solid)] p-1">
+                  {([
+                    {id: 'top', label: 'Atas'},
+                    {id: 'center', label: 'Tengah'},
+                    {id: 'bottom', label: 'Bawah'},
+                  ] as {id: ImageFocusPosition; label: string}[]).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdate(
+                          (prev) => ({
+                            ...prev,
+                            settings: {...prev.settings, heroImagePosition: pos.id},
+                          }),
+                          `Fokus foto banner atas diatur ke: ${pos.label}.`
+                        )
+                      }
+                      className={`rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                        heroPosition === pos.id
+                          ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="relative h-24 w-full overflow-hidden rounded-xl border border-[var(--border)] bg-black/20">
+                <img
+                  src={currentHero.includes('pesantren_hero_bg_1798382703384.jpg') ? DEFAULT_HERO_BG : currentHero}
+                  alt="Pratinjau posisi banner atas"
+                  className={`h-full w-full object-cover ${getImageObjectPositionClass(heroPosition)} transition-all duration-300`}
+                />
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                  Pratinjau Atas · Fokus {heroPosition === 'top' ? 'Atas' : heroPosition === 'bottom' ? 'Bawah' : 'Tengah'}
+                </span>
+              </div>
+            </div>
+
             {/* Form Unggah Foto Baru */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4">
               <div className="sm:col-span-2">
@@ -3029,6 +3124,165 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          {/* SLOT FOTO BAGIAN BAWAH DASHBOARD */}
+          <div className="bento-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold">Foto Bagian Bawah Dashboard</h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Tampilkan foto tambahan di bagian paling bawah Dashboard (opsional), dengan fokus Atas / Tengah / Bawah.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={bottomEnabled}
+                onClick={() =>
+                  onUpdate(
+                    (prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        bottomBannerEnabled: !prev.settings.bottomBannerEnabled,
+                      },
+                    }),
+                    !bottomEnabled
+                      ? 'Foto bagian bawah dashboard diaktifkan.'
+                      : 'Foto bagian bawah dashboard disembunyikan.'
+                  )
+                }
+                className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                  bottomEnabled
+                    ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)]'
+                    : 'border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {bottomEnabled ? 'Aktif di Dashboard' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+              <Field label="Keterangan / Caption Foto Bawah (Opsional)">
+                <input
+                  value={bottomCaption}
+                  onChange={(e) => setBottomCaption(e.target.value)}
+                  onBlur={() =>
+                    onUpdate((prev) => ({
+                      ...prev,
+                      settings: {...prev.settings, bottomBannerCaption: bottomCaption.trim()},
+                    }))
+                  }
+                  placeholder="Contoh: Kegiatan Harian Santri"
+                  className="input-pill"
+                />
+              </Field>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={bottomFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleUploadBottomBanner}
+                  className="hidden"
+                />
+                <AsyncButton
+                  type="button"
+                  variant="primary"
+                  loading={uploadingBottom}
+                  loadingText="Mengunggah..."
+                  onClick={() => bottomFileInputRef.current?.click()}
+                >
+                  <ImagePlus className="h-4 w-4" />
+                  Unggah Foto Bawah
+                </AsyncButton>
+                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] p-1">
+                  {([
+                    {id: 'top', label: 'Atas'},
+                    {id: 'center', label: 'Tengah'},
+                    {id: 'bottom', label: 'Bawah'},
+                  ] as {id: ImageFocusPosition; label: string}[]).map((pos) => (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdate(
+                          (prev) => ({
+                            ...prev,
+                            settings: {...prev.settings, bottomBannerImagePosition: pos.id},
+                          }),
+                          `Fokus foto bawah diatur ke: ${pos.label}.`
+                        )
+                      }
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                        bottomPosition === pos.id
+                          ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative h-28 w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-black/20">
+              <img
+                src={currentBottomHero.includes('pesantren_hero_bg_1798382703384.jpg') ? DEFAULT_HERO_BG : currentBottomHero}
+                alt="Pratinjau foto bawah dashboard"
+                className={`h-full w-full object-cover ${getImageObjectPositionClass(bottomPosition)} transition-all duration-300`}
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0"
+                style={{
+                  background: 'linear-gradient(180deg, rgba(20, 8, 22, 0.06) 0%, rgba(20, 8, 22, 0.65) 100%)',
+                }}
+              />
+              <span className="absolute bottom-2.5 left-3 text-xs font-semibold text-white drop-shadow">
+                {bottomCaption.trim() || state.settings.institutionName} · Fokus{' '}
+                {bottomPosition === 'top' ? 'Atas' : bottomPosition === 'bottom' ? 'Bawah' : 'Tengah'}
+              </span>
+            </div>
+
+            {/* Pilih cepat dari galeri yang sudah ada */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Atau pilih dari galeri foto di atas:
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {gallery.map((img) => {
+                  const activeBottom = currentBottomHero === img.url;
+                  return (
+                    <button
+                      key={`bottom-${img.id}`}
+                      type="button"
+                      onClick={() =>
+                        onUpdate(
+                          (prev) => ({
+                            ...prev,
+                            settings: {
+                              ...prev.settings,
+                              bottomBannerEnabled: true,
+                              bottomBannerImageUrl: img.url,
+                            },
+                          }),
+                          `Foto bawah dashboard diubah ke "${img.label}".`
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold cursor-pointer transition-colors ${
+                        activeBottom
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+                          : 'border-[var(--border)] bg-[var(--surface-solid)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      {img.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
