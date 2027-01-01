@@ -18,6 +18,8 @@ import {
   isBillOverdue,
 } from '../lib/format';
 import {formatDisplayBillTitle, isBillEstimateStatus} from '../lib/automationHelpers';
+import {getBillDisplayStatus} from '../lib/billingRules';
+import {BillStatusBadge} from './BillStatusBadge';
 import {
   BottomSheet,
   DepositAmanahIcon,
@@ -243,6 +245,7 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                     ) : (
                       selectedBills.map((b) => {
                         const rem = getBillRemaining(b);
+                        const stInfo = getBillDisplayStatus(b);
                         const stillEst = isBillEstimateStatus(b, state.monthlyRules);
                         const displayTitle = formatDisplayBillTitle(b.title, stillEst);
                         return (
@@ -256,9 +259,9 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[var(--text-muted)] mt-0.5">
-                                Jatuh tempo {b.dueDate}
-                                {isBillOverdue(b) ? ' · Tunggakan' : ''}
+                              <div className="text-[var(--text-muted)] mt-0.5 flex flex-wrap items-center gap-1.5">
+                                <span>Jatuh tempo {b.dueDate}</span>
+                                <BillStatusBadge bill={b} compact />
                               </div>
                             </div>
                             <div className="text-right font-mono tabular-nums shrink-0">
@@ -267,10 +270,14 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                               </div>
                               <div
                                 className={
-                                  rem > 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-mint)]'
+                                  stInfo.isWaived
+                                    ? 'text-[var(--accent-plum)] font-semibold'
+                                    : rem > 0
+                                    ? 'text-[var(--accent-primary)]'
+                                    : 'text-[var(--accent-mint)]'
                                 }
                               >
-                                {rem > 0 ? `Sisa ${formatIDR(rem)}` : 'Lunas'}
+                                {stInfo.isWaived ? 'Dibebaskan' : rem > 0 ? `Sisa ${formatIDR(rem)}` : 'Lunas'}
                               </div>
                             </div>
                           </div>
