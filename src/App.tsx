@@ -8,6 +8,7 @@ import {
   DatabaseBackup,
   FileSpreadsheet,
   History,
+  IdCard,
   Layers,
   LayoutDashboard,
   Loader2,
@@ -26,6 +27,7 @@ import {
 import type {
   AmbienceMode,
   AppStateSnapshot,
+  ColorPaletteId,
   NavPageId,
   UserProfile,
   UserRole,
@@ -68,10 +70,15 @@ import {
 } from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {QuickEntityProvider} from './components/QuickEntityPopover';
-import {AppearanceAmbiencePicker} from './components/AppearanceAmbiencePicker';
+import {
+  AppearanceAmbiencePicker,
+  ColorPalettePicker,
+  PALETTE_META_COLOR,
+} from './components/AppearanceAmbiencePicker';
 import {AuthErrorScreen, ChangePasswordScreen, LoginScreen, MissingProfileScreen} from './components/LoginScreen';
 import {BentoDashboard} from './components/BentoDashboard';
 import {KelasKamarPage, SantriPage, TahunAjaranPage} from './components/StudentsModule';
+import {CetakKartuPage} from './components/CetakKartuPage';
 import {
   KeringananPage,
   PembayaranPage,
@@ -104,6 +111,7 @@ interface MenuEntry {
 const ALL_MENUS: MenuEntry[] = [
   {id: 'dashboard', label: 'Dashboard', group: 'Utama', icon: <LayoutDashboard className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
   {id: 'santri', label: 'Data Santri', group: 'Santri', icon: <Users className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
+  {id: 'cetak_kartu', label: 'Cetak Kartu', group: 'Santri', icon: <IdCard className="h-[18px] w-[18px]" />, roles: ['admin']},
   {id: 'kelas_kamar', label: 'Kelas & Kamar', group: 'Santri', icon: <Layers className="h-[18px] w-[18px]" />, roles: ['admin']},
   {id: 'tahun_ajaran', label: 'Tahun Ajaran', group: 'Santri', icon: <CalendarRange className="h-[18px] w-[18px]" />, roles: ['admin']},
   {id: 'tagihan', label: 'Tagihan', group: 'Keuangan', icon: <FileSpreadsheet className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
@@ -129,11 +137,24 @@ const PREVIEW_AUTH_KEY = 'kassantri_preview_logged_in';
 const SIDEBAR_STORAGE_KEY = 'kassantri_sidebar_collapsed';
 const PERSIST_HERO_KEY = 'kassantri_hero_config_v1';
 
-const AMBIENCE_META_COLOR: Record<AmbienceMode, string> = {
-  light: '#FAF3EE',
-  dim: '#221E26',
-  dark: '#150914',
-};
+const VALID_PALETTES: ColorPaletteId[] = [
+  'coral-plum',
+  'emerald-gold',
+  'sapphire-teal',
+  'indigo-violet',
+  'amber-bronze',
+  'rose-berry',
+];
+
+function readRolePalette(targetRole: UserRole): ColorPaletteId {
+  try {
+    const saved = window.localStorage.getItem(`kassantri_palette_role_${targetRole}`) as ColorPaletteId | null;
+    if (saved && VALID_PALETTES.includes(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return 'coral-plum';
+}
 
 function loadInitialState(): AppStateSnapshot {
   const base = isSupabaseConfigured ? EMPTY_PRODUCTION_STATE : SANDBOX_PREVIEW_STATE;
@@ -203,6 +224,7 @@ const AppShell: React.FC = () => {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [preselectedPaymentStudentId, setPreselectedPaymentStudentId] = useState<string | null>(null);
   const [preselectedConcessionStudentId, setPreselectedConcessionStudentId] = useState<string | null>(null);
+  const [preselectedCardStudentId, setPreselectedCardStudentId] = useState<string | null>(null);
   const [focusPeriodList, setFocusPeriodList] = useState(false);
   const handledExpiredYearIdsRef = useRef<Set<string>>(new Set());
   const appBrandName = resolveAppBrandName(state.settings.appName);
@@ -694,10 +716,16 @@ const AppShell: React.FC = () => {
 
   // Preferensi Appearance & Ambience disimpan INDIVIDUAL per pengguna
   const [ambience, setAmbience] = useState<AmbienceMode>(() => readUserAmbience(activeUser.id));
+  // Preferensi Warna Dasar disimpan TERPISAH untuk masing-masing ROLE
+  const [palette, setPalette] = useState<ColorPaletteId>(() => readRolePalette(activeUser.role));
 
   useEffect(() => {
     setAmbience(readUserAmbience(activeUser.id));
   }, [activeUser.id]);
+
+  useEffect(() => {
+    setPalette(readRolePalette(activeUser.role));
+  }, [activeUser.role]);
 
   const handleChangeAmbience = (next: AmbienceMode) => {
     setAmbience(next);
@@ -708,14 +736,24 @@ const AppShell: React.FC = () => {
     }
   };
 
+  const handleChangePalette = (next: ColorPaletteId) => {
+    setPalette(next);
+    try {
+      window.localStorage.setItem(`kassantri_palette_role_${activeUser.role}`, next);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     const html = document.documentElement;
     html.classList.remove('theme-light', 'theme-dim', 'theme-dark', 'theme-dark-plum', 'theme-soft-lavender', 'theme-cream-peach', 'dark');
     html.classList.add(`theme-${ambience}`);
     if (ambience === 'dark' || ambience === 'dim') html.classList.add('dark');
+    html.dataset.palette = palette;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', AMBIENCE_META_COLOR[ambience]);
-  }, [ambience]);
+    if (metaTheme) metaTheme.setAttribute('content', PALETTE_META_COLOR[palette][ambience]);
+  }, [ambience, palette]);
 
   useEffect(() => {
     try {
@@ -953,6 +991,11 @@ const AppShell: React.FC = () => {
     navigateTo('keringanan');
   };
 
+  const navigateToCardForStudent = (studentId: string) => {
+    setPreselectedCardStudentId(studentId);
+    navigateTo('cetak_kartu');
+  };
+
   // Nonaktifkan otomatis periode aktif yang masa berlakunya sudah habis & beri notifikasi Admin
   useEffect(() => {
     if (isSupabaseConfigured && (!authProfile || authProfile.role !== 'admin' || dataLoading)) return;
@@ -1029,6 +1072,16 @@ const AppShell: React.FC = () => {
             onNavigate={navigateTo}
             onPayStudent={navigateToPaymentForStudent}
             onAddConcession={navigateToConcessionForStudent}
+            onPrintCard={navigateToCardForStudent}
+          />
+        );
+      case 'cetak_kartu':
+        return (
+          <CetakKartuPage
+            state={state}
+            user={activeUser}
+            preselectedStudentId={preselectedCardStudentId}
+            onConsumePreselectedStudent={() => setPreselectedCardStudentId(null)}
           />
         );
       case 'kelas_kamar':
@@ -1094,6 +1147,8 @@ const AppShell: React.FC = () => {
             onUpdate={handleUpdate}
             ambience={ambience}
             onChangeAmbience={handleChangeAmbience}
+            palette={palette}
+            onChangePalette={handleChangePalette}
           />
         );
       case 'pemberitahuan':
@@ -1120,6 +1175,8 @@ const AppShell: React.FC = () => {
             onUpdate={handleUpdate}
             ambience={ambience}
             onChangeAmbience={handleChangeAmbience}
+            palette={palette}
+            onChangePalette={handleChangePalette}
             onLogout={handleLogout}
             onSwitchRole={
               !isSupabaseConfigured
@@ -1288,6 +1345,7 @@ const AppShell: React.FC = () => {
   const isDesktopLockedPage =
     page !== 'dashboard' &&
     page !== 'pembayaran' &&
+    page !== 'cetak_kartu' &&
     page !== 'pengaturan' &&
     page !== 'backup_reset' &&
     page !== 'profil';
@@ -1737,9 +1795,26 @@ const AppShell: React.FC = () => {
             </div>
           ))}
 
-          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
             <div className="text-xs font-semibold text-[var(--text-secondary)]">Mode Tampilan</div>
-            <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact={false} />
+            <AppearanceAmbiencePicker
+              mode={ambience}
+              onChange={handleChangeAmbience}
+              palette={palette}
+              compact={false}
+            />
+            <div className="pt-2.5 border-t border-[var(--border)]/70">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Warna Dasar ({role})
+                </span>
+              </div>
+              <ColorPalettePicker
+                palette={palette}
+                onChange={handleChangePalette}
+                compact
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap justify-center gap-2">
