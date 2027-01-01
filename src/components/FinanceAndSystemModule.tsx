@@ -63,6 +63,8 @@ import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
+import {KasSetoranPanel} from './KasSetoranPanel';
+import {StudentIdentityCell} from './StudentIdentityCell';
 import {Field} from './StudentsModule';
 import {StudentSearchSelector} from './StudentSearchSelector';
 import {FloatingActionButton} from './ReusableFab';
@@ -110,6 +112,7 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [endDate, setEndDate] = useState('');
 
   const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
   const withDeposit = useMemo(() => state.students.filter((s) => s.depositBalance > 0), [state.students]);
   const archivedWithDeposit = useMemo(
     () => withDeposit.filter((s) => s.status !== 'aktif'),
@@ -503,20 +506,17 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
                     className="interactive-row cursor-pointer"
                   >
-                    <td className="py-3 px-4 min-w-[160px]" onClick={(e) => e.stopPropagation()}>
-                      <EntityNameWithEye
-                        name={d.studentName}
-                        ariaLabel={`Lihat profil ${d.studentName}`}
-                        onInspect={(rect) => inspectStudent({studentId: d.studentId, studentName: d.studentName, rect})}
-                        className="font-semibold text-[var(--text-primary)]"
+                    <td className="py-3 px-4 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                      <StudentIdentityCell
+                        student={stu}
+                        fallbackName={d.studentName}
+                        subtitle={`${stu?.nis ?? '-'}${stu ? ` · ${classMap.get(stu.classId) ?? '-'}` : ''}${stu && stu.status !== 'aktif' ? ` · ${stu.status.toUpperCase()}` : ''}`}
+                        onInspect={(rect) =>
+                          inspectStudent({studentId: d.studentId, studentName: d.studentName, rect})
+                        }
                       />
-                      <div className="text-[10px] text-[var(--text-muted)] mt-0.5 flex items-center gap-1.5">
-                        <span>{formatDateWIB(d.createdAt, true)}</span>
-                        {stu && stu.status !== 'aktif' && (
-                          <span className="rounded bg-[var(--accent-amber-soft)] px-1 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
-                            {stu.status}
-                          </span>
-                        )}
+                      <div className="pl-[42px] text-[10px] text-[var(--text-muted)] mt-0.5">
+                        {formatDateWIB(d.createdAt, true)}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -1306,232 +1306,9 @@ export const PemasukanPengeluaranPage: React.FC<ModuleProps> = ({state, user, on
 /* ==========================================================================
    3. KAS, PENCOCOKAN UANG, DAN SETORAN BERJENJANG (Petugas -> Admin -> Pimpinan)
    ========================================================================== */
-export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
-  const [actualAmt, setActualAmt] = useState('');
-  const [recReason, setRecReason] = useState('');
-  const [submitAmt, setSubmitAmt] = useState('');
-  const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
-
-  const myAccount =
-    state.cashAccounts.find((a) => a.ownerUserId === user.id) ??
-    state.cashAccounts.find((a) => a.bucketType === (user.role === 'admin' ? 'tunai_admin' : 'tunai_pimpinan'));
-
-  const visibleAccounts =
-    user.role === 'petugas'
-      ? state.cashAccounts.filter((a) => a.ownerUserId === user.id)
-      : state.cashAccounts;
-
-  const submitReconcile = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!myAccount) return;
-    const actual = Number(actualAmt) || 0;
-    onUpdate((prev) => ({
-      ...prev,
-      reconciliations: [
-        {
-          id: makeId('rec'),
-          cashAccountId: myAccount.id,
-          accountLabel: myAccount.label,
-          userName: user.fullName,
-          systemBalance: myAccount.currentBalance,
-          actualBalance: actual,
-          difference: actual - myAccount.currentBalance,
-          reason: recReason.trim() || 'Pencocokan kas fisik',
-          reconciledAt: new Date().toISOString(),
-        },
-        ...prev.reconciliations,
-      ],
-    }), 'Pencocokan kas tercatat tanpa mengubah transaksi asli.');
-    setActualAmt('');
-    setRecReason('');
-  };
-
-  const submitHandover = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!myAccount || user.role === 'pimpinan') return;
-    const amt = Number(submitAmt) || 0;
-    if (amt <= 0) return;
-
-    const ho: HandoverDeposit = {
-      id: makeId('ho'),
-      handoverNo: `STR-${new Date().toISOString().slice(2, 10).replaceAll('-', '')}-${Math.floor(Math.random() * 90 + 10)}`,
-      stage: user.role === 'petugas' ? 'petugas_ke_admin' : 'admin_ke_pimpinan',
-      fromUserId: user.id,
-      fromUserName: user.fullName,
-      fromAccountId: myAccount.id,
-      systemAmount: myAccount.currentBalance,
-      submittedAmount: amt,
-      status: 'menunggu',
-      submittedAt: new Date().toISOString(),
-    };
-    onUpdate((prev) => ({...prev, handovers: [ho, ...prev.handovers]}), `Setoran ${ho.handoverNo} diajukan.`);
-    setSubmitAmt('');
-  };
-
-  const confirmHandover = (h: HandoverDeposit) => {
-    onUpdate((prev) => ({
-      ...prev,
-      handovers: prev.handovers.map((item) =>
-        item.id === h.id
-          ? {
-              ...item,
-              status: 'disetujui',
-              toUserName: user.fullName,
-              receivedAmount: h.submittedAmount,
-              difference: 0,
-              confirmedAt: new Date().toISOString(),
-            }
-          : item
-      ),
-      auditLogs: [
-        {
-          id: makeId('au'),
-          actorName: user.fullName,
-          actorRole: user.role,
-          action: 'KONFIRMASI_SETORAN',
-          entityTable: 'handover_deposits',
-          summary: `Mengonfirmasi penerimaan setoran ${h.handoverNo} sebesar ${formatIDR(h.submittedAmount)}`,
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.auditLogs,
-      ],
-    }), `Penerimaan setoran ${h.handoverNo} telah dikonfirmasi.`);
-  };
-
-  return (
-    <AppPageShell
-      icon={<Banknote className="h-6 w-6" />}
-      title="Kas & Setoran Berjenjang"
-      description="Pantau saldo kas tunai dan rekening bank secara terpisah dengan alur serah terima Petugas ke Admin hingga Pimpinan."
-      stats={[
-        {
-          label: 'Total Saldo Kas',
-          value: formatIDR(visibleAccounts.reduce((s, a) => s + a.currentBalance, 0)),
-          tone: 'mint',
-          icon: <Wallet className="h-4 w-4" />,
-        },
-        {
-          label: 'Setoran Menunggu',
-          value: state.handovers.filter((h) => h.status === 'menunggu').length,
-          tone: 'amber',
-          icon: <RefreshCw className="h-4 w-4" />,
-        },
-        {
-          label: 'Pencocokan Tercatat',
-          value: state.reconciliations.length,
-          icon: <Scale className="h-4 w-4" />,
-        },
-      ]}
-    >
-
-      <SmoothHeight>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-swap-enter">
-        {visibleAccounts.map((a) => (
-          <div key={a.id} className="bento-card p-5 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-[var(--text-muted)] capitalize">{a.bucketType.replace('_', ' ')}</span>
-              <Wallet className="h-4 w-4 text-[var(--accent-plum)]" />
-            </div>
-            <div className="font-display font-bold text-[var(--text-primary)]">{a.label}</div>
-            <div className="font-mono text-xl font-bold tabular-nums text-[var(--accent-mint)]">
-              {formatIDR(a.currentBalance)}
-            </div>
-            {a.accountNumber && <div className="font-mono text-[11px] text-[var(--text-muted)]">{a.bankName} · {a.accountNumber}</div>}
-          </div>
-        ))}
-        </div>
-      </SmoothHeight>
-
-      {myAccount && user.role !== 'pimpinan' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <form onSubmit={submitReconcile} className="bento-card p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Scale className="h-4 w-4 text-[var(--accent-plum)]" />
-              <h2 className="font-display text-sm font-bold">Pencocokan Kas ({myAccount.label})</h2>
-            </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              Catatan sistem: <strong className="font-mono text-[var(--text-primary)]">{formatIDR(myAccount.currentBalance)}</strong>
-            </div>
-            <Field label="Uang Fisik Aktual (IDR)">
-              <input type="number" value={actualAmt} onChange={(e) => setActualAmt(e.target.value)} className="input-pill font-mono" required />
-            </Field>
-            <Field label="Catatan / Alasan Selisih">
-              <input value={recReason} onChange={(e) => setRecReason(e.target.value)} placeholder="Contoh: Cocok sesuai amplop kas" className="input-pill" />
-            </Field>
-            <MagneticButton type="submit" size="sm" variant="ghost">Simpan Pencocokan</MagneticButton>
-          </form>
-
-          <form onSubmit={submitHandover} className="bento-card p-5 space-y-3">
-            <h2 className="font-display text-sm font-bold">
-              {user.role === 'petugas' ? 'Ajukan Setoran ke Admin' : 'Serahkan Setoran ke Pimpinan'}
-            </h2>
-            <Field label="Nominal Diserahkan (IDR)">
-              <input type="number" value={submitAmt} onChange={(e) => setSubmitAmt(e.target.value)} className="input-pill font-mono" required />
-            </Field>
-            <MagneticButton type="submit" size="sm" variant="mint">Kirim Setoran</MagneticButton>
-          </form>
-        </div>
-      )}
-
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.handovers.map((h) => {
-          const canConfirm =
-            h.status === 'menunggu' &&
-            ((h.stage === 'petugas_ke_admin' && user.role === 'admin') ||
-              (h.stage === 'admin_ke_pimpinan' && user.role === 'pimpinan'));
-          return (
-            <div
-              key={h.id}
-              onClick={() =>
-                setDetailRow({
-                  title: `Setoran · ${h.handoverNo}`,
-                  subtitle: h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan',
-                  highlightLabel: 'Nominal Diserahkan',
-                  highlightValue: formatIDR(h.submittedAmount),
-                  highlightTone: h.status === 'disetujui' ? 'mint' : 'amber',
-                  badge: h.status,
-                  badgeTone: h.status === 'disetujui' ? 'mint' : h.status === 'ditolak' ? 'danger' : 'amber',
-                  fields: [
-                    {label: 'Nomor Setoran', value: h.handoverNo, mono: true},
-                    {label: 'Tahap', value: h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan'},
-                    {label: 'Dari', value: h.fromUserName},
-                    {label: 'Penerima', value: h.toUserName ?? 'Menunggu konfirmasi'},
-                    {label: 'Nominal Sistem', value: formatIDR(h.systemAmount), mono: true},
-                    {label: 'Nominal Diterima', value: h.receivedAmount != null ? formatIDR(h.receivedAmount) : '-', mono: true, tone: 'mint'},
-                    {label: 'Selisih', value: h.difference != null ? formatIDR(h.difference) : '-', mono: true, tone: h.difference ? 'amber' : 'default'},
-                    {label: 'Waktu Kirim', value: formatDateWIB(h.submittedAt, true), mono: true},
-                    {label: 'Waktu Konfirmasi', value: h.confirmedAt ? formatDateWIB(h.confirmedAt, true) : '-', mono: true, fullWidth: true},
-                  ],
-                  notes: h.differenceReason,
-                })
-              }
-              className="interactive-row p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs"
-            >
-              <div>
-                <div className="font-mono font-bold text-[var(--text-primary)]">
-                  {h.handoverNo} · {h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan'}
-                </div>
-                <div className="text-[var(--text-muted)]">
-                  Dari {h.fromUserName} · {formatDateWIB(h.submittedAt, true)} · Status: <span className="capitalize font-medium">{h.status}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
-                <span className="font-mono font-bold text-sm">{formatIDR(h.submittedAmount)}</span>
-                {canConfirm && (
-                  <MagneticButton size="sm" variant="mint" onClick={() => confirmHandover(h)}>
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Konfirmasi Terima
-                  </MagneticButton>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </AppPageShell>
-  );
-};
+export const KasSetoranPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => (
+  <KasSetoranPanel state={state} user={user} onUpdate={onUpdate} />
+);
 
 /* ==========================================================================
    4. LAPORAN & EKSPOR EXCEL / PDF (Filter Periode, Jenis, Santri, Petugas)
@@ -1550,6 +1327,7 @@ interface FilteredReportRow {
   ref: string;
   category: string;
   party: string;
+  studentId?: string;
   officer: string;
   method: string;
   status: string;
@@ -1575,6 +1353,7 @@ function isDateInRange(raw: string, start: string, end: string): boolean {
 }
 
 export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
+  const {inspectStudent} = useQuickEntity();
   const [reportType, setReportType] = useState<ReportCategory>('pembayaran');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -1583,6 +1362,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
 
   const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
 
   // Daftar unik petugas transaksi (gabungan users & actor names di data)
   const officerOptions = useMemo(() => {
@@ -1642,6 +1422,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
           ref: p.receiptNo,
           category: 'Pembayaran Santri',
           party: `${p.studentName} (${p.studentNis})`,
+          studentId: p.studentId,
           officer: p.cashierName,
           method: p.method,
           status: p.status,
@@ -1727,6 +1508,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
           ref: d.txType.replaceAll('_', ' '),
           category: 'Mutasi Deposit',
           party: d.studentName,
+          studentId: d.studentId,
           officer: d.actorName,
           method: d.refundMethod ?? '-',
           status: `Saldo ${formatIDR(d.balanceAfter)}`,
@@ -1789,6 +1571,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
           ref: b.periodMonth ?? 'Nonbulanan',
           category: b.title,
           party: st ? `${st.fullName} (${st.nis})` : '-',
+          studentId: b.studentId,
           officer: '-',
           method: b.category,
           status: stInfo.key,
@@ -2127,7 +1910,23 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
                     <div className="text-[10px] text-[var(--text-muted)]">{r.date}</div>
                   </td>
                   <td className="py-3 px-4">{r.category}</td>
-                  <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{r.party}</td>
+                  <td className="py-3 px-4 min-w-[190px]" onClick={(e) => (r.studentId ? e.stopPropagation() : undefined)}>
+                    {r.studentId ? (() => {
+                      const st = studentMap.get(r.studentId);
+                      return (
+                        <StudentIdentityCell
+                          student={st}
+                          fallbackName={st?.fullName ?? r.party}
+                          subtitle={`${st?.nis ?? '-'}${st ? ` · ${classMap.get(st.classId) ?? '-'}` : ''}`}
+                          onInspect={(rect) =>
+                            inspectStudent({studentId: r.studentId, studentName: st?.fullName ?? r.party, rect})
+                          }
+                        />
+                      );
+                    })() : (
+                      <span className="font-medium text-[var(--text-primary)]">{r.party}</span>
+                    )}
+                  </td>
                   <td className="py-3 px-4 hidden md:table-cell text-[var(--text-secondary)]">{r.officer}</td>
                   <td className="py-3 px-4 hidden sm:table-cell capitalize">{r.status.replaceAll('_', ' ')}</td>
                   <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[var(--accent-mint)]">
