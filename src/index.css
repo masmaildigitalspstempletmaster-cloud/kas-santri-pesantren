@@ -641,6 +641,63 @@
   transform: scale(0.992);
 }
 
+/* Unified Table Design System (consistent across all modules & viewports) */
+.app-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.app-table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.app-table thead tr {
+  border-bottom: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--surface-muted) 65%, transparent);
+}
+.app-table thead th {
+  padding: 0.75rem 1rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.app-table tbody tr {
+  border-bottom: 1px solid var(--border);
+}
+.app-table tbody tr:last-child {
+  border-bottom: none;
+}
+.app-table tbody td {
+  padding: 0.8125rem 1rem;
+  vertical-align: middle;
+}
+.entity-name-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  text-align: left;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .entity-name-link:hover {
+    color: var(--accent-primary);
+    text-decoration-style: solid;
+    text-decoration-color: var(--accent-primary);
+  }
+}
+
 /* Sidebar Navigation Tooltip when collapsed */
 .sidebar-tooltip {
   opacity: 0;
