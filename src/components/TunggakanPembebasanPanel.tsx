@@ -221,14 +221,7 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
         )}
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif &amp; Arsip) *</span>
-            {selectedStudent && (
-              <span className="text-[11px] font-semibold text-[var(--accent-mint)] truncate">
-                {selectedStudent.fullName} ({selectedStudent.nis})
-              </span>
-            )}
-          </div>
+          <span className="text-xs font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif &amp; Arsip) *</span>
           <StudentSearchSelector
             state={state}
             selectedId={studentId}
@@ -237,7 +230,7 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
               setSelectedBillIds([]);
               setErrorMsg('');
             }}
-            onViewDetail={onInspectStudent}
+            onViewDetail={(s) => onInspectStudent(s)}
             activeOnly={false}
             maxHeightClass="max-h-56"
           />
