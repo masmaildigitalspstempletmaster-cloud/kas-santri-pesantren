@@ -136,6 +136,7 @@ interface ModuleProps {
   onNavigate?: (page: NavPageId) => void;
   onPayStudent?: (studentId: string) => void;
   onAddConcession?: (studentId: string) => void;
+  onPrintCard?: (studentId: string) => void;
   focusPeriodList?: boolean;
   onConsumeFocusPeriodList?: () => void;
 }
@@ -150,6 +151,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
   onNavigate,
   onPayStudent,
   onAddConcession,
+  onPrintCard,
 }) => {
   const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
@@ -645,6 +647,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
           (onNavigate ? () => onNavigate('pembayaran') : undefined)
         }
         onAddConcession={onAddConcession}
+        onPrintCard={isAdmin ? onPrintCard : undefined}
         onEditProfile={isAdmin ? openEditForm : undefined}
       />
 
