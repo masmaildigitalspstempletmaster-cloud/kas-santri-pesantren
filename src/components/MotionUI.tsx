@@ -203,6 +203,7 @@ interface BottomSheetProps {
   fixedHeightClass?: string;
   bodyClassName?: string;
   disableBackHandler?: boolean;
+  isDirty?: boolean;
 }
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
@@ -215,11 +216,28 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   fixedHeightClass = '',
   bodyClassName,
   disableBackHandler = false,
+  isDirty = false,
 }) => {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  const requestClose = () => {
+    if (isDirtyRef.current) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    onCloseRef.current();
+  };
+
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+
   const lastContentRef = useRef<{title: string; subtitle?: string; children: React.ReactNode}>({
     title,
     subtitle,
@@ -234,8 +252,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     if (open) {
       setMounted(true);
       setClosing(false);
+      setConfirmDiscard(false);
       return;
     }
+    setConfirmDiscard(false);
     if (!mounted) return;
     setClosing(true);
     const timer = window.setTimeout(() => {
@@ -248,7 +268,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   useEffect(() => {
     if (!mounted) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key === 'Escape') requestCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -261,7 +281,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   useEffect(() => {
     if (!open || disableBackHandler) return;
-    return registerBackOverlay(() => onCloseRef.current());
+    return registerBackOverlay(() => requestCloseRef.current());
   }, [open, disableBackHandler]);
 
   if (!mounted || typeof document === 'undefined') return null;
@@ -278,7 +298,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         className={`absolute inset-0 bg-black/55 backdrop-blur-sm ${
           closing ? 'animate-backdrop-out' : 'animate-backdrop'
         }`}
-        onClick={onClose}
+        onClick={requestClose}
       />
       <div
         className={`relative z-10 flex w-full ${maxWidthClass} ${
@@ -302,13 +322,39 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Tutup panel"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
+        {confirmDiscard && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)] px-5 py-2.5 text-xs text-[var(--text-primary)]">
+            <span className="font-medium">
+              Ada isian yang belum disimpan. Yakin ingin menutup formulir?
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDiscard(false)}
+                className="rounded-full border border-[var(--border-strong)] bg-[var(--surface-solid)] px-3 py-1 text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+              >
+                Lanjut Isi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  onCloseRef.current();
+                }}
+                className="rounded-full bg-[var(--accent-danger)] px-3 py-1 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
         <div
           className={
             bodyClassName ??
