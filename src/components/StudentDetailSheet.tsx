@@ -1,10 +1,11 @@
 import React, {useEffect, useState} from 'react';
-import {QRCodeSVG} from 'qrcode.react';
 import {
+  ChevronDown,
   CreditCard,
+  IdCard,
   Pencil,
   Percent,
-  QrCode,
+  Printer,
   Receipt,
   Sparkles,
   UserRound,
@@ -20,6 +21,7 @@ import {
 import {formatDisplayBillTitle, isBillEstimateStatus} from '../lib/automationHelpers';
 import {getBillDisplayStatus} from '../lib/billingRules';
 import {BillStatusBadge} from './BillStatusBadge';
+import {StudentIdCardBack, StudentIdCardFront} from './StudentIdCard';
 import {
   BottomSheet,
   DepositAmanahIcon,
@@ -35,6 +37,7 @@ interface StudentDetailSheetProps {
   onPayStudent?: (studentId: string) => void;
   onAddConcession?: (studentId: string) => void;
   onEditProfile?: (student: Student) => void;
+  onPrintCard?: (studentId: string) => void;
   hidePayButton?: boolean;
 }
 
@@ -73,12 +76,17 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
   onPayStudent,
   onAddConcession,
   onEditProfile,
+  onPrintCard,
   hidePayButton = false,
 }) => {
   const [detailTab, setDetailTab] = useState<'profil' | 'transaksi' | 'keringanan' | 'deposit'>('profil');
+  const [frontCardOpen, setFrontCardOpen] = useState(false);
 
   useEffect(() => {
-    if (student) setDetailTab('profil');
+    if (student) {
+      setDetailTab('profil');
+      setFrontCardOpen(false);
+    }
   }, [student?.id]);
 
   const classMap = new Map(state.classes.map((c) => [c.id, c.name]));
@@ -206,27 +214,62 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                   </MagneticButton>
                 )}
 
-                {/* QR Code Persegi Proporsional di Bawah */}
-                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 flex flex-col items-center text-center gap-3">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                    <QrCode className="h-4 w-4 text-[var(--accent-primary)]" /> QR Identitas Santri
-                  </div>
-                  <div className="rounded-2xl bg-white p-3.5 shadow-md aspect-square flex items-center justify-center">
-                    <QRCodeSVG
-                      value={`SANTRI:${student.qrToken}`}
-                      size={156}
-                      level="M"
-                      includeMargin={false}
-                    />
-                  </div>
-                  <div className="space-y-0.5 max-w-xs">
-                    <div className="font-mono text-xs font-semibold text-[var(--text-primary)]">
-                      {student.nis}
+                {/* Kartu Identitas Santri: Belakang tampil utama, Depan dapat dibuka dengan tanda panah di kanan */}
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 sm:p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <IdCard className="h-4 w-4 text-[var(--accent-primary)]" />
+                      <span>Kartu Identitas Santri</span>
                     </div>
-                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                      Token QR aman untuk pemindaian cepat — tidak memuat nominal tagihan atau data keuangan sensitif.
-                    </p>
+                    {user.role === 'admin' && onPrintCard && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = student.id;
+                          onClose();
+                          onPrintCard(targetId);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--accent-primary-soft)] px-2.5 py-1 text-[10px] font-bold text-[var(--accent-primary)] hover:brightness-95 cursor-pointer"
+                      >
+                        <Printer className="h-3 w-3" />
+                        <span>Cetak Kartu</span>
+                      </button>
+                    )}
                   </div>
+
+                  {/* Sisi Belakang / Dalam — Langsung tampil utama dengan QR asli */}
+                  <div className="mx-auto w-full max-w-[390px]">
+                    <StudentIdCardBack student={student} />
+                  </div>
+
+                  {/* Toggle Buka/Tutup Sisi Depan di Bawah (tanda panah di kanan) */}
+                  <button
+                    type="button"
+                    onClick={() => setFrontCardOpen((v) => !v)}
+                    aria-expanded={frontCardOpen}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3.5 py-2.5 text-left text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                  >
+                    <span className="truncate">
+                      {frontCardOpen ? 'Sembunyikan Bagian Depan Kartu' : 'Lihat Bagian Depan Kartu'}
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform duration-200 ${
+                        frontCardOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  <div className="detail-collapse" data-open={frontCardOpen ? 'true' : 'false'}>
+                    <div className="detail-collapse-inner">
+                      <div className="pt-1 mx-auto w-full max-w-[390px]">
+                        <StudentIdCardFront settings={state.settings} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-center text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    QR aman untuk pemindaian cepat — hanya memuat token identitas santri tanpa nominal tagihan sensitif.
+                  </p>
                 </div>
               </div>
             )}
