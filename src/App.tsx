@@ -748,7 +748,7 @@ const AppShell: React.FC = () => {
 
   const groupedMenus = useMemo(() => {
     const groups = new Map<string, MenuEntry[]>();
-    for (const m of allowedMenus.filter((x) => x.id !== 'profil')) {
+    for (const m of allowedMenus.filter((x) => x.id !== 'profil' && x.id !== 'pemberitahuan')) {
       groups.set(m.group, [...(groups.get(m.group) ?? []), m]);
     }
     return Array.from(groups.entries());
