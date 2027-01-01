@@ -63,7 +63,7 @@ import {SmoothHeight} from './SmoothMotion';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
-import {AppearanceAmbiencePicker} from './AppearanceAmbiencePicker';
+import {AppearanceAmbiencePicker, ColorPalettePicker} from './AppearanceAmbiencePicker';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {KasSetoranPanel} from './KasSetoranPanel';
@@ -85,6 +85,8 @@ interface ModuleProps {
   onChangeTheme?: (t: ThemeMode) => void;
   ambience?: AmbienceMode;
   onChangeAmbience?: (a: AmbienceMode) => void;
+  palette?: import('../types').ColorPaletteId;
+  onChangePalette?: (p: import('../types').ColorPaletteId) => void;
 }
 
 /* ==========================================================================
@@ -2852,6 +2854,8 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
   onUpdate,
   ambience,
   onChangeAmbience,
+  palette,
+  onChangePalette,
 }) => {
   const {runAction, notify} = useActionFeedback();
   const [quoteText, setQuoteText] = useState('');
@@ -3022,7 +3026,19 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
           </div>
         </div>
         {ambience && onChangeAmbience && (
-          <AppearanceAmbiencePicker mode={ambience} onChange={onChangeAmbience} />
+          <AppearanceAmbiencePicker mode={ambience} onChange={onChangeAmbience} palette={palette} />
+        )}
+        {palette && onChangePalette && (
+          <div className="pt-4 border-t border-[var(--border)]">
+            <ColorPalettePicker
+              palette={palette}
+              onChange={onChangePalette}
+              roleLabel={user.role}
+            />
+            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+              Pilihan warna dasar disimpan khusus untuk peran <strong className="capitalize">{user.role}</strong> dan otomatis selaras dengan mode Terang, Redup, maupun Gelap.
+            </p>
+          </div>
         )}
       </div>
 
@@ -3553,6 +3569,8 @@ export const ProfilPage: React.FC<
   onLogout,
   ambience,
   onChangeAmbience,
+  palette,
+  onChangePalette,
 }) => {
   const [switchingRole, setSwitchingRole] = useState<UserRole | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -3582,12 +3600,23 @@ export const ProfilPage: React.FC<
         </div>
 
         {ambience && onChangeAmbience && (
-          <div className="pt-4 border-t border-[var(--border)] space-y-3">
-            <div className="flex items-center gap-2">
-              <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
-              <span className="font-display text-sm font-bold">Mode Tampilan</span>
+          <div className="pt-4 border-t border-[var(--border)] space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Palette className="h-4 w-4 text-[var(--accent-primary)]" />
+                <span className="font-display text-sm font-bold">Mode Tampilan</span>
+              </div>
+              <AppearanceAmbiencePicker mode={ambience} onChange={onChangeAmbience} palette={palette} />
             </div>
-            <AppearanceAmbiencePicker mode={ambience} onChange={onChangeAmbience} />
+            {palette && onChangePalette && (
+              <div className="pt-3 border-t border-[var(--border)]/70">
+                <ColorPalettePicker
+                  palette={palette}
+                  onChange={onChangePalette}
+                  roleLabel={user.role}
+                />
+              </div>
+            )}
           </div>
         )}
 
