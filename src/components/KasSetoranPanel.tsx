@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   ExternalLink,
+  History,
   ImagePlus,
   MapPin,
   RefreshCw,
@@ -17,19 +18,24 @@ import type {AppStateSnapshot, HandoverDeposit, UserProfile} from '../types';
 import {formatDateWIB, formatIDR, makeId} from '../lib/format';
 import {validateHandoverSubmission} from '../lib/billingRules';
 import {uploadTransferProofFile} from '../lib/supabaseSync';
-import {BottomSheet, MagneticButton} from './MotionUI';
-import {AppPageShell} from './PageShell';
+import {BottomSheet, MagneticButton, SegmentedControl} from './MotionUI';
+import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 import {SmoothHeight} from './SmoothMotion';
 import {Field} from './StudentsModule';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {useActionFeedback} from './ActionFeedback';
 import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
+import {FloatingActionButton} from './ReusableFab';
 
 interface KasSetoranPanelProps {
   state: AppStateSnapshot;
   user: UserProfile;
   onUpdate: (updater: (prev: AppStateSnapshot) => AppStateSnapshot, successMsg?: string) => void;
 }
+
+type KasSubTab = 'riwayat' | 'pencocokan' | 'saldo';
+type StatusFilter = 'all' | 'menunggu' | 'disetujui' | 'ditolak';
+type MethodFilter = 'all' | 'tunai' | 'transfer';
 
 function buildSafeMapUrl(lat?: number, lng?: number): string | null {
   if (typeof lat !== 'number' || typeof lng !== 'number') return null;
@@ -41,6 +47,14 @@ function buildSafeMapUrl(lat?: number, lng?: number): string | null {
 export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, onUpdate}) => {
   const {notify} = useActionFeedback();
   const {inspectUser} = useQuickEntity();
+
+  const [tab, setTab] = useState<KasSubTab>('riwayat');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [methodFilter, setMethodFilter] = useState<MethodFilter>('all');
+
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
 
   const [actualAmt, setActualAmt] = useState('');
   const [recReason, setRecReason] = useState('');
@@ -103,6 +117,64 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
     [state.cashAccounts]
   );
 
+  const filteredHandovers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.handovers.filter((h) => {
+      if (statusFilter !== 'all' && h.status !== statusFilter) return false;
+      if (methodFilter !== 'all' && h.method !== methodFilter) return false;
+      if (!q) return true;
+      const destLabel = h.toAccountId ? accountLabelMap.get(h.toAccountId) ?? '' : '';
+      return (
+        h.handoverNo.toLowerCase().includes(q) ||
+        h.fromUserName.toLowerCase().includes(q) ||
+        (h.toUserName ?? '').toLowerCase().includes(q) ||
+        destLabel.toLowerCase().includes(q) ||
+        (h.transferReference ?? '').toLowerCase().includes(q) ||
+        (h.notes ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.handovers, search, statusFilter, methodFilter, accountLabelMap]);
+
+  const filteredReconciliations = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return state.reconciliations;
+    return state.reconciliations.filter(
+      (r) =>
+        r.accountLabel.toLowerCase().includes(q) ||
+        r.userName.toLowerCase().includes(q) ||
+        r.reason.toLowerCase().includes(q)
+    );
+  }, [state.reconciliations, search]);
+
+  const pendingCount = state.handovers.filter((h) => h.status === 'menunggu').length;
+  const hasFilter = Boolean(search.trim() || statusFilter !== 'all' || methodFilter !== 'all');
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setMethodFilter('all');
+  };
+
+  const tabOptions = [
+    {
+      id: 'riwayat' as const,
+      label: 'Riwayat Setoran',
+      icon: <History className="h-4 w-4" />,
+      badge: state.handovers.length,
+    },
+    {
+      id: 'pencocokan' as const,
+      label: 'Pencocokan Kas',
+      icon: <Scale className="h-4 w-4" />,
+      badge: state.reconciliations.length,
+    },
+    {
+      id: 'saldo' as const,
+      label: 'Saldo Akun',
+      icon: <Wallet className="h-4 w-4" />,
+      badge: visibleAccounts.length,
+    },
+  ];
+
   const submitReconcile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!myAccount) return;
@@ -129,6 +201,8 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
     );
     setActualAmt('');
     setRecReason('');
+    setReconcileOpen(false);
+    setTab('pencocokan');
   };
 
   const handleUploadProof = async (file: File | null) => {
@@ -224,7 +298,6 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
     onUpdate(
       (prev) => ({
         ...prev,
-        // Mutasi saldo terjadi LANGSUNG saat diserahkan agar saldo pengirim tidak menumpuk saat menunggu konfirmasi
         cashAccounts: prev.cashAccounts.map((acc) => {
           if (acc.id === myAccount.id) {
             return {...acc, currentBalance: Math.max(acc.currentBalance - amt, 0)};
@@ -259,13 +332,14 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
     setGpsLng(undefined);
     setLocationLabel('');
     setFormError('');
+    setHandoverOpen(false);
+    setTab('riwayat');
   };
 
   const confirmHandover = (h: HandoverDeposit) => {
     const nowIso = new Date().toISOString();
     onUpdate(
       (prev) => {
-        // Hanya pindahkan saldo bila setoran lama belum memindahkan saldo saat submit (anti double-deduct)
         const nextAccounts =
           !h.balanceMovedAtSubmit && h.toAccountId
             ? prev.cashAccounts.map((acc) => {
@@ -335,7 +409,6 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
       onUpdate(
         (prev) => ({
           ...prev,
-          // Kembalikan saldo ke pengirim bila sebelumnya sudah langsung dipindahkan
           cashAccounts: h.balanceMovedAtSubmit
             ? prev.cashAccounts.map((acc) => {
                 if (acc.id === h.fromAccountId) {
@@ -439,11 +512,110 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
     setDisputeReason('');
   };
 
+  const canSubmit = Boolean(myAccount && user.role !== 'pimpinan');
+
+  const mobileFilter =
+    tab === 'riwayat' ? (
+      <PageFilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari no. setoran, pengirim, ref..."
+        showReset={hasFilter}
+        onReset={resetFilters}
+        advancedFilterTitle="Filter Setoran"
+        advancedFilterCount={methodFilter !== 'all' ? 1 : 0}
+        advancedFilters={
+          <Field label="Metode Setoran">
+            <select
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value as MethodFilter)}
+              className="input-pill"
+            >
+              <option value="all">Semua Metode</option>
+              <option value="tunai">Tunai</option>
+              <option value="transfer">Transfer</option>
+            </select>
+          </Field>
+        }
+      >
+        <CompactFilterSelect
+          ariaLabel="Filter status setoran"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            {id: 'all', label: 'Semua Status'},
+            {id: 'menunggu', label: 'Menunggu'},
+            {id: 'disetujui', label: 'Diterima'},
+            {id: 'ditolak', label: 'Ditolak'},
+          ]}
+        />
+      </PageFilterBar>
+    ) : tab === 'pencocokan' ? (
+      <PageFilterBar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari akun, petugas, atau catatan..."
+        showReset={Boolean(search.trim())}
+        onReset={() => setSearch('')}
+      />
+    ) : undefined;
+
+  const desktopFilter =
+    tab === 'riwayat' ? (
+      <PageFilterBar
+        inlineDesktop
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari no. setoran, pengirim, penerima, referensi..."
+        showReset={hasFilter}
+        onReset={resetFilters}
+      >
+        <div className="flex items-center gap-2">
+          <div className="w-[155px]">
+            <CompactFilterSelect
+              ariaLabel="Filter status setoran"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                {id: 'all', label: 'Semua Status'},
+                {id: 'menunggu', label: 'Menunggu'},
+                {id: 'disetujui', label: 'Diterima'},
+                {id: 'ditolak', label: 'Ditolak'},
+              ]}
+            />
+          </div>
+          <div className="w-[145px]">
+            <CompactFilterSelect
+              ariaLabel="Filter metode setoran"
+              value={methodFilter}
+              onChange={setMethodFilter}
+              options={[
+                {id: 'all', label: 'Semua Metode'},
+                {id: 'tunai', label: 'Tunai'},
+                {id: 'transfer', label: 'Transfer'},
+              ]}
+            />
+          </div>
+        </div>
+      </PageFilterBar>
+    ) : tab === 'pencocokan' ? (
+      <PageFilterBar
+        inlineDesktop
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari akun kas, petugas, atau alasan pencocokan..."
+        showReset={Boolean(search.trim())}
+        onReset={() => setSearch('')}
+        meta={`${filteredReconciliations.length} catatan`}
+      />
+    ) : undefined;
+
   return (
     <AppPageShell
       icon={<Banknote className="h-6 w-6" />}
       title="Kas & Setoran Berjenjang"
-      description="Saldo langsung berpindah saat setoran diserahkan lengkap dengan bukti foto/transfer & lokasi, sehingga kas pengirim selalu akurat meski penerima belum menekan konfirmasi."
+      description="Saldo langsung berpindah saat setoran diserahkan lengkap dengan bukti foto/transfer & lokasi. Gunakan tombol + di kanan bawah untuk mencatat setoran atau pencocokan kas."
+      contentKey={tab}
       stats={[
         {
           label: 'Total Saldo Kas',
@@ -453,7 +625,7 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
         },
         {
           label: 'Menunggu Konfirmasi',
-          value: state.handovers.filter((h) => h.status === 'menunggu').length,
+          value: pendingCount,
           tone: 'amber',
           icon: <RefreshCw className="h-4 w-4" />,
         },
@@ -463,74 +635,413 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
           icon: <Scale className="h-4 w-4" />,
         },
       ]}
-    >
-      <SmoothHeight>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-swap-enter">
-          {visibleAccounts.map((a) => (
-            <div key={a.id} className="bento-card p-5 space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[var(--text-muted)] capitalize">{a.bucketType.replace('_', ' ')}</span>
-                <Wallet className="h-4 w-4 text-[var(--accent-plum)]" />
-              </div>
-              <div className="font-display font-bold text-[var(--text-primary)]">{a.label}</div>
-              <div className="font-mono text-xl font-bold tabular-nums text-[var(--accent-mint)]">
-                {formatIDR(a.currentBalance)}
-              </div>
-              {a.accountNumber && (
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  {a.bankName} · {a.accountNumber}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </SmoothHeight>
-
-      {myAccount && user.role !== 'pimpinan' && (
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-          <form onSubmit={submitReconcile} className="bento-card p-5 space-y-3 lg:col-span-2 h-fit">
+      mobileSubmenu={
+        <SubmenuDropdownBar
+          ariaLabel="Submenu Kas & Setoran"
+          value={tab}
+          onChange={setTab}
+          options={tabOptions}
+        />
+      }
+      desktopSubmenu={
+        <div className="layer-submenu rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+          <SegmentedControl
+            ariaLabel="Submenu Kas & Setoran"
+            size="sm"
+            value={tab}
+            onChange={setTab}
+            options={tabOptions.map((o) => ({id: o.id, label: o.label, badge: o.badge}))}
+          />
+          {canSubmit && (
             <div className="flex items-center gap-2">
-              <Scale className="h-4 w-4 text-[var(--accent-plum)]" />
-              <h2 className="font-display text-sm font-bold">Pencocokan Kas ({myAccount.label})</h2>
+              <MagneticButton
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setReconcileOpen(true)}
+              >
+                <Scale className="h-3.5 w-3.5" /> Pencocokan Kas
+              </MagneticButton>
+              <MagneticButton
+                type="button"
+                size="sm"
+                variant="mint"
+                onClick={() => {
+                  setFormError('');
+                  setHandoverOpen(true);
+                }}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" /> Serahkan Setoran
+              </MagneticButton>
             </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              Catatan sistem:{' '}
-              <strong className="font-mono text-[var(--text-primary)]">{formatIDR(myAccount.currentBalance)}</strong>
-            </div>
-            <Field label="Uang Fisik Aktual (IDR)">
-              <input
-                type="number"
-                value={actualAmt}
-                onChange={(e) => setActualAmt(e.target.value)}
-                className="input-pill font-mono"
-                required
-              />
-            </Field>
-            <Field label="Catatan / Alasan Selisih">
-              <input
-                value={recReason}
-                onChange={(e) => setRecReason(e.target.value)}
-                placeholder="Contoh: Cocok sesuai amplop kas"
-                className="input-pill"
-              />
-            </Field>
-            <MagneticButton type="submit" size="sm" variant="ghost">
-              Simpan Pencocokan
-            </MagneticButton>
-          </form>
-
-          <form onSubmit={submitHandover} className="bento-card p-5 space-y-4 lg:col-span-3" noValidate>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="font-display text-sm font-bold flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[var(--accent-mint)]" />
-                  {user.role === 'petugas' ? 'Serahkan Setoran ke Admin' : 'Serahkan Setoran ke Pimpinan'}
-                </h2>
-                <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  Saldo langsung dipindahkan saat disimpan. Penerima tetap bisa mengonfirmasi, mencatat selisih, atau menolak dengan alasan.
-                </p>
+          )}
+        </div>
+      }
+      mobileFilterBar={mobileFilter}
+      desktopFilterBar={desktopFilter}
+    >
+      {tab === 'saldo' && (
+        <SmoothHeight>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 content-swap-enter">
+            {visibleAccounts.map((a) => (
+              <div key={a.id} className="bento-card p-5 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[var(--text-muted)] capitalize">
+                    {a.bucketType.replace('_', ' ')}
+                  </span>
+                  <Wallet className="h-4 w-4 text-[var(--accent-plum)]" />
+                </div>
+                <div className="font-display font-bold text-[var(--text-primary)]">{a.label}</div>
+                <div className="font-mono text-xl font-bold tabular-nums text-[var(--accent-mint)]">
+                  {formatIDR(a.currentBalance)}
+                </div>
+                {a.accountNumber && (
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {a.bankName} · {a.accountNumber}
+                  </div>
+                )}
               </div>
-              <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-0.5 text-xs font-semibold">
+            ))}
+          </div>
+        </SmoothHeight>
+      )}
+
+      {tab === 'pencocokan' && (
+        <div className="bento-card app-table-wrap">
+          <table className="app-table">
+            <thead>
+              <tr>
+                <th className="py-3 px-4 font-semibold">Akun Kas</th>
+                <th className="py-3 px-4 font-semibold hidden md:table-cell">Petugas</th>
+                <th className="py-3 px-4 font-semibold text-right">Saldo Sistem</th>
+                <th className="py-3 px-4 font-semibold text-right">Uang Fisik</th>
+                <th className="py-3 px-4 font-semibold text-right">Selisih</th>
+                <th className="py-3 px-4 font-semibold hidden lg:table-cell">Catatan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredReconciliations.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
+                    Belum ada catatan pencocokan kas fisik yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredReconciliations.map((r) => (
+                  <tr
+                    key={r.id}
+                    onClick={() =>
+                      setDetailRow({
+                        title: `Pencocokan Kas · ${r.accountLabel}`,
+                        subtitle: formatDateWIB(r.reconciledAt, true),
+                        highlightLabel: 'Selisih',
+                        highlightValue: formatIDR(r.difference),
+                        highlightTone: r.difference === 0 ? 'mint' : 'amber',
+                        badge: r.difference === 0 ? 'Cocok' : 'Ada Selisih',
+                        badgeTone: r.difference === 0 ? 'mint' : 'amber',
+                        fields: [
+                          {label: 'Akun Kas', value: r.accountLabel},
+                          {
+                            label: 'Dicatat Oleh',
+                            value: (
+                              <EntityNameWithEye
+                                name={r.userName}
+                                ariaLabel={`Lihat profil ${r.userName}`}
+                                onInspect={(rect) => inspectUser({userName: r.userName, rect})}
+                              />
+                            ),
+                          },
+                          {label: 'Saldo Sistem', value: formatIDR(r.systemBalance), mono: true},
+                          {label: 'Uang Fisik Aktual', value: formatIDR(r.actualBalance), mono: true},
+                          {label: 'Selisih', value: formatIDR(r.difference), mono: true},
+                          {label: 'Waktu (WIB)', value: formatDateWIB(r.reconciledAt, true), mono: true},
+                        ],
+                        notes: r.reason,
+                      })
+                    }
+                    className="interactive-row cursor-pointer text-xs"
+                  >
+                    <td className="py-3 px-4 min-w-[170px]">
+                      <div className="font-semibold text-[var(--text-primary)]">{r.accountLabel}</div>
+                      <div className="text-[10.5px] font-mono text-[var(--text-muted)]">
+                        {formatDateWIB(r.reconciledAt, true)}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4 hidden md:table-cell" onClick={(e) => e.stopPropagation()}>
+                      <EntityNameWithEye
+                        name={r.userName}
+                        ariaLabel={`Lihat profil ${r.userName}`}
+                        onInspect={(rect) => inspectUser({userName: r.userName, rect})}
+                      />
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      {formatIDR(r.systemBalance)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      {formatIDR(r.actualBalance)}
+                    </td>
+                    <td
+                      className={`py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                        r.difference === 0 ? 'text-[var(--accent-mint)]' : 'text-[var(--accent-amber)]'
+                      }`}
+                    >
+                      {formatIDR(r.difference)}
+                    </td>
+                    <td className="py-3 px-4 hidden lg:table-cell text-[var(--text-secondary)] max-w-xs truncate">
+                      {r.reason}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'riwayat' && (
+        <div className="bento-card app-table-wrap">
+          <table className="app-table">
+            <thead>
+              <tr>
+                <th className="py-3 px-4 font-semibold">Setoran &amp; Bukti</th>
+                <th className="py-3 px-4 font-semibold hidden md:table-cell">Pengirim → Tujuan</th>
+                <th className="py-3 px-4 font-semibold hidden sm:table-cell">Metode</th>
+                <th className="py-3 px-4 font-semibold">Status</th>
+                <th className="py-3 px-4 font-semibold text-right">Nominal</th>
+                <th className="py-3 px-4 font-semibold text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredHandovers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
+                    Belum ada riwayat setoran berjenjang yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredHandovers.map((h) => {
+                  const canConfirm =
+                    h.status === 'menunggu' &&
+                    ((h.stage === 'petugas_ke_admin' && user.role === 'admin') ||
+                      (h.stage === 'admin_ke_pimpinan' && user.role === 'pimpinan'));
+                  const safeMapUrl = buildSafeMapUrl(h.gpsLat, h.gpsLng);
+                  const statusText =
+                    h.status === 'menunggu'
+                      ? 'Menunggu Konfirmasi'
+                      : h.status === 'disetujui'
+                        ? h.difference
+                          ? 'Diterima (Selisih)'
+                          : 'Dikonfirmasi'
+                        : 'Ditolak';
+                  const fullStatusText =
+                    h.status === 'menunggu'
+                      ? 'Diserahkan · Menunggu Konfirmasi'
+                      : h.status === 'disetujui'
+                        ? h.difference
+                          ? 'Diterima (Ada Selisih)'
+                          : 'Dikonfirmasi Diterima'
+                        : 'Ditolak (Saldo Dikembalikan)';
+                  const destLabel = h.toAccountId ? accountLabelMap.get(h.toAccountId) ?? '-' : '-';
+
+                  return (
+                    <tr
+                      key={h.id}
+                      onClick={() =>
+                        setDetailRow({
+                          title: `Setoran · ${h.handoverNo}`,
+                          subtitle: h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan',
+                          highlightLabel: 'Nominal Diserahkan',
+                          highlightValue: formatIDR(h.submittedAmount),
+                          highlightTone: h.status === 'disetujui' ? 'mint' : h.status === 'ditolak' ? 'danger' : 'amber',
+                          badge: fullStatusText,
+                          badgeTone: h.status === 'disetujui' ? 'mint' : h.status === 'ditolak' ? 'danger' : 'amber',
+                          fields: [
+                            {label: 'Nomor Setoran', value: h.handoverNo, mono: true},
+                            {label: 'Metode', value: h.method === 'transfer' ? 'Transfer Bank' : 'Tunai'},
+                            {
+                              label: 'Dari',
+                              value: (
+                                <EntityNameWithEye
+                                  name={h.fromUserName}
+                                  ariaLabel={`Lihat profil ${h.fromUserName}`}
+                                  onInspect={(rect) => inspectUser({userId: h.fromUserId, userName: h.fromUserName, rect})}
+                                />
+                              ),
+                            },
+                            {label: 'Akun Tujuan', value: destLabel},
+                            {label: 'Penerima', value: h.toUserName ?? 'Menunggu konfirmasi'},
+                            {label: 'Nominal Sistem Awal', value: formatIDR(h.systemAmount), mono: true},
+                            {
+                              label: 'Nominal Diterima',
+                              value: h.receivedAmount != null ? formatIDR(h.receivedAmount) : '-',
+                              mono: true,
+                              tone: 'mint',
+                            },
+                            {
+                              label: 'Selisih',
+                              value: h.difference != null ? formatIDR(h.difference) : '-',
+                              mono: true,
+                              tone: h.difference ? 'amber' : 'default',
+                            },
+                            ...(h.transferReference
+                              ? [{label: 'Referensi Transfer', value: h.transferReference, mono: true}]
+                              : []),
+                            {label: 'Waktu Serah (WIB)', value: formatDateWIB(h.submittedAt, true), mono: true},
+                            {
+                              label: 'Waktu Konfirmasi',
+                              value: h.confirmedAt ? formatDateWIB(h.confirmedAt, true) : '-',
+                              mono: true,
+                            },
+                            ...(safeMapUrl
+                              ? [
+                                  {
+                                    label: 'Lokasi Penyerahan (GPS)',
+                                    fullWidth: true,
+                                    value: (
+                                      <a
+                                        href={safeMapUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 text-[var(--accent-primary)] font-semibold hover:underline"
+                                      >
+                                        <MapPin className="h-3.5 w-3.5" />
+                                        <span>{h.locationLabel ?? `${h.gpsLat}, ${h.gpsLng}`}</span>
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ),
+                                  },
+                                ]
+                              : []),
+                            ...(h.proofUrl
+                              ? [
+                                  {
+                                    label: h.method === 'transfer' ? 'Bukti Transfer' : 'Foto Penyerahan Tunai',
+                                    fullWidth: true,
+                                    value: (
+                                      <img
+                                        src={h.proofUrl}
+                                        alt="Bukti setoran"
+                                        className="mt-1.5 max-h-60 rounded-xl border border-[var(--border)] object-contain"
+                                      />
+                                    ),
+                                  },
+                                ]
+                              : []),
+                          ],
+                          notes: h.rejectedReason || h.differenceReason || h.notes || undefined,
+                        })
+                      }
+                      className="interactive-row cursor-pointer text-xs"
+                    >
+                      <td className="py-3 px-4 min-w-[205px]">
+                        <div className="flex items-center gap-2.5">
+                          {h.proofUrl ? (
+                            <img
+                              src={h.proofUrl}
+                              alt="Bukti"
+                              className="h-9 w-9 shrink-0 rounded-xl border border-[var(--border)] object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-muted)] text-[var(--text-muted)]">
+                              <Banknote className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-[var(--text-primary)] truncate">
+                              {h.handoverNo}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--text-muted)] flex items-center gap-1.5 truncate">
+                              <span>{formatDateWIB(h.submittedAt, true)}</span>
+                              {safeMapUrl && (
+                                <span className="inline-flex items-center gap-0.5 text-[var(--accent-primary)] font-semibold">
+                                  <MapPin className="h-3 w-3" /> GPS
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 hidden md:table-cell min-w-[180px]" onClick={(e) => e.stopPropagation()}>
+                        <div className="font-medium text-[var(--text-primary)]">
+                          <EntityNameWithEye
+                            name={h.fromUserName}
+                            ariaLabel={`Lihat profil ${h.fromUserName}`}
+                            onInspect={(rect) => inspectUser({userId: h.fromUserId, userName: h.fromUserName, rect})}
+                          />
+                        </div>
+                        <div className="text-[10.5px] text-[var(--text-muted)] truncate">
+                          → {destLabel}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 hidden sm:table-cell whitespace-nowrap">
+                        <span className="font-semibold capitalize">{h.method === 'transfer' ? 'Transfer' : 'Tunai'}</span>
+                        {h.transferReference && (
+                          <div className="font-mono text-[10px] text-[var(--text-muted)] truncate max-w-[130px]">
+                            {h.transferReference}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            h.status === 'disetujui'
+                              ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
+                              : h.status === 'ditolak'
+                                ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]'
+                                : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                          }`}
+                        >
+                          {statusText}
+                        </span>
+                        {h.balanceMovedAtSubmit && h.status === 'menunggu' && (
+                          <div className="text-[9.5px] text-[var(--text-muted)] mt-0.5">Saldo berpindah</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap">
+                        {formatIDR(h.submittedAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {canConfirm ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <MagneticButton size="sm" variant="mint" onClick={() => confirmHandover(h)}>
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Terima
+                            </MagneticButton>
+                            <MagneticButton size="sm" variant="ghost" onClick={() => openDisputeSheet(h)}>
+                              <XCircle className="h-3.5 w-3.5 text-[var(--accent-danger)]" /> Tolak
+                            </MagneticButton>
+                          </div>
+                        ) : (
+                          <span className="text-[10.5px] text-[var(--text-muted)]">Detail</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* BottomSheet: Serahkan Setoran Baru (dibuka via FAB + atau tombol desktop) */}
+      <BottomSheet
+        open={handoverOpen}
+        onClose={() => setHandoverOpen(false)}
+        title={user.role === 'petugas' ? 'Serahkan Setoran ke Admin' : 'Serahkan Setoran ke Pimpinan'}
+        subtitle="Saldo langsung dipindahkan saat disimpan. Penerima tetap dapat mengonfirmasi, mencatat selisih, atau menolak."
+        maxWidthClass="max-w-xl"
+        isDirty={Boolean(submitAmt || transferRef || proofUrl || notes)}
+      >
+        {myAccount && (
+          <form onSubmit={submitHandover} className="space-y-4 text-xs" noValidate>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--surface-muted)] px-3.5 py-2.5">
+              <div>
+                <div className="text-[10.5px] text-[var(--text-muted)]">Sumber Dana ({myAccount.label})</div>
+                <div className="font-mono text-sm font-bold text-[var(--accent-mint)]">
+                  {formatIDR(myAccount.currentBalance)}
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] p-0.5 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => {
@@ -539,7 +1050,7 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
                   }}
                   className={`rounded-lg px-3 py-1.5 cursor-pointer transition-colors ${
                     method === 'tunai'
-                      ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--accent-primary)] text-white shadow-xs'
                       : 'text-[var(--text-muted)]'
                   }`}
                 >
@@ -553,7 +1064,7 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
                   }}
                   className={`rounded-lg px-3 py-1.5 cursor-pointer transition-colors ${
                     method === 'transfer'
-                      ? 'bg-[var(--surface-solid)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--accent-primary)] text-white shadow-xs'
                       : 'text-[var(--text-muted)]'
                   }`}
                 >
@@ -616,7 +1127,6 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
               </Field>
             )}
 
-            {/* Unggah Bukti Wajib (Foto Penyerahan Tunai atau Bukti Transfer) */}
             <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)]/60 p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
@@ -682,198 +1192,74 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
-              <div className="flex-1">
-                <Field label="Catatan Penyerahan (Opsional)">
-                  <input
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Contoh: Diserahkan langsung di ruang bendahara..."
-                    className="input-pill"
-                  />
-                </Field>
-              </div>
+            <Field label="Catatan Penyerahan (Opsional)">
+              <input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Contoh: Diserahkan langsung di ruang bendahara..."
+                className="input-pill"
+              />
+            </Field>
+
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <MagneticButton type="button" variant="ghost" onClick={() => setHandoverOpen(false)}>
+                Batal
+              </MagneticButton>
               <MagneticButton type="submit" variant="mint" disabled={uploadingProof}>
                 <CheckCircle2 className="h-4 w-4" /> Serahkan &amp; Pindahkan Saldo
               </MagneticButton>
             </div>
           </form>
-        </div>
-      )}
-
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.handovers.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[var(--text-muted)]">Belum ada riwayat setoran berjenjang.</div>
-        ) : (
-          state.handovers.map((h) => {
-            const canConfirm =
-              h.status === 'menunggu' &&
-              ((h.stage === 'petugas_ke_admin' && user.role === 'admin') ||
-                (h.stage === 'admin_ke_pimpinan' && user.role === 'pimpinan'));
-            const safeMapUrl = buildSafeMapUrl(h.gpsLat, h.gpsLng);
-            const statusText =
-              h.status === 'menunggu'
-                ? 'Diserahkan · Menunggu Konfirmasi'
-                : h.status === 'disetujui'
-                  ? h.difference
-                    ? 'Diterima (Ada Selisih)'
-                    : 'Dikonfirmasi Diterima'
-                  : 'Ditolak (Saldo Dikembalikan)';
-            const destLabel = h.toAccountId ? accountLabelMap.get(h.toAccountId) ?? '-' : '-';
-
-            return (
-              <div
-                key={h.id}
-                onClick={() =>
-                  setDetailRow({
-                    title: `Setoran · ${h.handoverNo}`,
-                    subtitle: h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan',
-                    highlightLabel: 'Nominal Diserahkan',
-                    highlightValue: formatIDR(h.submittedAmount),
-                    highlightTone: h.status === 'disetujui' ? 'mint' : h.status === 'ditolak' ? 'danger' : 'amber',
-                    badge: statusText,
-                    badgeTone: h.status === 'disetujui' ? 'mint' : h.status === 'ditolak' ? 'danger' : 'amber',
-                    fields: [
-                      {label: 'Nomor Setoran', value: h.handoverNo, mono: true},
-                      {label: 'Metode', value: h.method === 'transfer' ? 'Transfer Bank' : 'Tunai'},
-                      {
-                        label: 'Dari',
-                        value: (
-                          <EntityNameWithEye
-                            name={h.fromUserName}
-                            ariaLabel={`Lihat profil ${h.fromUserName}`}
-                            onInspect={(rect) => inspectUser({userId: h.fromUserId, userName: h.fromUserName, rect})}
-                          />
-                        ),
-                      },
-                      {label: 'Akun Tujuan', value: destLabel},
-                      {label: 'Penerima', value: h.toUserName ?? 'Menunggu konfirmasi'},
-                      {label: 'Nominal Sistem Awal', value: formatIDR(h.systemAmount), mono: true},
-                      {
-                        label: 'Nominal Diterima',
-                        value: h.receivedAmount != null ? formatIDR(h.receivedAmount) : '-',
-                        mono: true,
-                        tone: 'mint',
-                      },
-                      {
-                        label: 'Selisih',
-                        value: h.difference != null ? formatIDR(h.difference) : '-',
-                        mono: true,
-                        tone: h.difference ? 'amber' : 'default',
-                      },
-                      ...(h.transferReference
-                        ? [{label: 'Referensi Transfer', value: h.transferReference, mono: true}]
-                        : []),
-                      {label: 'Waktu Serah (WIB)', value: formatDateWIB(h.submittedAt, true), mono: true},
-                      {
-                        label: 'Waktu Konfirmasi',
-                        value: h.confirmedAt ? formatDateWIB(h.confirmedAt, true) : '-',
-                        mono: true,
-                      },
-                      ...(safeMapUrl
-                        ? [
-                            {
-                              label: 'Lokasi Penyerahan (GPS)',
-                              fullWidth: true,
-                              value: (
-                                <a
-                                  href={safeMapUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 text-[var(--accent-primary)] font-semibold hover:underline"
-                                >
-                                  <MapPin className="h-3.5 w-3.5" />
-                                  <span>{h.locationLabel ?? `${h.gpsLat}, ${h.gpsLng}`}</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                              ),
-                            },
-                          ]
-                        : []),
-                      ...(h.proofUrl
-                        ? [
-                            {
-                              label: h.method === 'transfer' ? 'Bukti Transfer' : 'Foto Penyerahan Tunai',
-                              fullWidth: true,
-                              value: (
-                                <img
-                                  src={h.proofUrl}
-                                  alt="Bukti setoran"
-                                  className="mt-1.5 max-h-60 rounded-xl border border-[var(--border)] object-contain"
-                                />
-                              ),
-                            },
-                          ]
-                        : []),
-                    ],
-                    notes: h.rejectedReason || h.differenceReason || h.notes || undefined,
-                  })
-                }
-                className="interactive-row p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs cursor-pointer"
-              >
-                <div className="flex items-start gap-3 min-w-0">
-                  {h.proofUrl ? (
-                    <img
-                      src={h.proofUrl}
-                      alt="Bukti setoran"
-                      className="h-11 w-11 shrink-0 rounded-xl border border-[var(--border)] object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--surface-muted)] text-[var(--text-muted)]">
-                      <Banknote className="h-5 w-5" />
-                    </div>
-                  )}
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-mono font-bold text-[var(--text-primary)] truncate">
-                      {h.handoverNo} · {h.stage === 'petugas_ke_admin' ? 'Petugas → Admin' : 'Admin → Pimpinan'}
-                    </div>
-                    <div className="text-[var(--text-muted)] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span>Dari {h.fromUserName}</span>
-                      <span>· {h.method === 'transfer' ? 'Transfer' : 'Tunai'}</span>
-                      <span>· {formatDateWIB(h.submittedAt, true)}</span>
-                      {safeMapUrl && (
-                        <span className="inline-flex items-center gap-0.5 text-[var(--accent-primary)] font-medium">
-                          <MapPin className="h-3 w-3" /> GPS
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          h.status === 'disetujui'
-                            ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                            : h.status === 'ditolak'
-                              ? 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]'
-                              : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
-                        }`}
-                      >
-                        {statusText}
-                      </span>
-                      {h.balanceMovedAtSubmit && h.status === 'menunggu' && (
-                        <span className="text-[10px] text-[var(--text-muted)]">Saldo sudah berpindah</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-                  <span className="font-mono font-bold text-sm mr-1">{formatIDR(h.submittedAmount)}</span>
-                  {canConfirm && (
-                    <>
-                      <MagneticButton size="sm" variant="mint" onClick={() => confirmHandover(h)}>
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Konfirmasi Terima
-                      </MagneticButton>
-                      <MagneticButton size="sm" variant="ghost" onClick={() => openDisputeSheet(h)}>
-                        <XCircle className="h-3.5 w-3.5 text-[var(--accent-danger)]" /> Tolak / Selisih
-                      </MagneticButton>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })
         )}
-      </div>
+      </BottomSheet>
 
+      {/* BottomSheet: Catat Pencocokan Kas Fisik */}
+      <BottomSheet
+        open={reconcileOpen}
+        onClose={() => setReconcileOpen(false)}
+        title="Pencocokan Kas Fisik"
+        subtitle={myAccount ? `${myAccount.label} · Sistem: ${formatIDR(myAccount.currentBalance)}` : ''}
+        isDirty={Boolean(actualAmt || recReason)}
+      >
+        {myAccount && (
+          <form onSubmit={submitReconcile} className="space-y-4 text-xs">
+            <div className="rounded-2xl bg-[var(--surface-muted)] px-3.5 py-2.5 flex items-center justify-between">
+              <span className="text-[var(--text-muted)]">Saldo Catatan Sistem</span>
+              <strong className="font-mono text-sm text-[var(--text-primary)]">
+                {formatIDR(myAccount.currentBalance)}
+              </strong>
+            </div>
+            <Field label="Uang Fisik Aktual (IDR) *">
+              <input
+                type="number"
+                value={actualAmt}
+                onChange={(e) => setActualAmt(e.target.value)}
+                placeholder="Masukkan jumlah uang fisik di kas"
+                className="input-pill font-mono"
+                required
+              />
+            </Field>
+            <Field label="Catatan / Alasan Selisih">
+              <input
+                value={recReason}
+                onChange={(e) => setRecReason(e.target.value)}
+                placeholder="Contoh: Cocok sesuai amplop kas"
+                className="input-pill"
+              />
+            </Field>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <MagneticButton type="button" variant="ghost" onClick={() => setReconcileOpen(false)}>
+                Batal
+              </MagneticButton>
+              <MagneticButton type="submit" variant="primary">
+                Simpan Pencocokan
+              </MagneticButton>
+            </div>
+          </form>
+        )}
+      </BottomSheet>
+
+      {/* BottomSheet: Tolak / Catat Selisih */}
       <BottomSheet
         open={Boolean(disputeTarget)}
         onClose={() => setDisputeTarget(null)}
@@ -950,6 +1336,17 @@ export const KasSetoranPanel: React.FC<KasSetoranPanelProps> = ({state, user, on
           </form>
         )}
       </BottomSheet>
+
+      {canSubmit && (
+        <FloatingActionButton
+          ariaLabel={tab === 'pencocokan' ? 'Catat Pencocokan Kas' : 'Serahkan Setoran Baru'}
+          onSingleClick={() => {
+            setFormError('');
+            if (tab === 'pencocokan') setReconcileOpen(true);
+            else setHandoverOpen(true);
+          }}
+        />
+      )}
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </AppPageShell>
