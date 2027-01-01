@@ -6,7 +6,6 @@ export interface SimpleValidationResult<F extends string = string> {
   message?: string;
 }
 
-
 /**
  * Validasi formulir Tambah Tagihan Satuan:
  * - Semua kolom wajib diisi kecuali catatan (opsional).
@@ -404,4 +403,226 @@ export function validateArrearsWaiverForm(params: {
   }
   return {valid: true};
 }
+
+/**
+ * Mengecek apakah sebuah tagihan sudah menunggak & memiliki sisa (syarat wajib Pembebasan).
+ */
+export function isBillOverdueForWaiver(
+  bill: Pick<Bill, 'latestAmount' | 'concessionAmount' | 'paidAmount' | 'status' | 'dueDate'>,
+  todayISO: string
+): boolean {
+  if (bill.status === 'batal' || bill.status === 'lunas') return false;
+  const remaining = Math.max((bill.latestAmount || 0) - (bill.concessionAmount || 0) - (bill.paidAmount || 0), 0);
+  return remaining > 0 && bill.dueDate < todayISO;
+}
+
+/**
+ * Mengecek apakah sebuah tagihan berhak diberi Keringanan (bukan Pembebasan):
+ * harus belum dibayar (paidAmount === 0), belum lunas/batal, dan belum menunggak (dueDate >= todayISO).
+ */
+export function isBillEligibleForConcession(
+  bill: Pick<Bill, 'paidAmount' | 'status' | 'dueDate' | 'latestAmount' | 'concessionAmount'>,
+  todayISO: string
+): boolean {
+  if (bill.status === 'batal' || bill.status === 'lunas') return false;
+  if ((bill.paidAmount || 0) > 0) return false;
+  if (bill.dueDate < todayISO) return false;
+  const remaining = Math.max((bill.latestAmount || 0) - (bill.concessionAmount || 0), 0);
+  return remaining > 0;
+}
+
+/**
+ * Menentukan apakah sebuah aturan keringanan adalah Pembebasan tunggakan (permanen).
+ */
+export function isConcessionRuleWaiver(
+  rule: Pick<import('../types').ConcessionRule, 'isWaiver' | 'notes'>
+): boolean {
+  if (rule.isWaiver) return true;
+  const n = (rule.notes || '').toUpperCase();
+  return n.includes('[PEMBEBASAN]') || n.includes('[POTONG SEBAGIAN]');
+}
+
+/**
+ * Aturan penonaktifan Keringanan (satu arah):
+ * - Pembebasan TIDAK pernah bisa dinonaktifkan.
+ * - Yang sudah nonaktif TIDAK bisa diaktifkan kembali.
+ * - Keringanan TIDAK bisa dinonaktifkan bila ada tagihan terkait yang sudah dibayarkan (paidAmount > 0).
+ */
+export function canDeactivateConcession(
+  rule: Pick<import('../types').ConcessionRule, 'isActive' | 'isWaiver' | 'lockedPermanent' | 'notes'>,
+  relatedBills: Array<Pick<Bill, 'paidAmount' | 'status'>>
+): {allowed: boolean; reason?: string} {
+  if (!rule.isActive || rule.lockedPermanent) {
+    return {allowed: false, reason: 'Keringanan sudah nonaktif permanen dan tidak bisa diaktifkan kembali.'};
+  }
+  if (isConcessionRuleWaiver(rule)) {
+    return {allowed: false, reason: 'Pembebasan tunggakan bersifat permanen dan tidak dapat dinonaktifkan.'};
+  }
+  const hasPaidBill = relatedBills.some((b) => b.status !== 'batal' && (b.paidAmount || 0) > 0);
+  if (hasPaidBill) {
+    return {
+      allowed: false,
+      reason: 'Tidak dapat dinonaktifkan karena sudah ada tagihan terkait yang dibayarkan.',
+    };
+  }
+  return {allowed: true};
+}
+
+/**
+ * Mengevaluasi status nonaktif otomatis untuk keringanan:
+ * - Bulanan: tetap aktif bila masih ada tagihan dalam periode keringanan yang belum lunas (termasuk menunggak),
+ *   menjadi 'lunas_otomatis' bila seluruh tagihan yang ditagih sudah lunas dan melewati batas akhir,
+ *   atau 'masa_berakhir' bila melewati endDate tanpa tunggakan tersisa.
+ * - Nonbulanan / Satuan: menjadi 'lunas_otomatis' segera setelah tagihan terkait dibayar/lunas.
+ */
+export function evaluateConcessionAutoDeactivation(
+  rule: Pick<
+    import('../types').ConcessionRule,
+    'isActive' | 'isWaiver' | 'notes' | 'billCategory' | 'endDate' | 'inactiveReason'
+  >,
+  relatedBills: Array<Pick<Bill, 'status' | 'paidAmount' | 'latestAmount' | 'concessionAmount'>>,
+  todayISO: string
+): import('../types').ConcessionInactiveReason | null {
+  if (!rule.isActive) return rule.inactiveReason ?? 'manual';
+  if (isConcessionRuleWaiver(rule)) return null;
+
+  const activeBills = relatedBills.filter((b) => b.status !== 'batal');
+  const hasUnpaid = activeBills.some((b) => {
+    const rem = Math.max((b.latestAmount || 0) - (b.concessionAmount || 0) - (b.paidAmount || 0), 0);
+    return b.status !== 'lunas' && rem > 0;
+  });
+
+  if (rule.billCategory !== 'bulanan') {
+    if (activeBills.length > 0 && !hasUnpaid) return 'lunas_otomatis';
+    return null;
+  }
+
+  // Tagihan bulanan: selama masih ada tagihan dalam periode keringanan yang belum lunas/menunggak, tetap aktif
+  if (hasUnpaid) return null;
+
+  if (rule.endDate && todayISO > rule.endDate) {
+    return activeBills.length > 0 ? 'lunas_otomatis' : 'masa_berakhir';
+  }
+  if (activeBills.length > 0 && rule.endDate && todayISO >= rule.endDate) {
+    return 'lunas_otomatis';
+  }
+  return null;
+}
+
+export function getConcessionInactiveLabel(
+  reason?: import('../types').ConcessionInactiveReason
+): string {
+  if (reason === 'masa_berakhir') return 'Masa Berakhir';
+  if (reason === 'lunas_otomatis') return 'Lunas Otomatis';
+  return 'Dinonaktifkan Admin';
+}
+
+/**
+ * Menghitung Pembebasan / Potong Sebagian untuk tagihan menunggak berdasarkan
+ * kewajiban wajib yang tersisa SETELAH keringanan & pembayaran sebelumnya.
+ */
+export function computeWaiverFromRemainingObligation(
+  bill: Pick<Bill, 'latestAmount' | 'concessionAmount' | 'paidAmount' | 'status'>,
+  mode: 'bebaskan' | 'potong_sebagian',
+  discountType: 'persentase' | 'nominal',
+  value: number
+): {
+  previousConcession: number;
+  remainingBefore: number;
+  deltaDiscount: number;
+  concessionAmount: number;
+  netAmount: number;
+  remainingAfter: number;
+  nextStatus: Bill['status'];
+  isFullWaiver: boolean;
+} {
+  const latest = Math.max(bill.latestAmount || 0, 0);
+  const prevCon = Math.max(bill.concessionAmount || 0, 0);
+  const paid = Math.max(bill.paidAmount || 0, 0);
+  if (bill.status === 'batal') {
+    return {
+      previousConcession: prevCon,
+      remainingBefore: 0,
+      deltaDiscount: 0,
+      concessionAmount: prevCon,
+      netAmount: 0,
+      remainingAfter: 0,
+      nextStatus: 'batal',
+      isFullWaiver: false,
+    };
+  }
+  const remainingBefore = Math.max(latest - prevCon - paid, 0);
+  let deltaDiscount = 0;
+  if (mode === 'bebaskan') {
+    deltaDiscount = remainingBefore;
+  } else {
+    const raw =
+      discountType === 'persentase'
+        ? Math.round(remainingBefore * (Math.min(Math.max(value, 0), 100) / 100))
+        : Math.max(Math.round(value), 0);
+    deltaDiscount = Math.min(raw, remainingBefore);
+  }
+  const concessionAmount = Math.min(prevCon + deltaDiscount, latest - paid);
+  const netAmount = Math.max(latest - concessionAmount, 0);
+  const remainingAfter = Math.max(netAmount - paid, 0);
+  const isFullWaiver = latest > 0 && concessionAmount >= latest && paid === 0;
+  const nextStatus: Bill['status'] =
+    remainingAfter === 0 ? 'lunas' : paid > 0 ? 'sebagian' : 'belum_lunas';
+  return {
+    previousConcession: prevCon,
+    remainingBefore,
+    deltaDiscount,
+    concessionAmount,
+    netAmount,
+    remainingAfter,
+    nextStatus,
+    isFullWaiver,
+  };
+}
+
+/**
+ * Validasi pengajuan setoran berjenjang (Tunai wajib foto penyerahan; Transfer wajib bukti & referensi).
+ */
+export function validateHandoverSubmission(params: {
+  method: 'tunai' | 'transfer';
+  amountRaw: string;
+  availableBalance: number;
+  proofUrl: string;
+  transferReference: string;
+  toAccountId: string;
+}): SimpleValidationResult<'amount' | 'proof' | 'reference' | 'toAccount'> {
+  const amt = Number(params.amountRaw);
+  if (!params.amountRaw.trim() || !Number.isFinite(amt) || amt <= 0) {
+    return {valid: false, field: 'amount', message: 'Nominal setoran wajib diisi lebih dari Rp 0.'};
+  }
+  if (amt > params.availableBalance) {
+    return {
+      valid: false,
+      field: 'amount',
+      message: 'Nominal setoran melebihi saldo kas pengirim yang tersedia.',
+    };
+  }
+  if (!params.toAccountId.trim()) {
+    return {valid: false, field: 'toAccount', message: 'Pilih akun kas/rekening tujuan setoran.'};
+  }
+  if (!params.proofUrl.trim()) {
+    return {
+      valid: false,
+      field: 'proof',
+      message:
+        params.method === 'transfer'
+          ? 'Bukti transfer wajib diunggah sebelum mengirim setoran.'
+          : 'Foto penyerahan uang tunai wajib diunggah sebagai bukti setoran.',
+    };
+  }
+  if (params.method === 'transfer' && !params.transferReference.trim()) {
+    return {
+      valid: false,
+      field: 'reference',
+      message: 'Nomor referensi transfer / rekening tujuan wajib diisi.',
+    };
+  }
+  return {valid: true};
+}
+
 
