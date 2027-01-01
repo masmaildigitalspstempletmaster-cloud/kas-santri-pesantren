@@ -53,6 +53,8 @@ import {
 } from '../lib/format';
 import {isSupabaseConfigured} from '../lib/supabase';
 import {createSupabaseAuthMember, uploadTransferProofFile} from '../lib/supabaseSync';
+import {getBillDisplayStatus} from '../lib/billingRules';
+import {AuditLogPanel} from './AuditLogPanel';
 import {SmoothHeight} from './SmoothMotion';
 import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedControl} from './MotionUI';
 import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
@@ -1783,6 +1785,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
       .map((b) => {
         const st = studentMap.get(b.studentId);
         const rem = getBillRemaining(b);
+        const stInfo = getBillDisplayStatus(b);
         return {
           id: b.id,
           date: b.dueDate,
@@ -1791,9 +1794,9 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
           party: st ? `${st.fullName} (${st.nis})` : '-',
           officer: '-',
           method: b.category,
-          status: isBillOverdue(b) ? 'tunggakan' : b.status,
+          status: stInfo.key,
           amount: rem,
-          notes: `Nominal terbaru ${formatIDR(b.latestAmount)} · Keringanan ${formatIDR(b.concessionAmount)} · Dibayar ${formatIDR(b.paidAmount)}`,
+          notes: `Nominal terbaru ${formatIDR(b.latestAmount)} · Keringanan ${formatIDR(b.concessionAmount)} · Dibayar ${formatIDR(b.paidAmount)}${stInfo.isWaived ? ' · Dibebaskan penuh' : stInfo.isPartiallyDiscounted ? ' · Dipotong sebagian' : ''}`,
           rawExport: {
             Santri: st?.fullName ?? '-',
             NIS: st?.nis ?? '-',
@@ -1804,7 +1807,7 @@ export const LaporanPage: React.FC<ModuleProps> = ({state}) => {
             Keringanan: b.concessionAmount,
             Terbayar: b.paidAmount,
             SisaTagihan: rem,
-            Status: isBillOverdue(b) ? 'Tunggakan' : b.status,
+            Status: stInfo.isPartiallyDiscounted && stInfo.key !== 'dipotong_sebagian' ? `${stInfo.label} (Dipotong Sebagian)` : stInfo.label,
           },
         };
       });
@@ -2214,27 +2217,26 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
           tone: 'plum',
           icon: <RotateCcw className="h-4 w-4" />,
         },
-        {
-          label: 'Riwayat Koreksi Lama',
-          value: emergencyRequests.length,
-          tone: 'amber',
-          icon: <Lock className="h-4 w-4" />,
-        },
+        ...(emergencyRequests.length > 0
+          ? [
+              {
+                label: 'Arsip Koreksi Lama',
+                value: emergencyRequests.length,
+                tone: 'amber' as const,
+                icon: <Lock className="h-4 w-4" />,
+              },
+            ]
+          : []),
       ]}
     >
-      {/* Kebijakan terbaru: Koreksi Darurat telah dinonaktifkan */}
-      <SmoothHeight>
-        <div className="bento-card p-5 space-y-3 content-swap-enter">
-          <div>
-            <h2 className="font-display text-base font-bold flex items-center gap-2">
+      {/* Tampilkan arsip Koreksi Darurat hanya bila ada data lama */}
+      {emergencyRequests.length > 0 && (
+        <SmoothHeight>
+          <div className="bento-card p-4 space-y-2.5 content-swap-enter">
+            <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
               <Lock className="h-4 w-4 text-[var(--accent-amber)]" />
-              Kebijakan Penguncian Nominal Otomatisasi
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed mt-1">
-              Fitur <strong>Koreksi Darurat</strong> telah <strong>dinonaktifkan secara permanen</strong>. Aturan tagihan bulanan maupun nonbulanan yang sudah berada dalam masa otomatisasi tidak dapat diubah nominalnya. Bila terjadi kesalahan nominal atau penyesuaian khusus, gunakan menu <strong>Keringanan Satuan / Massal</strong> dengan alasan <em>Kesalahan Input / Pembuatan Tagihan</em>.
-            </p>
-          </div>
-          {emergencyRequests.length > 0 && (
+              Arsip Koreksi Darurat (Nonaktif)
+            </div>
             <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/40">
               {emergencyRequests.map((req) => (
                 <div key={req.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -2246,18 +2248,18 @@ export const PusatPersetujuanPage: React.FC<ModuleProps> = ({state, user, onUpda
                       </span>
                     </div>
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      Arsip baca-saja · Alasan: {req.reason} · Diajukan {req.requestedByName}
+                      Arsip baca-saja · {req.reason} · {req.requestedByName}
                     </p>
                   </div>
                   <span className="rounded-full bg-[var(--surface-solid)] px-2 py-0.5 text-[10px] font-semibold capitalize text-[var(--text-muted)]">
-                    {req.status === 'selesai' ? 'Selesai (Arsip)' : 'Ditutup (Nonaktif)'}
+                    {req.status === 'selesai' ? 'Selesai (Arsip)' : 'Ditutup'}
                   </span>
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      </SmoothHeight>
+          </div>
+        </SmoothHeight>
+      )}
 
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {state.cancellations.length === 0 ? (
@@ -3163,68 +3165,7 @@ export const NotifikasiPage: React.FC<ModuleProps> = ({state, user, onNavigate})
   );
 };
 
-export const AuditPage: React.FC<ModuleProps> = ({state}) => {
-  const {inspectUser} = useQuickEntity();
-  const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
-  return (
-    <AppPageShell
-      icon={<History className="h-6 w-6" />}
-      title="Riwayat Audit"
-      description="Rekam jejak seluruh aktivitas perubahan data santri, keuangan, setoran, dan pengarsipan."
-      stats={[{label: 'Catatan Audit', value: state.auditLogs.length, icon: <History className="h-4 w-4" />}]}
-    >
-      <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
-        {state.auditLogs.map((l) => (
-          <div
-            key={l.id}
-            onClick={() =>
-              setDetailRow({
-                title: `Audit · ${l.action}`,
-                subtitle: `${l.actorName} (${l.actorRole})`,
-                badge: l.actorRole,
-                badgeTone: 'plum',
-                fields: [
-                  {
-                    label: 'Pelaku',
-                    value: (
-                      <EntityNameWithEye
-                        name={l.actorName}
-                        ariaLabel={`Lihat profil ${l.actorName}`}
-                        onInspect={(rect) => inspectUser({userName: l.actorName, rect})}
-                      />
-                    ),
-                  },
-                  {label: 'Peran', value: l.actorRole},
-                  {label: 'Aksi', value: l.action, mono: true},
-                  {label: 'Tabel / Entitas', value: l.entityTable, mono: true},
-                  {label: 'Waktu WIB', value: formatDateWIB(l.createdAt, true), mono: true, fullWidth: true},
-                ],
-                notes: l.summary,
-              })
-            }
-            className="interactive-row p-4 flex items-start justify-between gap-3 text-xs cursor-pointer"
-          >
-            <div className="min-w-0">
-              <div className="font-medium text-[var(--text-primary)]">{l.summary}</div>
-              <div className="text-[var(--text-muted)] flex flex-wrap items-center gap-2 mt-0.5" onClick={(e) => e.stopPropagation()}>
-                <span className="inline-flex max-w-[180px]">
-                  <EntityNameWithEye
-                    name={l.actorName}
-                    ariaLabel={`Lihat profil ${l.actorName}`}
-                    onInspect={(rect) => inspectUser({userName: l.actorName, rect})}
-                  />
-                </span>
-                <span>· {l.actorRole} · {l.action}</span>
-              </div>
-            </div>
-            <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">{formatDateWIB(l.createdAt, true)}</span>
-          </div>
-        ))}
-      </div>
-      <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
-    </AppPageShell>
-  );
-};
+export const AuditPage: React.FC<ModuleProps> = ({state}) => <AuditLogPanel state={state} />;
 
 export const ProfilPage: React.FC<
   ModuleProps & {onSwitchRole?: (role: UserRole) => void; onLogout?: () => void | Promise<void>}
