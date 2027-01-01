@@ -3,8 +3,9 @@ import {AlertTriangle, CheckCircle2, HandHeart, ShieldCheck} from 'lucide-react'
 import type {AppStateSnapshot, ConcessionType, Student, UserProfile} from '../types';
 import {formatIDR, getBillRemaining, makeId} from '../lib/format';
 import {
-  computeBillConcessionUpdate,
+  computeWaiverFromRemainingObligation,
   getBillDisplayStatus,
+  isBillOverdueForWaiver,
   validateArrearsWaiverForm,
 } from '../lib/billingRules';
 import {getLocalTodayISO} from '../lib/paymentHelpers';
@@ -53,13 +54,13 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
     [state.students, studentId]
   );
 
-  // Semua tagihan sudah terbit yang masih memiliki sisa (termasuk tunggakan bulan lewat & nonbulanan/satuan)
+  // Khusus tagihan yang SUDAH MENUNGGAK (melewati jatuh tempo) & masih memiliki sisa kewajiban
   const eligibleBills = useMemo(() => {
     if (!studentId) return [];
     return state.bills
-      .filter((b) => b.studentId === studentId && b.status !== 'batal' && getBillRemaining(b) > 0)
+      .filter((b) => b.studentId === studentId && isBillOverdueForWaiver(b, todayISO))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }, [state.bills, studentId]);
+  }, [state.bills, studentId, todayISO]);
 
   const toggleBill = (id: string) => {
     setSelectedBillIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -81,10 +82,14 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
     return eligibleBills
       .filter((b) => picked.has(b.id))
       .map((b) => {
-        const calc = computeBillConcessionUpdate(b, mode, discountType, numVal);
-        const beforeRem = getBillRemaining(b);
-        const afterRem = Math.max(calc.netAmount - b.paidAmount, 0);
-        return {bill: b, calc, beforeRem, afterRem, deltaDiscount: Math.max(beforeRem - afterRem, 0)};
+        const calc = computeWaiverFromRemainingObligation(b, mode, discountType, numVal);
+        return {
+          bill: b,
+          calc,
+          beforeRem: calc.remainingBefore,
+          afterRem: calc.remainingAfter,
+          deltaDiscount: calc.deltaDiscount,
+        };
       });
   }, [eligibleBills, selectedBillIds, mode, discountType, valueRaw]);
 
@@ -120,7 +125,7 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
     const targetMap = new Map(previewRows.map((r) => [r.bill.id, r]));
 
     onUpdate((prev) => {
-      const createdConcessions = previewRows.map(({bill, calc}) => ({
+      const createdConcessions = previewRows.map(({bill, deltaDiscount}) => ({
         id: makeId('con'),
         billCategory: bill.category,
         monthlyRuleId: bill.monthlyRuleId,
@@ -135,21 +140,31 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
             ? 100
             : discountType === 'persentase'
             ? Math.min(numVal, 100)
-            : calc.concessionAmount,
-        startDate: bill.dueDate < todayISO ? bill.dueDate : todayISO,
-        endDate: bill.dueDate < todayISO ? bill.dueDate : todayISO,
+            : deltaDiscount,
+        startDate: bill.dueDate,
+        endDate: bill.dueDate,
         isActive: true,
+        isWaiver: true,
+        lockedPermanent: true,
         notes: `${mode === 'bebaskan' ? '[PEMBEBASAN]' : '[POTONG SEBAGIAN]'} ${reasonClean}`,
         sourceType: 'satuan' as const,
         concessionBatchId: batchId,
       }));
 
-      const affectedBillIds = new Set(targetMap.keys());
-      const nextExistingConcessions = prev.concessions.map((c) =>
-        c.isActive && c.studentId === selectedStudent.id && c.targetBillId && affectedBillIds.has(c.targetBillId)
-          ? {...c, isActive: false}
-          : c
-      );
+      // Keringanan satuan sebelumnya hanya otomatis selesai apabila tunggakan ini menjadi lunas penuh
+      const nextExistingConcessions = prev.concessions.map((c) => {
+        if (!c.isActive || c.studentId !== selectedStudent.id || !c.targetBillId) return c;
+        const hit = targetMap.get(c.targetBillId);
+        if (hit && hit.afterRem === 0 && !c.isWaiver) {
+          return {
+            ...c,
+            isActive: false,
+            inactiveReason: 'lunas_otomatis' as const,
+            lockedPermanent: true,
+          };
+        }
+        return c;
+      });
 
       const nextBills = prev.bills.map((b) => {
         const hit = targetMap.get(b.id);
@@ -171,7 +186,7 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
         actorRole: user.role,
         action: mode === 'bebaskan' ? 'PEMBEBASAN_TUNGGAKAN' : 'POTONG_SEBAGIAN_TUNGGAKAN',
         entityTable: 'concession_rules',
-        summary: `${mode === 'bebaskan' ? 'Membebaskan penuh' : 'Memotong sebagian'} ${previewRows.length} tagihan ${selectedStudent.fullName} (${selectedStudent.nis}): ${billNamesSummary} — Total sisa ${formatIDR(totalBefore)} → ${formatIDR(totalAfter)} (potongan ${formatIDR(totalDiscount)}). Alasan: ${reasonClean}`,
+        summary: `${mode === 'bebaskan' ? 'Membebaskan permanen' : 'Memotong permanen sebagian'} ${previewRows.length} tunggakan ${selectedStudent.fullName} (${selectedStudent.nis}): ${billNamesSummary} — Total sisa ${formatIDR(totalBefore)} → ${formatIDR(totalAfter)} (potongan ${formatIDR(totalDiscount)}). Alasan: ${reasonClean}`,
         createdAt: nowIso,
       };
 
@@ -181,7 +196,7 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
         bills: nextBills,
         auditLogs: [auditEntry, ...prev.auditLogs],
       };
-    }, `${mode === 'bebaskan' ? 'Pembebasan penuh' : 'Potongan sebagian'} berhasil diterapkan ke ${previewRows.length} tagihan dan dicatat di Riwayat Audit.`);
+    }, `${mode === 'bebaskan' ? 'Pembebasan permanen' : 'Potongan sebagian permanen'} berhasil diterapkan ke ${previewRows.length} tunggakan dan dicatat di Riwayat Audit.`);
 
     setConfirmOpen(false);
     setStudentId('');
@@ -198,16 +213,16 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
         <div>
           <h2 className="font-display text-base font-bold flex items-center gap-2">
             <HandHeart className="h-4 w-4 text-[var(--accent-plum)]" />
-            Keringanan &amp; Pembebasan Tunggakan
+            Pembebasan Tunggakan (Permanen)
           </h2>
           <p className="text-[11px] text-[var(--text-muted)]">
-            Pilih langsung tagihan atau tunggakan yang sudah lewat untuk dibebaskan penuh atau dipotong sebagian.
+            Khusus tagihan yang sudah melewati jatuh tempo (menunggak). Jika sudah punya keringanan sebelumnya, potongan dihitung dari sisa kewajiban wajib setelah keringanan.
           </p>
         </div>
 
         <CompactInfoNote
-          summary="Setiap pembebasan atau potongan otomatis tercatat di Riwayat Audit dan terpisah dari uang kas masuk."
-          detail="Jika tagihan dibebaskan penuh (100% tanpa pembayaran kas), statusnya tampil sebagai 'Dibebaskan'. Jika dipotong sebagian, label 'Dipotong Sebagian' muncul beserta sisa yang masih harus dibayar. Tidak mengubah aturan keringanan rutin bulan depan."
+          summary="Pembebasan bersifat permanen dan tidak dapat dinonaktifkan kembali. Untuk tagihan yang belum jatuh tempo, gunakan menu Keringanan."
+          detail="Sistem hanya menampilkan tagihan dengan tanggal jatuh tempo sebelum hari ini dan masih bersisa. Setiap pembebasan penuh atau potong sebagian otomatis tercatat di Riwayat Audit dan dihitung dari sisa kewajiban setelah keringanan & pembayaran sebelumnya."
         />
 
         {errorMsg && (
@@ -236,11 +251,11 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
           />
         </div>
 
-        {/* Daftar Tagihan / Tunggakan yang bisa dicentang langsung */}
+        {/* Daftar Tagihan yang sudah menunggak (lewat jatuh tempo) */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              Pilih Tagihan / Tunggakan ({selectedBillIds.length}/{eligibleBills.length}) *
+              Pilih Tunggakan ({selectedBillIds.length}/{eligibleBills.length}) *
             </span>
             {eligibleBills.length > 1 && (
               <button
@@ -255,11 +270,11 @@ export const TunggakanPembebasanPanel: React.FC<TunggakanPembebasanPanelProps> =
 
           {!studentId ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-5 text-center text-xs text-[var(--text-muted)]">
-              Pilih santri terlebih dahulu untuk menampilkan tagihan &amp; tunggakan yang belum lunas.
+              Pilih santri terlebih dahulu untuk menampilkan tagihan yang sudah melewati jatuh tempo (menunggak).
             </div>
           ) : eligibleBills.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-5 text-center text-xs text-[var(--text-muted)]">
-              Santri ini tidak memiliki tagihan atau tunggakan yang masih bersisa.
+              Santri ini tidak memiliki tunggakan (tagihan lewat jatuh tempo yang bersisa). Untuk tagihan belum jatuh tempo, gunakan menu Keringanan.
             </div>
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
