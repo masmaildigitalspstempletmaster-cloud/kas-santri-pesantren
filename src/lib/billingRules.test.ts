@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeBillConcessionUpdate,
+  getBillDisplayStatus,
   isCatalogPublishedOrAutomated,
   isMonthlyRulePublishedOrAutomated,
+  validateArrearsWaiverForm,
   validateCatalogAutoSetupForm,
   validateManualBillForm,
   validateMonthlyAutoSetupForm,
@@ -196,3 +199,92 @@ test('Keringanan eligibility allows only published or automated rules/catalogs',
   assert.equal(isCatalogPublishedOrAutomated({id: 'c2', autoPublish: true}, bills, 's2'), true);
   assert.equal(isCatalogPublishedOrAutomated({id: 'c3', autoPublish: false}, bills), false);
 });
+
+test('getBillDisplayStatus distinguishes Dibebaskan, Dipotong Sebagian, Tunggakan, and Lunas', () => {
+  assert.equal(
+    getBillDisplayStatus(
+      {latestAmount: 300000, concessionAmount: 300000, paidAmount: 0, status: 'lunas', dueDate: '2026-08-10'},
+      '2026-12-31'
+    ).key,
+    'dibebaskan'
+  );
+  const partialFuture = getBillDisplayStatus(
+    {latestAmount: 300000, concessionAmount: 100000, paidAmount: 0, status: 'belum_lunas', dueDate: '2027-01-20'},
+    '2026-12-31'
+  );
+  assert.equal(partialFuture.key, 'dipotong_sebagian');
+  assert.equal(partialFuture.label, 'Dipotong Sebagian');
+  assert.equal(partialFuture.isPartiallyDiscounted, true);
+
+  const partialOverdue = getBillDisplayStatus(
+    {latestAmount: 300000, concessionAmount: 100000, paidAmount: 0, status: 'belum_lunas', dueDate: '2026-08-10'},
+    '2026-12-31'
+  );
+  assert.equal(partialOverdue.key, 'tunggakan');
+  assert.equal(partialOverdue.isPartiallyDiscounted, true);
+
+  const paidWithDiscount = getBillDisplayStatus(
+    {latestAmount: 300000, concessionAmount: 100000, paidAmount: 200000, status: 'lunas', dueDate: '2026-08-10'},
+    '2026-12-31'
+  );
+  assert.equal(paidWithDiscount.key, 'lunas');
+  assert.equal(paidWithDiscount.isPartiallyDiscounted, true);
+});
+
+test('computeBillConcessionUpdate and validateArrearsWaiverForm work safely', () => {
+  const full = computeBillConcessionUpdate(
+    {latestAmount: 250000, paidAmount: 0, status: 'belum_lunas'},
+    'bebaskan',
+    'persentase',
+    100
+  );
+  assert.equal(full.concessionAmount, 250000);
+  assert.equal(full.nextStatus, 'lunas');
+  assert.equal(full.isFullWaiver, true);
+
+  const capped = computeBillConcessionUpdate(
+    {latestAmount: 250000, paidAmount: 100000, status: 'sebagian'},
+    'potong_sebagian',
+    'nominal',
+    200000
+  );
+  assert.equal(capped.concessionAmount, 150000);
+  assert.equal(capped.netAmount, 100000);
+  assert.equal(capped.nextStatus, 'lunas');
+  assert.equal(capped.isFullWaiver, false);
+
+  assert.equal(
+    validateArrearsWaiverForm({
+      studentId: 's1',
+      selectedBillCount: 0,
+      mode: 'bebaskan',
+      discountType: 'persentase',
+      valueRaw: '',
+      notes: 'Kurang mampu',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateArrearsWaiverForm({
+      studentId: 's1',
+      selectedBillCount: 2,
+      mode: 'potong_sebagian',
+      discountType: 'persentase',
+      valueRaw: '120',
+      notes: 'Kurang mampu',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateArrearsWaiverForm({
+      studentId: 's1',
+      selectedBillCount: 2,
+      mode: 'bebaskan',
+      discountType: 'persentase',
+      valueRaw: '',
+      notes: 'Kurang mampu',
+    }).valid,
+    true
+  );
+});
+
