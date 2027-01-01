@@ -1,6 +1,13 @@
 export type UserRole = 'pimpinan' | 'admin' | 'petugas';
 export type ThemeMode = 'dark-plum' | 'soft-lavender' | 'cream-peach';
 export type AmbienceMode = 'light' | 'dim' | 'dark';
+export type ColorPaletteId =
+  | 'coral-plum'
+  | 'emerald-gold'
+  | 'sapphire-teal'
+  | 'indigo-violet'
+  | 'amber-bronze'
+  | 'rose-berry';
 export type HeroRotationMode = 'sequential' | 'random';
 export type ImageFocusPosition = 'top' | 'center' | 'bottom';
 export type StoragePlanMode = 'free' | 'pro' | 'custom';
@@ -31,6 +38,7 @@ export type HandoverStage = 'petugas_ke_admin' | 'admin_ke_pimpinan';
 export type NavPageId =
   | 'dashboard'
   | 'santri'
+  | 'cetak_kartu'
   | 'kelas_kamar'
   | 'tahun_ajaran'
   | 'tagihan'
