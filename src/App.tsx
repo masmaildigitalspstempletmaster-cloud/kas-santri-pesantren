@@ -1285,14 +1285,22 @@ const AppShell: React.FC = () => {
   }
 
   const isNestedPage = page !== 'dashboard';
+  const isDesktopLockedPage =
+    page !== 'dashboard' &&
+    page !== 'pembayaran' &&
+    page !== 'pengaturan' &&
+    page !== 'backup_reset' &&
+    page !== 'profil';
 
   return (
     <QuickEntityProvider state={state}>
     <div
       className={
-        isNestedPage
-          ? 'h-dvh overflow-hidden flex md:h-auto md:min-h-screen md:overflow-visible print:h-auto print:overflow-visible'
-          : 'min-h-screen flex'
+        isDesktopLockedPage
+          ? 'h-dvh overflow-hidden flex print:h-auto print:overflow-visible'
+          : isNestedPage
+            ? 'h-dvh overflow-hidden flex md:h-auto md:min-h-screen md:overflow-visible print:h-auto print:overflow-visible'
+            : 'min-h-screen flex'
       }
     >
       {/* ==================================================================
@@ -1586,9 +1594,11 @@ const AppShell: React.FC = () => {
         {/* MAIN CONTENT dengan modern Page Transition Animation */}
         <main
           className={
-            isNestedPage
-              ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:block md:overflow-visible md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:h-auto print:overflow-visible'
-              : 'mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6'
+            isDesktopLockedPage
+              ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:px-5 md:pt-4 md:pb-3 lg:px-6 lg:pt-5 lg:pb-4 print:h-auto print:overflow-visible'
+              : isNestedPage
+                ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:block md:overflow-visible md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:h-auto print:overflow-visible'
+                : 'mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6'
           }
         >
           {isSupabaseConfigured && dataLoading && (
@@ -1600,9 +1610,11 @@ const AppShell: React.FC = () => {
           <div
             key={page}
             className={
-              isNestedPage
-                ? 'flex-1 min-h-0 flex flex-col md:block animate-page-enter print:h-auto'
-                : 'animate-page-enter'
+              isDesktopLockedPage
+                ? 'flex-1 min-h-0 flex flex-col animate-page-enter print:h-auto'
+                : isNestedPage
+                  ? 'flex-1 min-h-0 flex flex-col md:block animate-page-enter print:h-auto'
+                  : 'animate-page-enter'
             }
           >
             {renderPage()}
@@ -1610,7 +1622,7 @@ const AppShell: React.FC = () => {
         </main>
 
         {/* FOOTER DESKTOP & TABLET */}
-        <footer className="hidden md:block border-t border-[var(--border)] py-3.5 text-center text-xs text-[var(--text-muted)] no-print">
+        <footer className={`${isDesktopLockedPage ? 'hidden' : 'hidden md:block'} border-t border-[var(--border)] py-3.5 text-center text-xs text-[var(--text-muted)] no-print`}>
           {state.settings.institutionName} · {activeYearLabel} ·{' '}
           {isSupabaseConfigured ? 'Terhubung ke Supabase' : 'Mode Pratinjau Lokal'}
         </footer>
