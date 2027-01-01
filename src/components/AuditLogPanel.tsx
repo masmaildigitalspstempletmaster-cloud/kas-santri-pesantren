@@ -110,28 +110,29 @@ export const AuditLogPanel: React.FC<{state: AppStateSnapshot}> = ({state}) => {
           />
         </PageFilterBar>
       }
-    >
-      {/* Filter desktop */}
-      <div className="hidden md:flex bento-card p-3.5 flex-col gap-3">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="relative flex-1 lg:max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama admin, aksi, santri, atau alasan..."
-              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2 pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
+      desktopFilterBar={
+        <div className="layer-filter rounded-2xl p-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+            <div className="relative flex-1 lg:max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama admin, aksi, santri, atau alasan..."
+                className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+              />
+            </div>
+            <SegmentedControl
+              ariaLabel="Filter kategori riwayat audit"
+              size="sm"
+              value={category}
+              onChange={setCategory}
+              options={CATEGORY_OPTIONS}
             />
           </div>
-          <SegmentedControl
-            ariaLabel="Filter kategori riwayat audit"
-            size="sm"
-            value={category}
-            onChange={setCategory}
-            options={CATEGORY_OPTIONS}
-          />
         </div>
-      </div>
+      }
+    >
 
       <div className="bento-card divide-y divide-[var(--border)] overflow-hidden">
         {filteredLogs.length === 0 ? (
