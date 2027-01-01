@@ -674,28 +674,34 @@
   transform: scale(0.992);
 }
 
-/* 4-Layer Elevation Helpers (Header > Submenu > Filter > Recessed Scroll Well) */
-.layer-submenu {
-  background-color: var(--layer-submenu-bg);
-  border: 1px solid var(--layer-submenu-border);
-  box-shadow: var(--layer-submenu-shadow);
-  backdrop-filter: blur(18px);
-}
-.layer-filter {
-  background-color: var(--layer-filter-bg);
-  border: 1px solid var(--layer-filter-border);
-  backdrop-filter: blur(14px);
-}
-.layer-scroll-well {
-  background-color: var(--layer-scroll-bg);
-  border: 1px solid var(--layer-scroll-border);
-  box-shadow: var(--layer-scroll-shadow);
-  border-radius: 1rem;
-  padding: 0.625rem;
-}
-@media (min-width: 768px) {
+@layer components {
+  /* 4-Layer Elevation Helpers (Header > Submenu > Filter > Recessed Scroll Well) */
+  .layer-submenu {
+    background-color: var(--layer-submenu-bg);
+    border: 1px solid var(--layer-submenu-border);
+    box-shadow: var(--layer-submenu-shadow);
+    backdrop-filter: blur(18px);
+  }
+  .layer-filter {
+    background-color: var(--layer-filter-bg);
+    border: 1px solid var(--layer-filter-border);
+    backdrop-filter: blur(14px);
+  }
   .layer-scroll-well {
-    padding: 0.75rem;
+    background-color: var(--layer-scroll-bg);
+    border: 1px solid var(--layer-scroll-border);
+    box-shadow: var(--layer-scroll-shadow);
+    border-radius: 1rem;
+    padding: 0.625rem;
+  }
+  @media (min-width: 768px) {
+    .layer-scroll-well {
+      padding: 0.75rem;
+    }
+  }
+  /* Reserve exact space for fixed mobile bottom nav (h-16 + 1px border + pb-safe + 8px gap) */
+  .mobile-nav-clearance {
+    padding-bottom: calc(4rem + 1px + max(0.5rem, env(safe-area-inset-bottom)) + 0.5rem);
   }
 }
 
