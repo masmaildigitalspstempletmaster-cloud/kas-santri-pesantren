@@ -95,8 +95,14 @@ import {
   validateMonthlyAutoPublishConfig,
 } from '../lib/automationHelpers';
 import {
+  canDeactivateConcession,
+  computeWaiverFromRemainingObligation,
+  evaluateConcessionAutoDeactivation,
   getBillDisplayStatus,
+  getConcessionInactiveLabel,
+  isBillEligibleForConcession,
   isCatalogPublishedOrAutomated,
+  isConcessionRuleWaiver,
   isMonthlyRulePublishedOrAutomated,
   validateCatalogAutoSetupForm,
   validateManualBillForm,
@@ -115,6 +121,7 @@ import {
 import {buildMultiMonthEntries, MultiMonthPaymentPanel} from './MultiMonthPaymentPanel';
 import {FloatingActionButton} from './ReusableFab';
 import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
+import {StudentIdentityCell} from './StudentIdentityCell';
 
 export interface RecordPaymentInput {
   studentId: string;
@@ -149,6 +156,7 @@ interface ModuleProps {
    ========================================================================== */
 export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const {notify} = useActionFeedback();
+  const {inspectStudent} = useQuickEntity();
   const isAdmin = user.role === 'admin';
   const [tab, setTab] = useState<'daftar' | 'bulanan' | 'nonbulanan' | 'ubah_nominal'>('daftar');
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
@@ -620,8 +628,8 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       notify(msg, 'error');
       return;
     }
-    if (!mTargetAll && mSelClasses.length === 0 && mSelRooms.length === 0) {
-      const msg = 'Pilih minimal satu Kelas atau Kamar, atau centang "Targetkan seluruh santri aktif".';
+    if (mAutoPublish && !mTargetAll && mSelClasses.length === 0 && mSelRooms.length === 0) {
+      const msg = 'Pilih minimal satu Kelas atau Kamar, atau centang "Targetkan seluruh santri aktif" untuk otomatisasi.';
       setMError(msg);
       notify(msg, 'error');
       return;
@@ -652,9 +660,10 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
       startDate: mStartDate || todayISO,
       createdDate: mStartDate || todayISO,
       amount: amt,
-      targetAll: mTargetAll,
-      targetClassIds: mTargetAll ? [] : mSelClasses,
-      targetRoomIds: mTargetAll ? [] : mSelRooms,
+      // Penargetan hanya disimpan ketika otomatisasi diaktifkan; bila manual, dipilih saat penerbitan
+      targetAll: mAutoPublish ? mTargetAll : false,
+      targetClassIds: mAutoPublish && !mTargetAll ? mSelClasses : [],
+      targetRoomIds: mAutoPublish && !mTargetAll ? mSelRooms : [],
       notes: mNotes.trim(),
       isActive: true,
       autoPublish: mAutoPublish,
@@ -1899,29 +1908,23 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                         }
                         className="submenu-trigger-reset w-full text-left rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)]/80 px-3 py-2.5 flex items-center gap-3 active:scale-[0.99] transition-transform cursor-pointer"
                       >
-                        <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border font-display text-xs font-bold ${avatarClass}`}
-                          aria-hidden="true"
-                        >
-                          {initials}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-bold text-[var(--text-primary)] truncate">
-                              {st?.fullName ?? '-'}
-                            </span>
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <StudentIdentityCell
+                              student={st}
+                              fallbackName={st?.fullName ?? '-'}
+                              subtitle={`${st?.nis ?? '-'}${st ? ` · ${classMap.get(st.classId) ?? '-'}` : ''}`}
+                              size="sm"
+                            />
                             <BillStatusBadge bill={b} todayISO={todayISO} compact />
                           </div>
-                          <div className="mt-0.5 flex items-end justify-between gap-2">
+                          <div className="flex items-end justify-between gap-2 pl-[42px]">
                             <div className="min-w-0">
                               <div className="text-[11px] text-[var(--text-secondary)] truncate flex items-center gap-1">
                                 <span className="truncate">{displayTitle}</span>
                                 {stillEst && (
                                   <Sparkles className="h-2.5 w-2.5 shrink-0 text-[var(--accent-amber)]" />
                                 )}
-                              </div>
-                              <div className="text-[10px] text-[var(--text-muted)] font-mono truncate">
-                                NIS: {st?.nis ?? '-'}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
@@ -1988,7 +1991,16 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.click()}
                           className="interactive-row"
                         >
-                          <td className="py-3 px-4 font-medium text-[var(--text-primary)]">{st?.fullName ?? '-'}</td>
+                          <td className="py-3 px-4 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                            <StudentIdentityCell
+                              student={st}
+                              fallbackName={st?.fullName ?? '-'}
+                              subtitle={`${st?.nis ?? '-'}${st ? ` · ${classMap.get(st.classId) ?? '-'}` : ''}`}
+                              onInspect={(rect) =>
+                                inspectStudent({studentId: b.studentId, studentName: st?.fullName ?? '-', rect})
+                              }
+                            />
+                          </td>
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{displayTitle}</span>
@@ -3584,64 +3596,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </div>
               </div>
 
-              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
-                <input type="checkbox" checked={mTargetAll} onChange={(e) => setMTargetAll(e.target.checked)} />
-                Targetkan seluruh santri aktif
-              </label>
-
-              {!mTargetAll && (
-                <div className="space-y-3">
-                  {/* A.1: Opsi 1 dengan bahasa mudah & saran penutup kekurangan */}
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--accent-primary-soft)]/50 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
-                    <Info className="h-4 w-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
-                    <div>
-                      Pilih <strong>Kelas saja</strong> untuk menagih semua santri di kelas tersebut, <strong>Kamar saja</strong> untuk semua santri di kamar tersebut, atau pilih <strong>keduanya</strong> untuk menagih santri yang berada di kelas <em>sekaligus</em> kamar terpilih. Jika ada 1–2 santri yang perlu dikecualikan atau berbeda tarif, gunakan menu <strong>Potongan &amp; Keringanan</strong> atau <strong>Tagihan Satuan</strong>.
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                      <div className="text-xs font-semibold">Pilih Kelas (Boleh lebih dari satu)</div>
-                      <div className="flex flex-wrap gap-2">
-                        {state.classes.filter((c) => c.isActive).map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => toggleArr(mSelClasses, c.id, setMSelClasses)}
-                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                              mSelClasses.includes(c.id)
-                                ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
-                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {c.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 space-y-2">
-                      <div className="text-xs font-semibold">Pilih Kamar (Boleh lebih dari satu)</div>
-                      <div className="flex flex-wrap gap-2">
-                        {state.rooms.filter((r) => r.isActive).map((r) => (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => toggleArr(mSelRooms, r.id, setMSelRooms)}
-                            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
-                              mSelRooms.includes(r.id)
-                                ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
-                                : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {r.name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* B.4 & B.5: Otomatisasi Penerbitan Bulanan (tanpa teks ON/OFF) */}
+              {/* B.4 & B.5: Otomatisasi Penerbitan Bulanan — penargetan hanya muncul saat otomatisasi aktif */}
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/70 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -3650,7 +3605,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                       <span>Terbitkan otomatis setiap bulan</span>
                     </div>
                     <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
-                      Penerbitan berjalan otomatis jam <strong>01:00 WIB</strong> tanpa perlu login. Selama masa aktif otomatisasi, nominal dan aturan <strong>tidak dapat diubah</strong>; gunakan menu <strong>Keringanan Satuan / Massal</strong> bila terjadi penyesuaian.
+                      Penerbitan berjalan otomatis jam <strong>01:00 WIB</strong> tanpa perlu login. Jika dibiarkan nonaktif, penargetan kelas/kamar dipilih saat <strong>menerbitkan tagihan</strong>.
                     </p>
                   </div>
                   <button
@@ -3702,6 +3657,65 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           />
                         </Field>
                       </div>
+
+                      <div className="space-y-3 pt-1">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                          <input type="checkbox" checked={mTargetAll} onChange={(e) => setMTargetAll(e.target.checked)} />
+                          Targetkan seluruh santri aktif
+                        </label>
+
+                        {!mTargetAll && (
+                          <div className="space-y-3">
+                            <div className="rounded-xl border border-[var(--border)] bg-[var(--accent-primary-soft)]/50 px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)] flex items-start gap-2 leading-relaxed">
+                              <Info className="h-4 w-4 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                              <div>
+                                Pilih <strong>Kelas saja</strong>, <strong>Kamar saja</strong>, atau <strong>keduanya</strong> untuk memfilter santri yang otomatis ditagih.
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3.5 space-y-2">
+                                <div className="text-xs font-semibold">Pilih Kelas (Boleh lebih dari satu)</div>
+                                <div className="flex flex-wrap gap-2">
+                                  {state.classes.filter((c) => c.isActive).map((c) => (
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      onClick={() => toggleArr(mSelClasses, c.id, setMSelClasses)}
+                                      className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                                        mSelClasses.includes(c.id)
+                                          ? 'bg-[var(--nav-active-bg)] text-[var(--nav-active-text)]'
+                                          : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                                      }`}
+                                    >
+                                      {c.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)]/60 p-3.5 space-y-2">
+                                <div className="text-xs font-semibold">Pilih Kamar (Boleh lebih dari satu)</div>
+                                <div className="flex flex-wrap gap-2">
+                                  {state.rooms.filter((r) => r.isActive).map((r) => (
+                                    <button
+                                      key={r.id}
+                                      type="button"
+                                      onClick={() => toggleArr(mSelRooms, r.id, setMSelRooms)}
+                                      className={`rounded-full px-3 py-1.5 text-xs cursor-pointer transition-all ${
+                                        mSelRooms.includes(r.id)
+                                          ? 'bg-[var(--accent-mint)] text-[var(--accent-mint-text)] font-semibold'
+                                          : 'bg-[var(--surface)] border border-[var(--border)] text-[var(--text-secondary)]'
+                                      }`}
+                                    >
+                                      {r.name}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
                       {monthlyFirstAutoPreview ? (
                         <div className="rounded-xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint)]/10 px-3.5 py-2.5 text-[11px] text-[var(--text-primary)]">
                           Penerbitan otomatis pertama: <strong>{formatIndonesianDateShort(monthlyFirstAutoPreview.date)}</strong> (jatuh tempo {formatIndonesianDateShort(monthlyFirstAutoPreview.dueDate)}). Aturan otomatis dikunci hingga akhir <strong>{formatIndonesianMonth(mAutoPublishUntilMonth)}</strong>.
@@ -3718,7 +3732,11 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border)]">
                 <div className="text-xs text-[var(--text-secondary)]">
-                  Sasaran saat ini: <strong className="font-mono text-[var(--text-primary)]">{mPreviewTargetCount} santri aktif</strong>
+                  {mAutoPublish ? (
+                    <>Sasaran otomatis: <strong className="font-mono text-[var(--text-primary)]">{mPreviewTargetCount} santri aktif</strong></>
+                  ) : (
+                    <span>Penargetan santri dipilih saat <strong>menerbitkan tagihan</strong>.</span>
+                  )}
                 </div>
                 <MagneticButton type="submit" variant="primary">
                   <Plus className="h-4 w-4" /> Simpan Aturan Bulanan
@@ -4219,20 +4237,26 @@ export const KeringananPage: React.FC<ModuleProps> = ({
   const roomMap = useMemo(() => new Map(state.rooms.map((r) => [r.id, r.name])), [state.rooms]);
   const selectedStudent = studentId ? studentMap.get(studentId) ?? null : null;
 
-  // Pilihan jenis tagihan satuan:
-  // Hanya aturan/katalog yang SUDAH diterbitkan ke santri ini atau SUDAH berstatus otomatis,
-  // ditambah Tagihan Satuan milik santri ini secara langsung (via targetBillId).
+  // Pilihan jenis tagihan satuan untuk Keringanan:
+  // Hanya tagihan yang SUDAH diterbitkan/otomatis, BELUM dibayar (paidAmount === 0), dan BELUM menunggak (dueDate >= todayISO).
   const availableTargets = useMemo<ConcessionTargetOption[]>(() => {
     if (!selectedStudent) return [];
     const items: ConcessionTargetOption[] = [];
     const seenMonthly = new Set<string>();
     const seenCatalog = new Set<string>();
 
+    const eligibleStudentBills = state.bills.filter(
+      (b) => b.studentId === selectedStudent.id && isBillEligibleForConcession(b, todayISO)
+    );
+
     for (const r of state.monthlyRules) {
+      const hasEligibleBill = eligibleStudentBills.some((b) => b.category === 'bulanan' && b.monthlyRuleId === r.id);
       const eligibleTarget =
         r.isActive &&
-        (selectedStudent.status !== 'aktif' ||
-          matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, selectedStudent));
+        (hasEligibleBill ||
+          (r.autoPublish &&
+            (selectedStudent.status !== 'aktif' ||
+              matchesStudentTarget(r.targetAll, r.targetClassIds, r.targetRoomIds, selectedStudent))));
       if (eligibleTarget && isMonthlyRulePublishedOrAutomated(r, state.bills, selectedStudent.id)) {
         if (!seenMonthly.has(r.id)) {
           seenMonthly.add(r.id);
@@ -4248,16 +4272,18 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     }
 
     for (const c of state.catalog) {
+      const hasEligibleBill = eligibleStudentBills.some((b) => b.category === 'nonbulanan' && b.catalogId === c.id);
       const eligibleTarget =
         c.isActive &&
-        c.autoPublish &&
-        (selectedStudent.status !== 'aktif' ||
-          matchesStudentTarget(
-            c.targetAll ?? true,
-            c.targetClassIds ?? [],
-            c.targetRoomIds ?? [],
-            selectedStudent
-          ));
+        (hasEligibleBill ||
+          (c.autoPublish &&
+            (selectedStudent.status !== 'aktif' ||
+              matchesStudentTarget(
+                c.targetAll ?? true,
+                c.targetClassIds ?? [],
+                c.targetRoomIds ?? [],
+                selectedStudent
+              ))));
       if (eligibleTarget && isCatalogPublishedOrAutomated(c, state.bills, selectedStudent.id)) {
         if (!seenCatalog.has(c.id)) {
           seenCatalog.add(c.id);
@@ -4272,8 +4298,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
       }
     }
 
-    for (const b of state.bills) {
-      if (b.studentId !== selectedStudent.id || b.status === 'batal') continue;
+    for (const b of eligibleStudentBills) {
       if (b.category === 'bulanan' && b.monthlyRuleId && !seenMonthly.has(b.monthlyRuleId)) {
         const rule = state.monthlyRules.find((r) => r.id === b.monthlyRuleId);
         if (rule) {
@@ -4308,7 +4333,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     }
 
     return items;
-  }, [selectedStudent, state.monthlyRules, state.bills, state.catalog]);
+  }, [selectedStudent, state.monthlyRules, state.bills, state.catalog, todayISO]);
 
   // Pilihan jenis tagihan massal: hanya aturan bulanan & katalog nonbulanan aktif
   // yang SUDAH diterbitkan atau SUDAH diaktifkan otomatisasinya.
@@ -4455,25 +4480,11 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         sourceType: 'satuan' as const,
       };
 
-      const nextConcessions = [
-        newRule,
-        ...prev.concessions.map((c) => {
-          if (c.studentId !== selectedStudent.id || !c.isActive) return c;
-          if (chosenTarget.targetBillId && c.targetBillId === chosenTarget.targetBillId) {
-            return {...c, isActive: false};
-          }
-          if (chosenTarget.monthlyRuleId && c.monthlyRuleId === chosenTarget.monthlyRuleId && !c.targetBillId) {
-            return {...c, isActive: false};
-          }
-          if (chosenTarget.catalogId && c.catalogId === chosenTarget.catalogId && !c.targetBillId) {
-            return {...c, isActive: false};
-          }
-          return c;
-        }),
-      ];
+      // Keringanan baru pada tagihan yang belum jatuh tempo bersifat menumpuk (stacking) dari sisa kewajiban wajib
+      const nextConcessions = [newRule, ...prev.concessions];
 
       const nextBills = prev.bills.map((b) => {
-        if (b.studentId !== selectedStudent.id || b.status === 'lunas' || b.status === 'batal') {
+        if (b.studentId !== selectedStudent.id || !isBillEligibleForConcession(b, todayISO)) {
           return b;
         }
         const matchExactBill = chosenTarget.targetBillId && b.id === chosenTarget.targetBillId;
@@ -4486,15 +4497,11 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         ) {
           return b;
         }
-        const disc =
-          conType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
-            : Math.min(clampedVal, Math.max(b.latestAmount - b.paidAmount, 0));
-        const nextNet = Math.max(b.latestAmount - disc, 0);
+        const calc = computeWaiverFromRemainingObligation(b, 'potong_sebagian', conType, clampedVal);
         return {
           ...b,
-          concessionAmount: disc,
-          status: computeBillStatusAfterPayment(nextNet, b.paidAmount, b.status),
+          concessionAmount: calc.concessionAmount,
+          status: calc.nextStatus,
         };
       });
 
@@ -4597,16 +4604,11 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         concessionBatchId: batchId,
       }));
 
-      // Nonaktifkan aturan aktif sebelumnya untuk santri & jenis tagihan yang sama (jika tidak di-skip)
-      const nextExisting = prev.concessions.map((c) => {
-        if (!c.isActive || !c.studentId || !targetIds.has(c.studentId)) return c;
-        const matchMonthly = selectedBulkTarget.monthlyRuleId && c.monthlyRuleId === selectedBulkTarget.monthlyRuleId;
-        const matchCatalog = selectedBulkTarget.catalogId && c.catalogId === selectedBulkTarget.catalogId;
-        return matchMonthly || matchCatalog ? {...c, isActive: false} : c;
-      });
+      // Keringanan massal juga hanya diterapkan ke tagihan yang belum dibayar dan belum menunggak (menumpuk dari sisa kewajiban)
+      const nextExisting = prev.concessions;
 
       const nextBills = prev.bills.map((b) => {
-        if (!targetIds.has(b.studentId) || b.status === 'lunas' || b.status === 'batal') return b;
+        if (!targetIds.has(b.studentId) || !isBillEligibleForConcession(b, todayISO)) return b;
         const matchMonthly = selectedBulkTarget.monthlyRuleId && b.monthlyRuleId === selectedBulkTarget.monthlyRuleId;
         const matchCatalog = selectedBulkTarget.catalogId && b.catalogId === selectedBulkTarget.catalogId;
         if (!matchMonthly && !matchCatalog) return b;
@@ -4620,15 +4622,11 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         ) {
           return b;
         }
-        const disc =
-          bulkType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (clampedVal / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
-            : Math.min(clampedVal, Math.max(b.latestAmount - b.paidAmount, 0));
-        const nextNet = Math.max(b.latestAmount - disc, 0);
+        const calc = computeWaiverFromRemainingObligation(b, 'potong_sebagian', bulkType, clampedVal);
         return {
           ...b,
-          concessionAmount: disc,
-          status: computeBillStatusAfterPayment(nextNet, b.paidAmount, b.status),
+          concessionAmount: calc.concessionAmount,
+          status: calc.nextStatus,
         };
       });
 
@@ -4665,68 +4663,88 @@ export const KeringananPage: React.FC<ModuleProps> = ({
     setTab('daftar');
   };
 
-  const toggleConcessionActive = (conId: string) => {
+  const getRelatedBillsForConcession = (c: AppStateSnapshot['concessions'][number], bills: Bill[]) =>
+    bills.filter((b) => {
+      if (b.studentId !== c.studentId || b.status === 'batal') return false;
+      if (c.targetBillId) return b.id === c.targetBillId;
+      if (c.monthlyRuleId && b.monthlyRuleId === c.monthlyRuleId) {
+        return doesConcessionApplyToPeriod({
+          startDate: c.startDate,
+          endDate: c.endDate,
+          periodMonth: b.periodMonth,
+        });
+      }
+      if (c.catalogId && b.catalogId === c.catalogId) return true;
+      return false;
+    });
+
+  const deactivateConcession = (conId: string) => {
     if (!isAdmin) return;
     const target = state.concessions.find((c) => c.id === conId);
     if (!target) return;
-    const nextActive = !target.isActive;
+    const related = getRelatedBillsForConcession(target, state.bills);
+    const guard = canDeactivateConcession(target, related);
+    if (!guard.allowed) {
+      notify(guard.reason ?? 'Keringanan ini tidak dapat dinonaktifkan.', 'error');
+      return;
+    }
 
     onUpdate((prev) => {
-      const nextConcessions = prev.concessions.map((c) => {
-        if (c.id === conId) return {...c, isActive: nextActive};
-        if (
-          nextActive &&
-          c.isActive &&
-          c.studentId &&
-          c.studentId === target.studentId &&
-          ((target.targetBillId && c.targetBillId === target.targetBillId) ||
-            (!target.targetBillId &&
-              !c.targetBillId &&
-              ((target.monthlyRuleId && c.monthlyRuleId === target.monthlyRuleId) ||
-                (target.catalogId && c.catalogId === target.catalogId))))
-        ) {
-          return {...c, isActive: false};
-        }
-        return c;
-      });
+      const nextConcessions = prev.concessions.map((c) =>
+        c.id === conId
+          ? {
+              ...c,
+              isActive: false,
+              inactiveReason: 'manual' as const,
+              lockedPermanent: true,
+            }
+          : c
+      );
 
+      // Hitung ulang potongan tagihan terkait dari aturan aktif tersisa (tanpa menyentuh tagihan yang sudah dibayar)
       const nextBills = prev.bills.map((b) => {
-        if (b.studentId !== target.studentId || b.status === 'batal') {
+        if (b.studentId !== target.studentId || b.status === 'batal' || (b.paidAmount || 0) > 0) {
           return b;
         }
         const matchExactBill = target.targetBillId && b.id === target.targetBillId;
-        const matchMonthly = target.monthlyRuleId && b.monthlyRuleId === target.monthlyRuleId;
-        const matchCatalog = target.catalogId && b.catalogId === target.catalogId;
-        if (!matchExactBill && !matchMonthly && !matchCatalog) return b;
-        // Lindungi tagihan yang sudah lunas karena pembayaran kas (kecuali saat membebaskan/mematikan tagihan hasil keringanan)
-        if (b.status === 'lunas' && b.paidAmount >= Math.max(b.latestAmount - b.concessionAmount, 0) && b.concessionAmount === 0) {
-          return b;
-        }
-        if (!nextActive) {
-          return {
-            ...b,
-            concessionAmount: 0,
-            status: computeBillStatusAfterPayment(b.latestAmount, b.paidAmount, 'belum_lunas'),
-          };
-        }
-        if (
-          matchMonthly &&
-          !doesConcessionApplyToPeriod({
+        const matchMonthly =
+          target.monthlyRuleId &&
+          b.monthlyRuleId === target.monthlyRuleId &&
+          doesConcessionApplyToPeriod({
             startDate: target.startDate,
             endDate: target.endDate,
             periodMonth: b.periodMonth,
-          })
-        ) {
-          return b;
+          });
+        const matchCatalog = target.catalogId && b.catalogId === target.catalogId;
+        if (!matchExactBill && !matchMonthly && !matchCatalog) return b;
+
+        const remainingActive = nextConcessions.filter((c) => {
+          if (!c.isActive || c.studentId !== b.studentId) return false;
+          if (c.targetBillId) return c.targetBillId === b.id;
+          if (c.monthlyRuleId && b.monthlyRuleId === c.monthlyRuleId) {
+            return doesConcessionApplyToPeriod({
+              startDate: c.startDate,
+              endDate: c.endDate,
+              periodMonth: b.periodMonth,
+            });
+          }
+          if (c.catalogId && b.catalogId === c.catalogId) return true;
+          return false;
+        });
+
+        let totalDisc = 0;
+        for (const r of remainingActive) {
+          const rem = Math.max(b.latestAmount - totalDisc, 0);
+          const d =
+            r.concessionType === 'persentase'
+              ? Math.round(rem * (Math.min(Math.max(r.value, 0), 100) / 100))
+              : Math.max(Math.round(r.value), 0);
+          totalDisc = Math.min(totalDisc + d, b.latestAmount);
         }
-        const disc =
-          target.concessionType === 'persentase'
-            ? Math.min(Math.round(b.latestAmount * (target.value / 100)), Math.max(b.latestAmount - b.paidAmount, 0))
-            : Math.min(target.value, Math.max(b.latestAmount - b.paidAmount, 0));
-        const nextNet = Math.max(b.latestAmount - disc, 0);
+        const nextNet = Math.max(b.latestAmount - totalDisc, 0);
         return {
           ...b,
-          concessionAmount: disc,
+          concessionAmount: totalDisc,
           status: computeBillStatusAfterPayment(nextNet, b.paidAmount, 'belum_lunas'),
         };
       });
@@ -4740,15 +4758,15 @@ export const KeringananPage: React.FC<ModuleProps> = ({
             id: makeId('au'),
             actorName: user.fullName,
             actorRole: user.role,
-            action: nextActive ? 'AKTIFKAN_KERINGANAN' : 'NONAKTIFKAN_KERINGANAN',
+            action: 'NONAKTIFKAN_KERINGANAN',
             entityTable: 'concession_rules',
-            summary: `${nextActive ? 'Mengaktifkan kembali' : 'Menonaktifkan'} keringanan "${target.billName}" untuk ${target.targetLabel}`,
+            summary: `Menonaktifkan permanen keringanan "${target.billName}" untuk ${target.targetLabel} (tidak dapat diaktifkan kembali).`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
         ],
       };
-    }, nextActive ? `Keringanan "${target.billName}" diaktifkan & dicatat.` : `Keringanan "${target.billName}" dihentikan & dicatat.`);
+    }, `Keringanan "${target.billName}" dinonaktifkan permanen dan dicatat di Riwayat Audit.`);
   };
 
   const filteredConcessions = useMemo(() => {
@@ -5462,18 +5480,28 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                       const st = c.studentId ? studentMap.get(c.studentId) : undefined;
                       const displayName = st?.fullName ?? c.targetLabel;
                       const src = c.sourceType ?? 'satuan';
+                      const relatedBills = getRelatedBillsForConcession(c, state.bills);
+                      const isWaiverRule = isConcessionRuleWaiver(c);
+                      const autoInactiveReason = evaluateConcessionAutoDeactivation(c, relatedBills, todayISO);
+                      const effectivelyActive = c.isActive && (isWaiverRule || autoInactiveReason === null);
+                      const deactivateGuard = canDeactivateConcession(c, relatedBills);
+                      const inactiveText = getConcessionInactiveLabel(c.inactiveReason ?? autoInactiveReason ?? 'manual');
                       return (
                         <tr
                           key={c.id}
                           onClick={() =>
                             setDetailRow({
-                              title: `Keringanan · ${displayName}`,
+                              title: `${isWaiverRule ? 'Pembebasan' : 'Keringanan'} · ${displayName}`,
                               subtitle: c.billName,
                               highlightLabel: 'Nilai Potongan',
                               highlightValue: c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value),
-                              highlightTone: c.isActive ? 'mint' : 'default',
-                              badge: c.isActive ? 'Aktif' : 'Nonaktif',
-                              badgeTone: c.isActive ? 'mint' : 'default',
+                              highlightTone: effectivelyActive ? 'mint' : 'default',
+                              badge: isWaiverRule
+                                ? 'Pembebasan Permanen'
+                                : effectivelyActive
+                                ? 'Aktif'
+                                : inactiveText,
+                              badgeTone: isWaiverRule ? 'plum' : effectivelyActive ? 'mint' : 'default',
                               fields: [
                                 {
                                   label: 'Nama Santri',
@@ -5489,7 +5517,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                                 },
                                 {label: 'NIS', value: st?.nis ?? '-', mono: true},
                                 {label: 'Alamat', value: st?.address || '-'},
-                                {label: 'Sumber', value: src === 'massal' ? 'Massal' : 'Satuan'},
+                                {label: 'Sumber', value: isWaiverRule ? 'Pembebasan Tunggakan' : src === 'massal' ? 'Massal' : 'Satuan'},
                                 {
                                   label: 'Jenis Tagihan',
                                   value: `${c.billName} (${
@@ -5500,39 +5528,25 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                                       : 'Nonbulanan'
                                   })`,
                                 },
-                                {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari nominal terbaru)' : 'Nominal Tetap'},
+                                {label: 'Jenis Potongan', value: c.concessionType === 'persentase' ? 'Persentase (dari sisa kewajiban)' : 'Nominal Tetap'},
                                 {label: 'Mulai Berlaku', value: c.startDate, mono: true},
-                                {label: 'Batas Akhir', value: c.endDate ?? 'Seterusnya (tanpa batas)', mono: true},
+                                {label: 'Batas Akhir', value: c.endDate ?? 'Sampai tagihan lunas', mono: true},
+                                {label: 'Status Aturan', value: isWaiverRule ? 'Permanen (tidak dapat dinonaktifkan)' : effectivelyActive ? 'Aktif' : inactiveText},
                               ],
                               notes: c.notes || 'Tidak ada catatan tambahan.',
                             })
                           }
                           className="interactive-row cursor-pointer"
                         >
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2.5 min-w-[160px]">
-                              {st?.photoUrl ? (
-                                <img
-                                  src={st.photoUrl}
-                                  alt={displayName}
-                                  className="h-9 w-9 shrink-0 rounded-xl object-cover border border-[var(--border)]"
-                                />
-                              ) : (
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-[11px] font-bold text-[var(--accent-plum)]">
-                                  {displayName
-                                    .split(' ')
-                                    .slice(0, 2)
-                                    .map((w) => w[0])
-                                    .join('')}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <span className="font-semibold text-[var(--text-primary)] block truncate">{displayName}</span>
-                                {st && st.status !== 'aktif' && (
-                                  <span className="text-[9px] font-bold uppercase text-[var(--accent-amber)]">{st.status}</span>
-                                )}
-                              </div>
-                            </div>
+                          <td className="py-3 px-4 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                            <StudentIdentityCell
+                              student={st}
+                              fallbackName={displayName}
+                              subtitle={`${st?.nis ?? '-'}${st ? ` · ${classMap.get(st.classId) ?? '-'}` : ''}${st && st.status !== 'aktif' ? ` · ${st.status.toUpperCase()}` : ''}`}
+                              onInspect={(rect) =>
+                                inspectStudent({studentId: c.studentId, studentName: displayName, rect})
+                              }
+                            />
                           </td>
                           <td className="py-3 px-3 text-[var(--text-secondary)] max-w-[160px]">
                             <span className="line-clamp-2">{st?.address || '-'}</span>
@@ -5548,23 +5562,25 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                                 : c.billCategory === 'bulanan'
                                 ? 'Bulanan'
                                 : 'Nonbulanan'}{' '}
-                              · {c.startDate} s.d. {c.endDate ?? '∞'}
+                              · {c.startDate} s.d. {c.endDate ?? 'Lunas'}
                             </div>
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span
                               className={`inline-flex rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                                src === 'massal'
+                                isWaiverRule
+                                  ? 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
+                                  : src === 'massal'
                                   ? 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
-                                  : 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]'
+                                  : 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
                               }`}
                             >
-                              {src === 'massal' ? 'Massal' : 'Satuan'}
+                              {isWaiverRule ? 'Pembebasan' : src === 'massal' ? 'Massal' : 'Satuan'}
                             </span>
                           </td>
                           <td
                             className={`py-3 px-3 text-right font-mono font-bold whitespace-nowrap ${
-                              c.isActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
+                              effectivelyActive ? 'text-[var(--accent-mint)]' : 'text-[var(--text-muted)] line-through'
                             }`}
                           >
                             {c.concessionType === 'persentase' ? `${c.value}%` : formatIDR(c.value)}
@@ -5573,31 +5589,36 @@ export const KeringananPage: React.FC<ModuleProps> = ({
                             <span className="line-clamp-2">{c.notes || '-'}</span>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            {isAdmin ? (
+                            {isWaiverRule ? (
+                              <span
+                                title="Pembebasan tunggakan bersifat permanen dan tidak dapat dinonaktifkan"
+                                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-plum-soft)] px-2.5 py-1 text-[10px] font-bold text-[var(--accent-plum)]"
+                              >
+                                <Lock className="h-3 w-3" /> Permanen
+                              </span>
+                            ) : !effectivelyActive ? (
+                              <span
+                                title="Keringanan sudah nonaktif permanen. Buat aturan baru jika diperlukan."
+                                className="inline-flex items-center rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold text-[var(--text-muted)]"
+                              >
+                                {inactiveText}
+                              </span>
+                            ) : isAdmin && deactivateGuard.allowed ? (
                               <button
                                 type="button"
-                                role="switch"
-                                aria-checked={c.isActive}
-                                onClick={() => toggleConcessionActive(c.id)}
-                                title={c.isActive ? 'Nonaktifkan keringanan' : 'Aktifkan kembali keringanan'}
-                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
-                                  c.isActive
-                                    ? 'border-[var(--accent-mint)]/40 bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                                    : 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text-muted)]'
-                                }`}
+                                onClick={() => deactivateConcession(c.id)}
+                                title="Nonaktifkan permanen (tidak dapat diaktifkan kembali)"
+                                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-danger)]/35 bg-[var(--accent-danger-soft)] px-2.5 py-1 text-[10.5px] font-bold text-[var(--accent-danger)] hover:opacity-90 transition-opacity cursor-pointer"
                               >
                                 <Power className="h-3 w-3" />
-                                <span>{c.isActive ? 'ON' : 'OFF'}</span>
+                                <span>Nonaktifkan</span>
                               </button>
                             ) : (
                               <span
-                                className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                                  c.isActive
-                                    ? 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]'
-                                    : 'bg-[var(--surface-muted)] text-[var(--text-muted)]'
-                                }`}
+                                title={deactivateGuard.reason ?? 'Aktif'}
+                                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-mint-soft)] px-2.5 py-1 text-[10px] font-bold text-[var(--accent-mint)]"
                               >
-                                {c.isActive ? 'Aktif' : 'Nonaktif'}
+                                {deactivateGuard.allowed ? 'Aktif' : <><Lock className="h-3 w-3" /> Terkunci (Dibayar)</>}
                               </span>
                             )}
                           </td>
@@ -6682,6 +6703,9 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
+  const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
+  const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
+
   const baseRows = useMemo(
     () => (user.role === 'petugas' ? state.payments.filter((p) => p.cashierId === user.id) : state.payments),
     [state.payments, user.role, user.id]
@@ -6912,21 +6936,32 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
                     <div className="font-medium text-[var(--text-primary)]">{p.receiptNo}</div>
                     <div className="text-[10px] text-[var(--text-muted)]">{formatDateWIB(p.paidAt, true)}</div>
                   </td>
-                  <td className="py-3 px-4 min-w-[180px]" onClick={(e) => e.stopPropagation()}>
-                    <div className="font-medium text-[var(--text-primary)]">
-                      <EntityNameWithEye
-                        name={p.studentName}
-                        ariaLabel={`Lihat profil ${p.studentName}`}
-                        onInspect={(rect) => inspectStudent({studentId: p.studentId, studentName: p.studentName, rect})}
-                      />
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                      <EntityNameWithEye
-                        name={p.cashierName}
-                        ariaLabel={`Lihat profil petugas ${p.cashierName}`}
-                        onInspect={(rect) => inspectUser({userId: p.cashierId, userName: p.cashierName, rect})}
-                      />
-                    </div>
+                  <td className="py-3 px-4 min-w-[200px]" onClick={(e) => e.stopPropagation()}>
+                    {(() => {
+                      const st = studentMap.get(p.studentId);
+                      return (
+                        <div className="space-y-1">
+                          <StudentIdentityCell
+                            student={st}
+                            fallbackName={p.studentName}
+                            subtitle={`${p.studentNis}${st ? ` · ${classMap.get(st.classId) ?? '-'}` : ''}`}
+                            onInspect={(rect) =>
+                              inspectStudent({studentId: p.studentId, studentName: p.studentName, rect})
+                            }
+                          />
+                          <div className="pl-[42px] text-[10.5px] text-[var(--text-muted)]">
+                            Petugas:{' '}
+                            <EntityNameWithEye
+                              name={p.cashierName}
+                              ariaLabel={`Lihat profil petugas ${p.cashierName}`}
+                              onInspect={(rect) =>
+                                inspectUser({userId: p.cashierId, userName: p.cashierName, rect})
+                              }
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="py-3 px-4 hidden md:table-cell capitalize">{p.method}</td>
                   <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
