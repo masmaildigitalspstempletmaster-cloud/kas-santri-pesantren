@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canDeactivateConcession,
   computeBillConcessionUpdate,
+  computeWaiverFromRemainingObligation,
+  evaluateConcessionAutoDeactivation,
   getBillDisplayStatus,
+  getConcessionInactiveLabel,
+  isBillEligibleForConcession,
+  isBillOverdueForWaiver,
   isCatalogPublishedOrAutomated,
+  isConcessionRuleWaiver,
   isMonthlyRulePublishedOrAutomated,
   validateArrearsWaiverForm,
   validateCatalogAutoSetupForm,
+  validateHandoverSubmission,
   validateManualBillForm,
   validateMonthlyAutoSetupForm,
   validateNominalChangeForm,
@@ -287,4 +295,192 @@ test('computeBillConcessionUpdate and validateArrearsWaiverForm work safely', ()
     true
   );
 });
+
+test('isBillOverdueForWaiver and isBillEligibleForConcession strictly partition future vs overdue unpaid bills', () => {
+  const today = '2026-06-15';
+  const overdueUnpaid = {
+    latestAmount: 300000,
+    concessionAmount: 50000,
+    paidAmount: 0,
+    status: 'belum_lunas' as const,
+    dueDate: '2026-06-10',
+  };
+  const futureUnpaid = {
+    latestAmount: 300000,
+    concessionAmount: 0,
+    paidAmount: 0,
+    status: 'belum_lunas' as const,
+    dueDate: '2026-06-20',
+  };
+  const dueTodayUnpaid = {
+    latestAmount: 300000,
+    concessionAmount: 0,
+    paidAmount: 0,
+    status: 'belum_lunas' as const,
+    dueDate: '2026-06-15',
+  };
+  const futurePartialPaid = {
+    latestAmount: 300000,
+    concessionAmount: 0,
+    paidAmount: 100000,
+    status: 'sebagian' as const,
+    dueDate: '2026-06-20',
+  };
+  const paidBill = {
+    latestAmount: 300000,
+    concessionAmount: 0,
+    paidAmount: 300000,
+    status: 'lunas' as const,
+    dueDate: '2026-06-10',
+  };
+
+  assert.equal(isBillOverdueForWaiver(overdueUnpaid, today), true);
+  assert.equal(isBillOverdueForWaiver(futureUnpaid, today), false);
+  assert.equal(isBillOverdueForWaiver(dueTodayUnpaid, today), false);
+  assert.equal(isBillOverdueForWaiver(paidBill, today), false);
+
+  assert.equal(isBillEligibleForConcession(overdueUnpaid, today), false);
+  assert.equal(isBillEligibleForConcession(futureUnpaid, today), true);
+  assert.equal(isBillEligibleForConcession(dueTodayUnpaid, today), true);
+  assert.equal(isBillEligibleForConcession(futurePartialPaid, today), false);
+  assert.equal(isBillEligibleForConcession(paidBill, today), false);
+});
+
+test('canDeactivateConcession enforces one-way deactivation, permanent waivers, and blocks when paid', () => {
+  const activeCon = {isActive: true, isWaiver: false, lockedPermanent: false, notes: 'Beasiswa'};
+  const inactiveCon = {isActive: false, isWaiver: false, lockedPermanent: true, notes: 'Beasiswa'};
+  const waiverCon = {isActive: true, isWaiver: true, lockedPermanent: true, notes: 'Yatim'};
+  const legacyWaiver = {isActive: true, isWaiver: false, lockedPermanent: false, notes: '[PEMBEBASAN] Dhuafa'};
+
+  assert.equal(isConcessionRuleWaiver(waiverCon), true);
+  assert.equal(isConcessionRuleWaiver(legacyWaiver), true);
+  assert.equal(isConcessionRuleWaiver(activeCon), false);
+
+  assert.equal(canDeactivateConcession(activeCon, [{paidAmount: 0, status: 'belum_lunas'}]).allowed, true);
+  assert.equal(canDeactivateConcession(activeCon, [{paidAmount: 50000, status: 'sebagian'}]).allowed, false);
+  assert.equal(canDeactivateConcession(inactiveCon, []).allowed, false);
+  assert.equal(canDeactivateConcession(waiverCon, []).allowed, false);
+  assert.equal(canDeactivateConcession(legacyWaiver, []).allowed, false);
+});
+
+test('evaluateConcessionAutoDeactivation handles monthly overdue retention and non-monthly auto-finish', () => {
+  const monthlyRule = {
+    isActive: true,
+    isWaiver: false,
+    notes: 'Rutin',
+    billCategory: 'bulanan' as const,
+    endDate: '2026-03-31',
+  };
+  const unpaidBill = {status: 'belum_lunas' as const, paidAmount: 0, latestAmount: 300000, concessionAmount: 100000};
+  const paidBill = {status: 'lunas' as const, paidAmount: 200000, latestAmount: 300000, concessionAmount: 100000};
+
+  // Masih ada tagihan menunggak melewati endDate -> tetap aktif
+  assert.equal(evaluateConcessionAutoDeactivation(monthlyRule, [unpaidBill], '2026-05-01'), null);
+  // Semua tagihan lunas & sudah melewati endDate -> lunas_otomatis
+  assert.equal(evaluateConcessionAutoDeactivation(monthlyRule, [paidBill], '2026-05-01'), 'lunas_otomatis');
+  // Tidak ada tagihan & sudah melewati endDate -> masa_berakhir
+  assert.equal(evaluateConcessionAutoDeactivation(monthlyRule, [], '2026-05-01'), 'masa_berakhir');
+
+  const singleRule = {
+    isActive: true,
+    isWaiver: false,
+    notes: 'Satuan',
+    billCategory: 'nonbulanan' as const,
+    endDate: '2026-06-30',
+  };
+  assert.equal(evaluateConcessionAutoDeactivation(singleRule, [unpaidBill], '2026-06-01'), null);
+  assert.equal(evaluateConcessionAutoDeactivation(singleRule, [paidBill], '2026-06-01'), 'lunas_otomatis');
+
+  assert.equal(getConcessionInactiveLabel('manual'), 'Dinonaktifkan Admin');
+  assert.equal(getConcessionInactiveLabel('masa_berakhir'), 'Masa Berakhir');
+  assert.equal(getConcessionInactiveLabel('lunas_otomatis'), 'Lunas Otomatis');
+});
+
+test('computeWaiverFromRemainingObligation computes percentage on obligation remaining after prior concession', () => {
+  // Tagihan 300rb, sudah dapat keringanan 100rb (sisa wajib 200rb), belum dibayar
+  // Potong sebagian 50% -> 50% x 200rb = 100rb (bukan 150rb)
+  const res = computeWaiverFromRemainingObligation(
+    {latestAmount: 300000, concessionAmount: 100000, paidAmount: 0, status: 'belum_lunas'},
+    'potong_sebagian',
+    'persentase',
+    50
+  );
+  assert.equal(res.remainingBefore, 200000);
+  assert.equal(res.deltaDiscount, 100000);
+  assert.equal(res.concessionAmount, 200000);
+  assert.equal(res.remainingAfter, 100000);
+  assert.equal(res.nextStatus, 'belum_lunas');
+  assert.equal(res.isFullWaiver, false);
+
+  const full = computeWaiverFromRemainingObligation(
+    {latestAmount: 300000, concessionAmount: 100000, paidAmount: 50000, status: 'sebagian'},
+    'bebaskan',
+    'persentase',
+    100
+  );
+  assert.equal(full.remainingBefore, 150000);
+  assert.equal(full.deltaDiscount, 150000);
+  assert.equal(full.concessionAmount, 250000);
+  assert.equal(full.remainingAfter, 0);
+  assert.equal(full.nextStatus, 'lunas');
+});
+
+test('validateHandoverSubmission enforces proof photo, transfer ref, and available balance', () => {
+  assert.equal(
+    validateHandoverSubmission({
+      method: 'tunai',
+      amountRaw: '100000',
+      availableBalance: 50000,
+      proofUrl: 'https://example.com/p.jpg',
+      transferReference: '',
+      toAccountId: 'acc-2',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateHandoverSubmission({
+      method: 'tunai',
+      amountRaw: '100000',
+      availableBalance: 200000,
+      proofUrl: '',
+      transferReference: '',
+      toAccountId: 'acc-2',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateHandoverSubmission({
+      method: 'tunai',
+      amountRaw: '100000',
+      availableBalance: 200000,
+      proofUrl: 'data:image/png;base64,abc',
+      transferReference: '',
+      toAccountId: 'acc-2',
+    }).valid,
+    true
+  );
+  assert.equal(
+    validateHandoverSubmission({
+      method: 'transfer',
+      amountRaw: '100000',
+      availableBalance: 200000,
+      proofUrl: 'data:image/png;base64,abc',
+      transferReference: '   ',
+      toAccountId: 'acc-2',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateHandoverSubmission({
+      method: 'transfer',
+      amountRaw: '100000',
+      availableBalance: 200000,
+      proofUrl: 'data:image/png;base64,abc',
+      transferReference: 'TRF-20260615-001',
+      toAccountId: 'acc-2',
+    }).valid,
+    true
+  );
+});
+
 
