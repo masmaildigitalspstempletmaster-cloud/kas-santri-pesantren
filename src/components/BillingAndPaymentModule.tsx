@@ -1940,7 +1940,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </div>
 
                 {/* DESKTOP & TABLET ORIGINAL TABLE (≥ 768px — 100% UTUH!) */}
-                <table className="hidden md:table w-full text-left text-xs">
+                <table className="hidden md:table app-table">
                   <thead>
                     <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
                       <th className="py-3 px-4 font-medium">Santri</th>
@@ -2299,7 +2299,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                             onClick={openRuleDetail}
                             className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
                           >
-                            <Eye className="h-3.5 w-3.5" /> Detail
+                            Lihat Detail
                           </button>
                           {isAdmin && isAutoLocked ? (
                             <span className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint)]/10 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-mint)]">
@@ -2497,7 +2497,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                           onClick={openCatDetail}
                           className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
                         >
-                          <Eye className="h-3.5 w-3.5" /> Detail
+                          Lihat Detail
                         </button>
                         {isAdmin && isCatLocked ? (
                           <span className="inline-flex items-center gap-1 rounded-xl border border-[var(--accent-mint)]/35 bg-[var(--accent-mint)]/10 px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-mint)]">
@@ -2651,46 +2651,6 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
               emptyLabel="Tidak ada santri aktif yang sesuai pencarian."
             />
           </div>
-
-          {manualStudentId && studentMap.get(manualStudentId) && (() => {
-            const picked = studentMap.get(manualStudentId)!;
-            const unpaidCnt = state.bills.filter((b) => b.studentId === picked.id && getBillRemaining(b) > 0).length;
-            return (
-              <div className="space-y-1.5">
-                <span className="text-xs font-medium text-[var(--text-secondary)]">Santri yang Terpilih *</span>
-                <button
-                  type="button"
-                  onClick={() => setManualDetailStudent(picked)}
-                  className="w-full rounded-2xl border border-[var(--accent-primary)]/45 bg-[var(--accent-primary-soft)]/50 p-3 text-left transition-colors hover:border-[var(--accent-primary)] cursor-pointer flex items-center gap-3"
-                >
-                  {picked.photoUrl ? (
-                    <img
-                      src={picked.photoUrl}
-                      alt={picked.fullName}
-                      className="h-10 w-10 shrink-0 rounded-xl object-cover border border-[var(--border)]"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-xs font-bold text-[var(--accent-plum)]">
-                      {picked.fullName.split(' ').slice(0, 2).map((w) => w[0]).join('')}
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-[var(--text-primary)] truncate">{picked.fullName}</div>
-                    <div className="font-mono text-[10.5px] text-[var(--text-muted)] truncate">
-                      {picked.nis} · {classMap.get(picked.classId) ?? '-'}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-1.5 font-mono text-[10.5px] text-[var(--text-secondary)] mt-0.5">
-                      <span>Deposit {formatIDR(picked.depositBalance)}</span>
-                      {unpaidCnt > 0 && (
-                        <span className="text-[var(--accent-primary)] font-semibold">· {unpaidCnt} belum lunas</span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-semibold text-[var(--accent-primary)] shrink-0">Klik detail</span>
-                </button>
-              </div>
-            );
-          })()}
 
           <Field label="Nama Tagihan *">
             <input
@@ -4466,6 +4426,8 @@ export const KeringananPage: React.FC<ModuleProps> = ({
 
     const chosenTarget = availableTargets.find((t) => t.key === targetKey);
     if (!chosenTarget || !selectedStudent || !conType) return;
+    const isMonthlyTarget = chosenTarget.billCategory === 'bulanan';
+    const effectiveEndDate = isMonthlyTarget ? endDate || undefined : undefined;
     const numVal = Number(val) || 0;
     const clampedVal =
       conType === 'persentase' ? Math.min(numVal, 100) : Math.min(numVal, chosenTarget.amount || numVal);
@@ -4487,7 +4449,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         concessionType: conType,
         value: clampedVal,
         startDate,
-        endDate: endDate || undefined,
+        endDate: effectiveEndDate,
         isActive: true,
         notes: notes.trim(),
         sourceType: 'satuan' as const,
@@ -4976,9 +4938,10 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         <form onSubmit={addConcession} className="bento-card p-5 space-y-4 animate-fade-rise" noValidate>
           <div>
             <h2 className="font-display text-base font-bold">Tambah Keringanan Satuan</h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Dapat diberikan kepada santri aktif maupun arsip (lulus/nonaktif). Batas Akhir boleh dikosongkan.
-            </p>
+            <CompactInfoNote
+              summary="Berlaku untuk santri aktif maupun arsip."
+              detail="Keringanan tagihan bulanan bisa diberi Batas Akhir (kosongkan untuk berlaku seterusnya). Untuk tagihan Nonbulanan dan Tagihan Satuan, kolom Batas Akhir otomatis disembunyikan karena sifatnya sekali tagih."
+            />
           </div>
 
           <div
@@ -4987,16 +4950,7 @@ export const KeringananPage: React.FC<ModuleProps> = ({
               warningField === 'student' ? 'warning-highlight p-2.5 -m-2.5' : ''
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">Santri (Aktif & Arsip) *</span>
-              {selectedStudent ? (
-                <span className="text-[11px] font-semibold text-[var(--accent-mint)] truncate">
-                  Terpilih: {selectedStudent.fullName} ({selectedStudent.nis}) · {selectedStudent.status.toUpperCase()}
-                </span>
-              ) : (
-                <span className="text-[11px] text-[var(--text-muted)]">Belum ada santri dipilih</span>
-              )}
-            </div>
+            <span className="text-xs font-medium text-[var(--text-secondary)]">Pilih Santri (Aktif &amp; Arsip) *</span>
             <StudentSearchSelector
               state={state}
               selectedId={studentId}
@@ -5093,41 +5047,57 @@ export const KeringananPage: React.FC<ModuleProps> = ({
               </div>
             )}
 
-            {targetKey && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 animate-fade-rise">
-                <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-                  <Field label="Tanggal Mulai Berlaku * (hari ini / akan datang)">
-                    <input
-                      type="date"
-                      min={todayISO}
-                      value={startDate}
-                      onChange={(e) => {
-                        setStartDate(e.target.value);
-                        if (warningField === 'startDate') setWarningField(null);
-                      }}
-                      className="input-pill font-mono"
+            {targetKey && (() => {
+              const isMonthly = selectedSingleTarget?.billCategory === 'bulanan';
+              return (
+                <div className={`grid grid-cols-1 ${isMonthly ? 'sm:grid-cols-2' : ''} gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/60 p-3.5 animate-fade-rise`}>
+                  <div className={warningField === 'startDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                    <Field label="Tanggal Mulai Berlaku * (hari ini / akan datang)">
+                      <input
+                        type="date"
+                        min={todayISO}
+                        value={startDate}
+                        onChange={(e) => {
+                          setStartDate(e.target.value);
+                          if (warningField === 'startDate') setWarningField(null);
+                        }}
+                        className="input-pill font-mono"
+                      />
+                    </Field>
+                  </div>
+                  {isMonthly && (
+                    <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
+                      <Field label="Batas Akhir Keringanan">
+                        <input
+                          type="date"
+                          min={startDate || todayISO}
+                          value={endDate}
+                          onChange={(e) => {
+                            setEndDate(e.target.value);
+                            if (warningField === 'endDate') setWarningField(null);
+                          }}
+                          className="input-pill font-mono"
+                        />
+                      </Field>
+                    </div>
+                  )}
+                  <div className={isMonthly ? 'sm:col-span-2' : ''}>
+                    <CompactInfoNote
+                      summary={
+                        isMonthly
+                          ? 'Kosongkan Batas Akhir jika berlaku seterusnya sampai dinonaktifkan.'
+                          : 'Tagihan Nonbulanan/Satuan sekali tagih — tidak memerlukan Batas Akhir keringanan.'
+                      }
+                      detail={
+                        isMonthly
+                          ? 'Untuk tagihan bulanan, keringanan otomatis berlaku mulai bulan pertama dari tanggal mulai walaupun belum genap 1 bulan penuh.'
+                          : 'Keringanan langsung diterapkan pada tagihan Nonbulanan atau Tagihan Satuan yang dipilih tanpa batas akhir bulanan.'
+                      }
                     />
-                  </Field>
+                  </div>
                 </div>
-                <div className={warningField === 'endDate' ? 'warning-highlight rounded-2xl p-1 -m-1' : ''}>
-                  <Field label="Batas Akhir Keringanan">
-                    <input
-                      type="date"
-                      min={startDate || todayISO}
-                      value={endDate}
-                      onChange={(e) => {
-                        setEndDate(e.target.value);
-                        if (warningField === 'endDate') setWarningField(null);
-                      }}
-                      className="input-pill font-mono"
-                    />
-                  </Field>
-                </div>
-                <p className="sm:col-span-2 text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  Untuk tagihan bulanan, keringanan otomatis berlaku mulai bulan pertama dari tanggal mulai walaupun belum genap 1 bulan penuh. Jika Batas Akhir dikosongkan, keringanan berlaku seterusnya sampai dinonaktifkan.
-                </p>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -5173,9 +5143,10 @@ export const KeringananPage: React.FC<ModuleProps> = ({
         <form onSubmit={addBulkConcession} className="bento-card p-5 space-y-5 animate-fade-rise" noValidate>
           <div>
             <h2 className="font-display text-base font-bold">Tambah Keringanan Massal</h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Khusus santri aktif. Memilih beberapa kelas = <strong>ATAU</strong>, beberapa kamar = <strong>ATAU</strong>, kelas & kamar bersama = <strong>DAN</strong>.
-            </p>
+            <CompactInfoNote
+              summary="Khusus santri aktif sesuai sasaran Kelas/Kamar."
+              detail="Memilih beberapa kelas = ATAU (semua kelas terpilih), beberapa kamar = ATAU (semua kamar terpilih). Jika kelas dan kamar dipilih bersamaan = DAN (santri yang cocok keduanya)."
+            />
           </div>
 
           {bulkError && (
@@ -5465,11 +5436,11 @@ export const KeringananPage: React.FC<ModuleProps> = ({
           </div>
 
           <div className="bento-card overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+            <div className="app-table-wrap">
+              <table className="app-table">
                 <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
-                    <th className="py-3 px-4 font-semibold">Santri</th>
+                  <tr>
+                    <th>Santri</th>
                     <th className="py-3 px-3 font-semibold">Alamat</th>
                     <th className="py-3 px-3 font-semibold">NIS</th>
                     <th className="py-3 px-3 font-semibold">Jenis Tagihan</th>
@@ -6270,116 +6241,25 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
                   Pilih Santri
                 </h2>
                 <span className="text-[11px] text-[var(--text-muted)]">
-                  {matchingStudents.length} santri (termasuk arsip)
+                  Termasuk santri arsip
                 </span>
               </div>
 
-              <div className="relative">
-                {!(searchFocused || query.length > 0) && (
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)] transition-opacity" />
-                )}
-                <input
-                  value={query}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={searchFocused || query.length > 0 ? '' : 'Cari nama, NIK, atau NIS santri'}
-                  className={`input-pill transition-all ${searchFocused || query.length > 0 ? 'pl-4' : 'pl-10'}`}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-1">
-                {matchingStudents.length === 0 ? (
-                  <p className="col-span-full py-6 text-center text-xs text-[var(--text-muted)]">
-                    Tidak ada santri yang cocok dengan pencarian.
-                  </p>
-                ) : (
-                  matchingStudents.map((s) => {
-                    const isSelected = s.id === studentId;
-                    const unpaidCnt = unpaidCountByStudent.get(s.id) ?? 0;
-                    const isArchived = s.status !== 'aktif';
-                    return (
-                      <div
-                        key={s.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => {
-                          setStudentId(s.id);
-                          setAllocMap({});
-                          setPraAllocMap({});
-                          setUseDeposit(0);
-                          setWarningField((w) => (w === 'student' ? null : w));
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setStudentId(s.id);
-                            setAllocMap({});
-                            setPraAllocMap({});
-                            setUseDeposit(0);
-                          }
-                        }}
-                        className={`rounded-2xl p-3 text-left border cursor-pointer transition-all flex items-center gap-2.5 min-w-0 ${
-                          isSelected
-                            ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] shadow-sm'
-                            : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--border-strong)]'
-                        }`}
-                      >
-                        {s.photoUrl ? (
-                          <img
-                            src={s.photoUrl}
-                            alt={s.fullName}
-                            className="h-10 w-10 shrink-0 rounded-xl object-cover border border-[var(--border)]"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-plum-soft)] font-display text-xs font-bold text-[var(--accent-plum)]">
-                            {s.fullName
-                              .split(' ')
-                              .slice(0, 2)
-                              .map((w) => w[0])
-                              .join('')}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                              {s.fullName}
-                            </span>
-                            {isArchived && (
-                              <span className="shrink-0 rounded-md bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--accent-amber)]">
-                                {s.status}
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-mono text-[10px] text-[var(--text-muted)] truncate">
-                            {s.nis} · {classMap.get(s.classId) ?? '-'}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] leading-tight text-[var(--text-secondary)] mt-0.5">
-                            <span>Deposit {formatIDR(s.depositBalance)}</span>
-                            {unpaidCnt > 0 && (
-                              <span className="text-[var(--accent-primary)] font-semibold">
-                                · {unpaidCnt} belum lunas
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDetailStudent(s);
-                          }}
-                          title={`Lihat detail ${s.fullName}`}
-                          aria-label={`Lihat detail ${s.fullName}`}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:border-[var(--accent-primary)] cursor-pointer transition-colors"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
+              <StudentSearchSelector
+                state={state}
+                selectedId={studentId}
+                onSelect={(id) => {
+                  setStudentId(id);
+                  setAllocMap({});
+                  setPraAllocMap({});
+                  setUseDeposit(0);
+                  setWarningField((w) => (w === 'student' ? null : w));
+                }}
+                onViewDetail={(s) => setDetailStudent(s)}
+                activeOnly={false}
+                maxHeightClass="max-h-60"
+                emptyLabel="Tidak ada santri yang cocok dengan pencarian."
+              />
             </div>
 
             {/* Kartu Tagihan Terbuka / Pembayaran Bulanan Banyak */}
@@ -7006,8 +6886,8 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
         </div>
       </div>
 
-      <div className="bento-card overflow-x-auto">
-        <table className="w-full text-left text-xs">
+      <div className="bento-card app-table-wrap">
+        <table className="app-table">
           <thead>
             <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
               <th className="py-3 px-4 font-medium">No. Bukti</th>
