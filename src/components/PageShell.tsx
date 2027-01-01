@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Check, ChevronDown, LayoutGrid, RotateCcw, Search, X} from 'lucide-react';
-import {PageInfoCard, type PageStat} from './MotionUI';
+import {Check, ChevronDown, LayoutGrid, RotateCcw, Search, SlidersHorizontal, X} from 'lucide-react';
+import {BottomSheet, PageInfoCard, type PageStat} from './MotionUI';
 import {registerBackOverlay} from '../lib/backNavigation';
 
 /* --------------------------------------------------------------------------
@@ -148,10 +148,8 @@ export function SubmenuDropdownBar<T extends string>({
       <div
         role="region"
         aria-label={ariaLabel}
-        className={`flex items-center justify-between gap-2.5 rounded-2xl border px-2.5 h-[50px] backdrop-blur-xl transition-all duration-200 ${
-          open
-            ? 'border-[var(--border-strong)] bg-[var(--surface-solid)] shadow-lg'
-            : 'border-[var(--glass-hero-border)] bg-[var(--surface)]/95 shadow-sm'
+        className={`flex items-center justify-between gap-2.5 rounded-2xl px-2.5 h-[50px] transition-all duration-200 layer-submenu ${
+          open ? 'ring-1 ring-[var(--border-strong)] shadow-lg' : ''
         }`}
       >
         {/* Left: Active submenu icon tile + label moving together */}
@@ -467,6 +465,12 @@ interface PageFilterBarProps {
   meta?: React.ReactNode;
   onReset?: () => void;
   showReset?: boolean;
+  /** Filter tambahan (tanggal, petugas, metode, dll) dibuka via BottomSheet / Panel tanpa menambah baris */
+  advancedFilters?: React.ReactNode;
+  advancedFilterCount?: number;
+  advancedFilterTitle?: string;
+  /** Mode 1 baris penuh untuk Desktop (Search + filters sejajar) */
+  inlineDesktop?: boolean;
 }
 
 export const PageFilterBar: React.FC<PageFilterBarProps> = ({
@@ -478,61 +482,134 @@ export const PageFilterBar: React.FC<PageFilterBarProps> = ({
   meta,
   onReset,
   showReset = false,
+  advancedFilters,
+  advancedFilterCount = 0,
+  advancedFilterTitle = 'Filter Lanjutan',
+  inlineDesktop = false,
 }) => {
   const hasSearch = onSearchChange !== undefined;
+  const [advOpen, setAdvOpen] = useState(false);
+
+  const advTrigger = advancedFilters ? (
+    <button
+      type="button"
+      onClick={() => setAdvOpen(true)}
+      aria-label={advancedFilterTitle}
+      title={advancedFilterTitle}
+      className={`submenu-icon-btn shrink-0 inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-semibold cursor-pointer transition-colors ${
+        advancedFilterCount > 0
+          ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]'
+          : 'border-[var(--border)] bg-[var(--surface-solid)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+      }`}
+    >
+      <SlidersHorizontal className="h-3.5 w-3.5" />
+      <span className="hidden sm:inline">Filter</span>
+      {advancedFilterCount > 0 && (
+        <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1 font-mono text-[9.5px] font-bold text-white">
+          {advancedFilterCount}
+        </span>
+      )}
+    </button>
+  ) : null;
 
   return (
-    <div className="space-y-2">
-      {/* Baris Atas: Kolom Pencarian ringkas tanpa bingkai ganda */}
-      {hasSearch && (
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-            <input
-              value={searchValue ?? ''}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder}
-              className="w-full h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 pl-10 pr-9 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
-            />
-            {searchValue && (
+    <>
+      <div
+        className={`layer-filter rounded-2xl p-2 ${
+          inlineDesktop
+            ? 'flex flex-col gap-2 md:flex-row md:items-center'
+            : 'space-y-2'
+        }`}
+      >
+        {/* Baris Atas (atau kiri di inlineDesktop): Kolom Pencarian */}
+        {hasSearch && (
+          <div className={`flex items-center gap-2 ${inlineDesktop ? 'md:flex-1 md:min-w-[220px]' : ''}`}>
+            <div className="relative flex-1 min-w-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
+              <input
+                value={searchValue ?? ''}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-9 pr-8 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+              />
+              {searchValue && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Hapus pencarian"
+                  className="submenu-icon-btn absolute right-1.5 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {rightSlot && <div className="shrink-0">{rightSlot}</div>}
+          </div>
+        )}
+
+        {/* Baris Filter 1 baris rapi (tanpa bertumpuk & tanpa geser kanan-kiri di HP) */}
+        {(children || advancedFilters || showReset || meta) && (
+          <div className={`flex items-center gap-1.5 min-w-0 ${inlineDesktop ? 'md:shrink-0' : ''}`}>
+            <div className={`flex items-center gap-1.5 flex-1 min-w-0 ${inlineDesktop ? 'md:flex-none' : ''}`}>
+              {children}
+            </div>
+            {advTrigger}
+            {showReset && onReset ? (
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
-                aria-label="Hapus pencarian"
-                className="submenu-icon-btn absolute right-2 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                onClick={onReset}
+                aria-label="Reset filter"
+                title="Reset filter"
+                className="submenu-icon-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3.5 w-3.5" />
               </button>
+            ) : (
+              meta && (
+                <span className="shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]/80 px-2.5 h-9 inline-flex items-center text-[10.5px] text-[var(--text-muted)] whitespace-nowrap">
+                  {meta}
+                </span>
+              )
             )}
           </div>
-          {rightSlot && <div className="shrink-0">{rightSlot}</div>}
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Baris Bawah: Kontrol Filter 1 baris rapi (equal-width dropdowns + reset ringkas) */}
-      {(children || showReset || meta) && (
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 flex-1 min-w-0">{children}</div>
-          {showReset && onReset ? (
-            <button
-              type="button"
-              onClick={onReset}
-              aria-label="Reset filter"
-              title="Reset filter"
-              className="submenu-icon-btn shrink-0 flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary)] cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            meta && (
-              <span className="shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 px-2.5 h-9 inline-flex items-center text-[10.5px] text-[var(--text-muted)] whitespace-nowrap">
-                {meta}
-              </span>
-            )
-          )}
-        </div>
+      {advancedFilters && (
+        <BottomSheet
+          open={advOpen}
+          onClose={() => setAdvOpen(false)}
+          title={advancedFilterTitle}
+          subtitle="Saring data lebih rinci tanpa memenuhi layar utama."
+        >
+          <div className="space-y-4">
+            {advancedFilters}
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+              {showReset && onReset ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReset();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[var(--accent-danger)] hover:bg-[var(--accent-danger-soft)] cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" /> Reset Semua
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => setAdvOpen(false)}
+                className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-bold text-white cursor-pointer hover:opacity-95"
+              >
+                Terapkan Filter
+              </button>
+            </div>
+          </div>
+        </BottomSheet>
       )}
-    </div>
+    </>
   );
 };
 
@@ -620,6 +697,8 @@ interface AppPageShellProps {
   desktopFilterBar?: React.ReactNode;
   contentKey?: string;
   mobileScrollPaddingClass?: string;
+  /** Kunci judul/submenu/filter di desktop seperti di HP (default true untuk halaman tabel/daftar; set false untuk Pengaturan/Backup/Form panjang) */
+  lockedScroll?: boolean;
   children: React.ReactNode;
 }
 
@@ -639,6 +718,7 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
   desktopFilterBar,
   contentKey,
   mobileScrollPaddingClass = 'pb-24',
+  lockedScroll = true,
   children,
 }) => {
   const hasPrimaryStats = Boolean(stats && stats.length > 0);
@@ -646,7 +726,13 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
   const [kpiOpen, setKpiOpen] = useState(true);
 
   return (
-    <div className="page-shell flex flex-col flex-1 min-h-0 h-full md:block md:h-auto md:space-y-4 lg:space-y-5">
+    <div
+      className={`page-shell flex flex-col flex-1 min-h-0 h-full ${
+        lockedScroll
+          ? 'md:gap-3'
+          : 'md:block md:h-auto md:space-y-4 lg:space-y-5'
+      }`}
+    >
       {/* ================================================================
           MOBILE STICKY ZONE (< 768px ONLY)
           Header Bar + 1-Row KPI Strip + Submenu 1 baris + Search & Filter
@@ -710,9 +796,9 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
       </div>
 
       {/* ================================================================
-          TABLET & DESKTOP ORIGINAL HEADER (≥ 768px ONLY — 100% UTUH!)
+          TABLET & DESKTOP HEADER (≥ 768px) — Layer 1 (Hero), Layer 2 (Submenu), Layer 3 (Filter)
           ================================================================ */}
-      <div className={`hidden md:block ${noPrintHeader ? 'no-print' : ''}`}>
+      <div className={`hidden md:block shrink-0 ${noPrintHeader ? 'no-print' : ''}`}>
         <PageInfoCard
           icon={icon}
           title={title}
@@ -724,17 +810,30 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
         />
       </div>
 
-      {desktopSubmenu && <div className="hidden md:block">{desktopSubmenu}</div>}
+      {desktopSubmenu && (
+        <div className="hidden md:block shrink-0">
+          {desktopSubmenu}
+        </div>
+      )}
 
-      {desktopFilterBar && <div className="hidden md:block">{desktopFilterBar}</div>}
+      {desktopFilterBar && (
+        <div className="hidden md:block shrink-0">
+          {desktopFilterBar}
+        </div>
+      )}
 
       {/* ================================================================
-          SINGLE CONTENT SLOT (tidak ada duplikasi DOM!)
+          LAYER 4 — RECESSED SCROLL WELL (area konten yang bisa di-scroll)
           - Mobile (< 768px): Independent Nested Scroll Container
-          - Tablet & Desktop (≥ 768px): Normal flow (100% seperti semula)
+          - Desktop lockedScroll: Independent Nested Scroll Container (header/submenu/filter diam!)
+          - Desktop scroll-spy (Pengaturan/Backup/Pembayaran): Normal flow
           ================================================================ */}
       <div
-        className={`page-nested-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain pt-0.5 pr-0.5 md:flex-none md:overflow-visible md:pt-0 md:pr-0 md:pb-0 ${mobileScrollPaddingClass}`}
+        className={`page-nested-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain layer-scroll-well ${
+          lockedScroll
+            ? `md:pb-4 ${mobileScrollPaddingClass}`
+            : `md:flex-none md:overflow-visible md:bg-transparent md:border-0 md:shadow-none md:p-0 md:pb-0 ${mobileScrollPaddingClass}`
+        }`}
       >
         {hasSecondaryStats && (
           <div className="md:hidden mb-3">
