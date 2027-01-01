@@ -19,54 +19,76 @@ export type TagihanFabActionId =
 
 interface FabOption {
   id: TagihanFabActionId;
+  group: 'Buat Baru' | 'Terbitkan' | 'Ubah Tarif';
   label: string;
   description: string;
   icon: React.ReactNode;
   accentClass: string;
 }
 
-const FAB_OPTIONS: FabOption[] = [
+const FAB_GROUPS: Array<{title: FabOption['group']; items: FabOption[]}> = [
   {
-    id: 'manual',
-    label: 'Tagihan Satuan',
-    description: 'Catat denda atau tagihan khusus satu santri',
-    icon: <FilePlus2 className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]',
+    title: 'Buat Baru',
+    items: [
+      {
+        id: 'manual',
+        group: 'Buat Baru',
+        label: 'Tagihan Satuan',
+        description: 'Satu santri khusus',
+        icon: <FilePlus2 className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-primary-soft)] text-[var(--accent-primary)]',
+      },
+      {
+        id: 'bulanan',
+        group: 'Buat Baru',
+        label: 'Aturan Bulanan',
+        description: 'SPP & iuran rutin',
+        icon: <CalendarPlus className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-mint)]/15 text-[var(--accent-mint)]',
+      },
+      {
+        id: 'katalog',
+        group: 'Buat Baru',
+        label: 'Katalog Nonbulanan',
+        description: 'Biaya sekali bayar',
+        icon: <FolderPlus className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]',
+      },
+    ],
   },
   {
-    id: 'bulanan',
-    label: 'Aturan Bulanan',
-    description: 'Atur SPP, uang makan, atau iuran rutin',
-    icon: <CalendarPlus className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-mint)]/15 text-[var(--accent-mint)]',
+    title: 'Terbitkan',
+    items: [
+      {
+        id: 'terbit_bulanan',
+        group: 'Terbitkan',
+        label: 'Terbitkan Bulanan',
+        description: 'Iuran bulanan ke santri',
+        icon: <Send className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]',
+      },
+      {
+        id: 'terbit_nonbulanan',
+        group: 'Terbitkan',
+        label: 'Terbitkan Nonbulanan',
+        description: 'Biaya katalog ke santri',
+        icon: <Send className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]',
+      },
+    ],
   },
   {
-    id: 'terbit_bulanan',
-    label: 'Terbitkan Tagihan Bulanan',
-    description: 'Terbitkan iuran bulanan resmi ke santri sasaran',
-    icon: <Send className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-mint-soft)] text-[var(--accent-mint)]',
-  },
-  {
-    id: 'katalog',
-    label: 'Katalog Nonbulanan',
-    description: 'Tambah jenis biaya sekali bayar',
-    icon: <FolderPlus className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-plum-soft)] text-[var(--accent-plum)]',
-  },
-  {
-    id: 'terbit_nonbulanan',
-    label: 'Terbitkan Nonbulanan',
-    description: 'Tugaskan biaya katalog ke banyak santri',
-    icon: <Send className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]',
-  },
-  {
-    id: 'ubah_nominal',
-    label: 'Ubah Nominal',
-    description: 'Sesuaikan tarif bulanan atau nonbulanan',
-    icon: <Edit3 className="h-4 w-4" />,
-    accentClass: 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]',
+    title: 'Ubah Tarif',
+    items: [
+      {
+        id: 'ubah_nominal',
+        group: 'Ubah Tarif',
+        label: 'Ubah Nominal',
+        description: 'Sesuaikan tarif aktif',
+        icon: <Edit3 className="h-4 w-4" />,
+        accentClass: 'bg-[var(--accent-danger-soft)] text-[var(--accent-danger)]',
+      },
+    ],
   },
 ];
 
@@ -94,6 +116,8 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
 
   if (typeof document === 'undefined') return null;
 
+  let animIdx = 0;
+
   return createPortal(
     <>
       {open && (
@@ -111,32 +135,43 @@ export const TagihanFabMenu: React.FC<TagihanFabMenuProps> = ({
             aria-label="Pilihan formulir tagihan"
             className="flex flex-col items-end gap-2 pb-1"
           >
-            {FAB_OPTIONS.map((opt, idx) => (
-              <button
-                key={opt.id}
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onSelect(opt.id);
-                }}
-                style={{animationDelay: `${(FAB_OPTIONS.length - 1 - idx) * 35}ms`}}
-                className="fab-item-enter group flex items-center gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--sheet-bg)] px-3.5 py-2.5 text-left shadow-xl backdrop-blur-xl transition-transform duration-150 hover:-translate-x-1 active:scale-[0.98] cursor-pointer max-w-[calc(100vw-2.5rem)]"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
-                    {opt.label}
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)] whitespace-nowrap hidden sm:block">
-                    {opt.description}
-                  </div>
-                </div>
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-110 ${opt.accentClass}`}
-                >
-                  {opt.icon}
+            {FAB_GROUPS.map((grp) => (
+              <div key={grp.title} className="flex flex-col items-end gap-1.5">
+                <span className="pr-1 text-[10px] font-bold uppercase tracking-wider text-white/80 drop-shadow-sm">
+                  {grp.title}
                 </span>
-              </button>
+                {grp.items.map((opt) => {
+                  const delay = (5 - Math.min(animIdx, 5)) * 30;
+                  animIdx += 1;
+                  return (
+                    <button
+                      key={opt.id}
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onSelect(opt.id);
+                      }}
+                      style={{animationDelay: `${delay}ms`}}
+                      className="fab-item-enter group flex items-center gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--sheet-bg)] px-3.5 py-2 text-left shadow-xl backdrop-blur-xl transition-transform duration-150 hover:-translate-x-1 active:scale-[0.98] cursor-pointer max-w-[calc(100vw-2.5rem)]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
+                          {opt.label}
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)] whitespace-nowrap hidden sm:block">
+                          {opt.description}
+                        </div>
+                      </div>
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-110 ${opt.accentClass}`}
+                      >
+                        {opt.icon}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             ))}
           </div>
         )}
