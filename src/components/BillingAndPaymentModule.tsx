@@ -1624,29 +1624,29 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
             searchValue={billSearch}
             onSearchChange={setBillSearch}
             searchPlaceholder="Cari santri, NIS, NIK, judul, atau bulan..."
-            meta={
-              <span>
-                <strong className="font-mono text-[var(--text-primary)]">{filteredBills.length}</strong> baris
-              </span>
-            }
             showReset={Boolean(billSearch.trim() || billStatusFilter !== 'all' || billKindFilter !== 'all')}
             onReset={() => {
               setBillSearch('');
               setBillStatusFilter('all');
               setBillKindFilter('all');
             }}
+            advancedFilterTitle="Filter Tagihan"
+            advancedFilterCount={billKindFilter !== 'all' ? 1 : 0}
+            advancedFilters={
+              <Field label="Jenis Tagihan">
+                <select
+                  value={billKindFilter}
+                  onChange={(e) => setBillKindFilter(e.target.value as typeof billKindFilter)}
+                  className="input-pill"
+                >
+                  <option value="all">Semua Jenis</option>
+                  <option value="bulanan">Bulanan</option>
+                  <option value="nonbulanan">Nonbulanan</option>
+                  <option value="satuan">Tagihan Satuan</option>
+                </select>
+              </Field>
+            }
           >
-            <CompactFilterSelect
-              ariaLabel="Filter jenis tagihan"
-              value={billKindFilter}
-              onChange={setBillKindFilter}
-              options={[
-                {id: 'all', label: 'Semua Jenis'},
-                {id: 'bulanan', label: 'Bulanan'},
-                {id: 'nonbulanan', label: 'Nonbulanan'},
-                {id: 'satuan', label: 'Tagihan Satuan'},
-              ]}
-            />
             <CompactFilterSelect
               ariaLabel="Filter status tagihan"
               value={billStatusFilter}
@@ -1749,89 +1749,62 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           </PageFilterBar>
         )
       }
+      desktopFilterBar={
+        tab === 'daftar' ? (
+          <PageFilterBar
+            inlineDesktop
+            searchValue={billSearch}
+            onSearchChange={setBillSearch}
+            searchPlaceholder="Cari santri, NIS, NIK, judul tagihan, atau bulan..."
+            showReset={Boolean(billSearch.trim() || billStatusFilter !== 'all' || billKindFilter !== 'all')}
+            onReset={() => {
+              setBillSearch('');
+              setBillStatusFilter('all');
+              setBillKindFilter('all');
+            }}
+            meta={`${filteredBills.length} baris · ${filteredStats.totalUniqueStudents} santri`}
+          >
+            <div className="flex items-center gap-2">
+              <div className="w-[145px]">
+                <CompactFilterSelect
+                  ariaLabel="Filter jenis tagihan"
+                  value={billKindFilter}
+                  onChange={setBillKindFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Jenis'},
+                    {id: 'bulanan', label: 'Bulanan'},
+                    {id: 'nonbulanan', label: 'Nonbulanan'},
+                    {id: 'satuan', label: 'Tagihan Satuan'},
+                  ]}
+                />
+              </div>
+              <div className="w-[165px]">
+                <CompactFilterSelect
+                  ariaLabel="Filter status tagihan"
+                  value={billStatusFilter}
+                  onChange={setBillStatusFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Status'},
+                    {id: 'belum_lunas', label: 'Belum Lunas'},
+                    {id: 'sebagian', label: 'Sebagian'},
+                    {id: 'tunggakan', label: 'Tunggakan'},
+                    {id: 'dibebaskan', label: 'Dibebaskan'},
+                    {id: 'lunas', label: 'Lunas'},
+                    {id: 'terkunci', label: `Terkunci (${lockedBillCount})`},
+                    {id: 'arsip', label: `Arsip (${archivedBillCount})`},
+                  ]}
+                />
+              </div>
+            </div>
+          </PageFilterBar>
+        ) : undefined
+      }
     >
       {tab === 'daftar' && (
         <div key="tab-daftar" className="space-y-4 animate-fade-rise">
-          {/* Pencarian, Filter Jenis & Filter Status (Desktop & Tablet — mobile memakai sticky filter bar) */}
-          <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="relative flex-1 lg:max-w-md">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-                <input
-                  value={billSearch}
-                  onChange={(e) => setBillSearch(e.target.value)}
-                  placeholder="Cari santri, NIS, NIK, judul tagihan, atau bulan..."
-                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
-                />
-              </div>
-              <SegmentedControl
-                ariaLabel="Filter jenis tagihan"
-                size="sm"
-                value={billKindFilter}
-                onChange={setBillKindFilter}
-                responsiveGrid
-                options={[
-                  {id: 'all', label: 'Semua Jenis'},
-                  {id: 'bulanan', label: 'Bulanan'},
-                  {id: 'nonbulanan', label: 'Nonbulanan'},
-                  {id: 'satuan', label: 'Tagihan Satuan'},
-                ]}
-              />
-            </div>
-            <div className="w-full pt-1 border-t border-[var(--border)]/60 flex flex-wrap items-center justify-between gap-2">
-              <SegmentedControl
-                ariaLabel="Filter status tagihan"
-                size="sm"
-                value={billStatusFilter === 'terkunci' || billStatusFilter === 'arsip' ? 'all' : billStatusFilter}
-                onChange={(v) => setBillStatusFilter(v)}
-                responsiveGrid
-                mobileCols={3}
-                options={[
-                  {id: 'all', label: 'Semua'},
-                  {id: 'belum_lunas', label: 'Belum Lunas'},
-                  {id: 'sebagian', label: 'Sebagian'},
-                  {id: 'tunggakan', label: 'Tunggakan'},
-                  {id: 'dibebaskan', label: 'Dibebaskan'},
-                  {id: 'lunas', label: 'Lunas'},
-                ]}
-              />
-              <CompactFilterSelect
-                ariaLabel="Filter status tambahan"
-                value={billStatusFilter === 'terkunci' || billStatusFilter === 'arsip' ? billStatusFilter : 'lainnya'}
-                onChange={(v) => {
-                  if (v === 'terkunci' || v === 'arsip') setBillStatusFilter(v);
-                  else setBillStatusFilter('all');
-                }}
-                options={[
-                  {id: 'lainnya', label: 'Filter Lainnya'},
-                  {id: 'terkunci', label: `Terkunci (${lockedBillCount})`},
-                  {id: 'arsip', label: `Arsip (${archivedBillCount})`},
-                ]}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)] px-0.5">
-              <span>
-                Menampilkan <strong className="font-mono text-[var(--text-primary)]">{filteredBills.length}</strong> baris data
-                {' · '}
-                <strong className="font-mono text-[var(--text-primary)]">{filteredStats.totalUniqueStudents}</strong> santri unik
-              </span>
-              {(billSearch.trim() || billStatusFilter !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBillSearch('');
-                    setBillStatusFilter('all');
-                  }}
-                  className="text-[var(--accent-primary)] hover:underline font-medium cursor-pointer"
-                >
-                  Reset filter
-                </button>
-              )}
-            </div>
-          </div>
 
           <SmoothHeight>
-            <div key={`${billStatusFilter}-${billKindFilter}`} className="md:rounded-[1.25rem] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:shadow-[var(--shadow-card)] md:backdrop-blur-[14px] overflow-x-auto content-swap-enter">
+            <div key={`${billStatusFilter}-${billKindFilter}`} className="md:rounded-[1.25rem] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:shadow-[var(--shadow-card)] md:backdrop-blur-[14px] md:overflow-hidden content-swap-enter">
             {filteredBills.length === 0 ? (
               <div className="bento-card md:border-0 md:shadow-none md:bg-transparent py-12 px-6 text-center space-y-3">
                 <p className="text-sm font-semibold text-[var(--text-primary)]">
@@ -1943,7 +1916,8 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                 </div>
 
                 {/* DESKTOP & TABLET ORIGINAL TABLE (≥ 768px — 100% UTUH!) */}
-                <table className="hidden md:table app-table">
+                <div className="hidden md:block app-table-wrap">
+                <table className="app-table">
                   <thead>
                     <tr className="border-b border-[var(--border)] text-[var(--text-muted)]">
                       <th className="py-3 px-4 font-medium">Santri</th>
@@ -2029,6 +2003,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
                     })}
                   </tbody>
                 </table>
+                </div>
               </>
             )}
             </div>
@@ -4894,6 +4869,69 @@ export const KeringananPage: React.FC<ModuleProps> = ({
           <PageFilterBar
             searchValue={tableSearch}
             onSearchChange={setTableSearch}
+            searchPlaceholder="Cari nama, NIS, tagihan, atau keterangan..."
+            showReset={Boolean(
+              tableSearch.trim() ||
+                tableStatusFilter !== 'all' ||
+                tableCategoryFilter !== 'all' ||
+                tableSourceFilter !== 'all'
+            )}
+            onReset={() => {
+              setTableSearch('');
+              setTableStatusFilter('all');
+              setTableCategoryFilter('all');
+              setTableSourceFilter('all');
+            }}
+            advancedFilterTitle="Filter Keringanan"
+            advancedFilterCount={
+              (tableCategoryFilter !== 'all' ? 1 : 0) + (tableSourceFilter !== 'all' ? 1 : 0)
+            }
+            advancedFilters={
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <Field label="Jenis Tagihan">
+                  <select
+                    value={tableCategoryFilter}
+                    onChange={(e) => setTableCategoryFilter(e.target.value as typeof tableCategoryFilter)}
+                    className="input-pill"
+                  >
+                    <option value="all">Semua Jenis</option>
+                    <option value="bulanan">Bulanan</option>
+                    <option value="nonbulanan">Nonbulanan</option>
+                  </select>
+                </Field>
+                <Field label="Sumber Keringanan">
+                  <select
+                    value={tableSourceFilter}
+                    onChange={(e) => setTableSourceFilter(e.target.value as typeof tableSourceFilter)}
+                    className="input-pill"
+                  >
+                    <option value="all">Semua Sumber</option>
+                    <option value="satuan">Satuan</option>
+                    <option value="massal">Massal</option>
+                  </select>
+                </Field>
+              </div>
+            }
+          >
+            <CompactFilterSelect
+              ariaLabel="Filter status keringanan"
+              value={tableStatusFilter}
+              onChange={setTableStatusFilter}
+              options={[
+                {id: 'all', label: 'Semua Status'},
+                {id: 'aktif', label: 'Aktif'},
+                {id: 'nonaktif', label: 'Nonaktif'},
+              ]}
+            />
+          </PageFilterBar>
+        ) : undefined
+      }
+      desktopFilterBar={
+        tab === 'daftar' ? (
+          <PageFilterBar
+            inlineDesktop
+            searchValue={tableSearch}
+            onSearchChange={setTableSearch}
             searchPlaceholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
             showReset={Boolean(
               tableSearch.trim() ||
@@ -4908,36 +4946,44 @@ export const KeringananPage: React.FC<ModuleProps> = ({
               setTableSourceFilter('all');
             }}
           >
-            <CompactFilterSelect
-              ariaLabel="Filter status keringanan"
-              value={tableStatusFilter}
-              onChange={setTableStatusFilter}
-              options={[
-                {id: 'all', label: 'Semua Status'},
-                {id: 'aktif', label: 'Aktif'},
-                {id: 'nonaktif', label: 'Nonaktif'},
-              ]}
-            />
-            <CompactFilterSelect
-              ariaLabel="Filter jenis tagihan keringanan"
-              value={tableCategoryFilter}
-              onChange={setTableCategoryFilter}
-              options={[
-                {id: 'all', label: 'Semua Jenis'},
-                {id: 'bulanan', label: 'Bulanan'},
-                {id: 'nonbulanan', label: 'Nonbulanan'},
-              ]}
-            />
-            <CompactFilterSelect
-              ariaLabel="Filter sumber keringanan"
-              value={tableSourceFilter}
-              onChange={setTableSourceFilter}
-              options={[
-                {id: 'all', label: 'Semua Sumber'},
-                {id: 'satuan', label: 'Satuan'},
-                {id: 'massal', label: 'Massal'},
-              ]}
-            />
+            <div className="flex items-center gap-2">
+              <div className="w-[135px]">
+                <CompactFilterSelect
+                  ariaLabel="Filter status keringanan"
+                  value={tableStatusFilter}
+                  onChange={setTableStatusFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Status'},
+                    {id: 'aktif', label: 'Aktif'},
+                    {id: 'nonaktif', label: 'Nonaktif'},
+                  ]}
+                />
+              </div>
+              <div className="w-[135px]">
+                <CompactFilterSelect
+                  ariaLabel="Filter jenis tagihan keringanan"
+                  value={tableCategoryFilter}
+                  onChange={setTableCategoryFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Jenis'},
+                    {id: 'bulanan', label: 'Bulanan'},
+                    {id: 'nonbulanan', label: 'Nonbulanan'},
+                  ]}
+                />
+              </div>
+              <div className="w-[140px]">
+                <CompactFilterSelect
+                  ariaLabel="Filter sumber keringanan"
+                  value={tableSourceFilter}
+                  onChange={setTableSourceFilter}
+                  options={[
+                    {id: 'all', label: 'Semua Sumber'},
+                    {id: 'satuan', label: 'Satuan'},
+                    {id: 'massal', label: 'Massal'},
+                  ]}
+                />
+              </div>
+            </div>
           </PageFilterBar>
         ) : undefined
       }
@@ -5403,55 +5449,6 @@ export const KeringananPage: React.FC<ModuleProps> = ({
 
       {tab === 'daftar' && (
         <div className="space-y-4 animate-fade-rise">
-          {/* Filter & Tabel Data Keringanan Santri (Desktop & Tablet) */}
-          <div className="hidden md:flex bento-card p-3.5 sm:p-4 flex-col gap-3">
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-              <div className="relative flex-1 lg:max-w-md">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-                <input
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Cari nama, NIS, alamat, tagihan, atau keterangan..."
-                  className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)] transition-colors"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedControl
-                  ariaLabel="Filter status keringanan"
-                  size="sm"
-                  value={tableStatusFilter}
-                  onChange={setTableStatusFilter}
-                  options={[
-                    {id: 'all', label: 'Semua'},
-                    {id: 'aktif', label: 'Aktif'},
-                    {id: 'nonaktif', label: 'Nonaktif'},
-                  ]}
-                />
-                <SegmentedControl
-                  ariaLabel="Filter jenis tagihan keringanan"
-                  size="sm"
-                  value={tableCategoryFilter}
-                  onChange={setTableCategoryFilter}
-                  options={[
-                    {id: 'all', label: 'Semua Jenis'},
-                    {id: 'bulanan', label: 'Bulanan'},
-                    {id: 'nonbulanan', label: 'Nonbulanan'},
-                  ]}
-                />
-                <SegmentedControl
-                  ariaLabel="Filter sumber keringanan"
-                  size="sm"
-                  value={tableSourceFilter}
-                  onChange={setTableSourceFilter}
-                  options={[
-                    {id: 'all', label: 'Semua Sumber'},
-                    {id: 'satuan', label: 'Satuan'},
-                    {id: 'massal', label: 'Massal'},
-                  ]}
-                />
-              </div>
-            </div>
-          </div>
 
           <div className="bento-card overflow-hidden">
             <div className="app-table-wrap">
@@ -6175,6 +6172,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
       icon={<CreditCard className="h-6 w-6" />}
       title="Catat Pembayaran"
       description="Pilih santri, alokasikan tagihan satuan atau multi-bulan, gunakan saldo deposit bila tersedia, lalu terbitkan kwitansi resmi."
+      lockedScroll={false}
       stats={[
         {
           label: 'Total Transaksi Sah',
@@ -6817,9 +6815,52 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
         <PageFilterBar
           searchValue={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Cari no. bukti, santri, NIS, petugas, catatan..."
+          searchPlaceholder="Cari no. bukti, santri, NIS, petugas..."
           showReset={hasFilter}
           onReset={resetFilters}
+          advancedFilterTitle="Filter Transaksi"
+          advancedFilterCount={
+            (methodFilter !== 'all' ? 1 : 0) +
+            (estimateFilter !== 'all' ? 1 : 0) +
+            (cashierFilter !== 'all' ? 1 : 0) +
+            (startDate ? 1 : 0) +
+            (endDate ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <Field label="Metode Pembayaran">
+                <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as 'all' | 'tunai' | 'transfer' | 'deposit')} className="input-pill">
+                  <option value="all">Semua Metode</option>
+                  <option value="tunai">Tunai</option>
+                  <option value="transfer">Transfer</option>
+                  <option value="deposit">Deposit</option>
+                </select>
+              </Field>
+              <Field label="Status Estimasi">
+                <select value={estimateFilter} onChange={(e) => setEstimateFilter(e.target.value as 'all' | 'estimasi' | 'final')} className="input-pill">
+                  <option value="all">Estimasi &amp; Resmi</option>
+                  <option value="estimasi">Estimasi</option>
+                  <option value="final">Resmi / Final</option>
+                </select>
+              </Field>
+              {user.role !== 'petugas' && (
+                <Field label="Petugas">
+                  <select value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)} className="input-pill">
+                    <option value="all">Semua Petugas</option>
+                    {cashierOptions.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
         >
           <CompactFilterSelect
             ariaLabel="Filter status transaksi"
@@ -6831,84 +6872,83 @@ export const RiwayatPembatalanPage: React.FC<ModuleProps> = ({state, user, onUpd
               {id: 'batal', label: 'Batal'},
             ]}
           />
-          <CompactFilterSelect
-            ariaLabel="Filter metode pembayaran"
-            value={methodFilter}
-            onChange={setMethodFilter}
-            options={[
-              {id: 'all', label: 'Semua Metode'},
-              {id: 'tunai', label: 'Tunai'},
-              {id: 'transfer', label: 'Transfer'},
-              {id: 'deposit', label: 'Deposit'},
-            ]}
-          />
-          <CompactFilterSelect
-            ariaLabel="Filter status estimasi"
-            value={estimateFilter}
-            onChange={setEstimateFilter}
-            options={[
-              {id: 'all', label: 'Estimasi & Resmi'},
-              {id: 'estimasi', label: 'Estimasi'},
-              {id: 'final', label: 'Resmi / Final'},
-            ]}
-          />
+        </PageFilterBar>
+      }
+      desktopFilterBar={
+        <PageFilterBar
+          inlineDesktop
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Cari no. bukti, santri, NIS, petugas, atau catatan..."
+          showReset={hasFilter}
+          onReset={resetFilters}
+          advancedFilterTitle="Filter Lanjutan Transaksi"
+          advancedFilterCount={
+            (cashierFilter !== 'all' ? 1 : 0) + (startDate ? 1 : 0) + (endDate ? 1 : 0)
+          }
+          advancedFilters={
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {user.role !== 'petugas' && (
+                <Field label="Petugas">
+                  <select value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)} className="input-pill">
+                    <option value="all">Semua Petugas</option>
+                    {cashierOptions.map((c) => (
+                      <option key={c.id} value={c.id}>{c.label}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              <Field label="Dari Tanggal">
+                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+              <Field label="Sampai Tanggal">
+                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
+              </Field>
+            </div>
+          }
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-[135px]">
+              <CompactFilterSelect
+                ariaLabel="Filter status transaksi"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  {id: 'all', label: 'Semua Status'},
+                  {id: 'sah', label: 'Sah'},
+                  {id: 'batal', label: 'Batal'},
+                ]}
+              />
+            </div>
+            <div className="w-[140px]">
+              <CompactFilterSelect
+                ariaLabel="Filter metode pembayaran"
+                value={methodFilter}
+                onChange={setMethodFilter}
+                options={[
+                  {id: 'all', label: 'Semua Metode'},
+                  {id: 'tunai', label: 'Tunai'},
+                  {id: 'transfer', label: 'Transfer'},
+                  {id: 'deposit', label: 'Deposit'},
+                ]}
+              />
+            </div>
+            <div className="w-[155px]">
+              <CompactFilterSelect
+                ariaLabel="Filter status estimasi"
+                value={estimateFilter}
+                onChange={setEstimateFilter}
+                options={[
+                  {id: 'all', label: 'Estimasi & Resmi'},
+                  {id: 'estimasi', label: 'Estimasi'},
+                  {id: 'final', label: 'Resmi / Final'},
+                ]}
+              />
+            </div>
+          </div>
         </PageFilterBar>
       }
     >
-      {/* Filter lengkap Desktop & Tablet */}
-      <div className="bento-card p-3.5 sm:p-4 space-y-3">
-        <div className="hidden md:flex flex-col lg:flex-row lg:items-center gap-2.5">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari no. bukti, santri, NIS, petugas, atau catatan..."
-              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2 pl-10 pr-4 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)] focus:bg-[var(--surface-solid)]"
-            />
-          </div>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'sah' | 'batal')} className="input-pill md:w-36">
-            <option value="all">Semua Status</option>
-            <option value="sah">Sah</option>
-            <option value="batal">Batal</option>
-          </select>
-          <select value={methodFilter} onChange={(e) => setMethodFilter(e.target.value as 'all' | 'tunai' | 'transfer' | 'deposit')} className="input-pill md:w-36">
-            <option value="all">Semua Metode</option>
-            <option value="tunai">Tunai</option>
-            <option value="transfer">Transfer</option>
-            <option value="deposit">Deposit</option>
-          </select>
-          <select value={estimateFilter} onChange={(e) => setEstimateFilter(e.target.value as 'all' | 'estimasi' | 'final')} className="input-pill md:w-40">
-            <option value="all">Estimasi & Resmi</option>
-            <option value="estimasi">Estimasi</option>
-            <option value="final">Resmi / Final</option>
-          </select>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-end">
-          {user.role !== 'petugas' && (
-            <Field label="Petugas">
-              <select value={cashierFilter} onChange={(e) => setCashierFilter(e.target.value)} className="input-pill">
-                <option value="all">Semua Petugas</option>
-                {cashierOptions.map((c) => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <Field label="Dari Tanggal">
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          <Field label="Sampai Tanggal">
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-pill font-mono" />
-          </Field>
-          {hasFilter && (
-            <MagneticButton type="button" size="sm" variant="ghost" onClick={resetFilters}>
-              Reset Filter
-            </MagneticButton>
-          )}
-        </div>
-      </div>
 
       <div className="bento-card app-table-wrap">
         <table className="app-table">
