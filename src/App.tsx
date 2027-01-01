@@ -1481,7 +1481,7 @@ const AppShell: React.FC = () => {
         }
       >
         {/* MOBILE HEADER (< 768px) */}
-        <header className="sticky top-0 z-20 md:hidden border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md no-print">
+        <header className="sticky top-0 shrink-0 z-20 md:hidden border-b border-[var(--border)] bg-[var(--nav-bg)] backdrop-blur-md no-print">
           <div className="flex h-14 items-center justify-between px-4">
             {isSupabaseConfigured && authProfile ? (
               <button
@@ -1595,10 +1595,10 @@ const AppShell: React.FC = () => {
         <main
           className={
             isDesktopLockedPage
-              ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:px-5 md:pt-4 md:pb-3 lg:px-6 lg:pt-5 lg:pb-4 print:h-auto print:overflow-visible'
+              ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 mobile-nav-clearance md:px-5 md:pt-4 md:pb-3 lg:px-6 lg:pt-5 lg:pb-4 print:h-auto print:overflow-visible print:pb-0'
               : isNestedPage
-                ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 pb-0 md:block md:overflow-visible md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:h-auto print:overflow-visible'
-                : 'mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 pb-24 md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6'
+                ? 'mx-auto w-full max-w-[1440px] flex-1 min-h-0 flex flex-col overflow-hidden px-3.5 pt-2.5 mobile-nav-clearance md:block md:overflow-visible md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:h-auto print:overflow-visible print:pb-0'
+                : 'mx-auto w-full max-w-[1440px] flex-1 px-4 pt-4 mobile-nav-clearance md:px-5 md:py-5 md:pb-10 lg:px-6 lg:py-6 print:pb-0'
           }
         >
           {isSupabaseConfigured && dataLoading && (
