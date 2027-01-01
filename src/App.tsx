@@ -146,6 +146,14 @@ function loadInitialState(): AppStateSnapshot {
       heroImageUrl: string;
       heroImageGallery: AppStateSnapshot['settings']['heroImageGallery'];
       heroRotationMode: AppStateSnapshot['settings']['heroRotationMode'];
+      heroImagePosition: AppStateSnapshot['settings']['heroImagePosition'];
+      bottomBannerEnabled: boolean;
+      bottomBannerImageUrl: string;
+      bottomBannerImagePosition: AppStateSnapshot['settings']['bottomBannerImagePosition'];
+      bottomBannerCaption: string;
+      storagePlan: AppStateSnapshot['settings']['storagePlan'];
+      storageDbLimitMB: number;
+      storageBucketLimitMB: number;
       quotes: AppStateSnapshot['quotes'];
     }>;
     return {
@@ -157,6 +165,14 @@ function loadInitialState(): AppStateSnapshot {
         ...(saved.heroImageUrl ? {heroImageUrl: saved.heroImageUrl} : {}),
         ...(saved.heroImageGallery ? {heroImageGallery: saved.heroImageGallery} : {}),
         ...(saved.heroRotationMode ? {heroRotationMode: saved.heroRotationMode} : {}),
+        ...(saved.heroImagePosition ? {heroImagePosition: saved.heroImagePosition} : {}),
+        ...(typeof saved.bottomBannerEnabled === 'boolean' ? {bottomBannerEnabled: saved.bottomBannerEnabled} : {}),
+        ...(saved.bottomBannerImageUrl ? {bottomBannerImageUrl: saved.bottomBannerImageUrl} : {}),
+        ...(saved.bottomBannerImagePosition ? {bottomBannerImagePosition: saved.bottomBannerImagePosition} : {}),
+        ...(typeof saved.bottomBannerCaption === 'string' ? {bottomBannerCaption: saved.bottomBannerCaption} : {}),
+        ...(saved.storagePlan ? {storagePlan: saved.storagePlan} : {}),
+        ...(typeof saved.storageDbLimitMB === 'number' ? {storageDbLimitMB: saved.storageDbLimitMB} : {}),
+        ...(typeof saved.storageBucketLimitMB === 'number' ? {storageBucketLimitMB: saved.storageBucketLimitMB} : {}),
       },
       ...(Array.isArray(saved.quotes) ? {quotes: saved.quotes} : {}),
     };
@@ -524,6 +540,14 @@ const AppShell: React.FC = () => {
         heroImageUrl: string;
         heroImageGallery: AppStateSnapshot['settings']['heroImageGallery'];
         heroRotationMode: AppStateSnapshot['settings']['heroRotationMode'];
+        heroImagePosition: AppStateSnapshot['settings']['heroImagePosition'];
+        bottomBannerEnabled: boolean;
+        bottomBannerImageUrl: string;
+        bottomBannerImagePosition: AppStateSnapshot['settings']['bottomBannerImagePosition'];
+        bottomBannerCaption: string;
+        storagePlan: AppStateSnapshot['settings']['storagePlan'];
+        storageDbLimitMB: number;
+        storageBucketLimitMB: number;
         quotes: AppStateSnapshot['quotes'];
       }> = {};
       try {
@@ -534,6 +558,14 @@ const AppShell: React.FC = () => {
             ...(parsed.heroImageUrl ? {heroImageUrl: parsed.heroImageUrl} : {}),
             ...(parsed.heroImageGallery ? {heroImageGallery: parsed.heroImageGallery} : {}),
             ...(parsed.heroRotationMode ? {heroRotationMode: parsed.heroRotationMode} : {}),
+            ...(parsed.heroImagePosition ? {heroImagePosition: parsed.heroImagePosition} : {}),
+            ...(typeof parsed.bottomBannerEnabled === 'boolean' ? {bottomBannerEnabled: parsed.bottomBannerEnabled} : {}),
+            ...(parsed.bottomBannerImageUrl ? {bottomBannerImageUrl: parsed.bottomBannerImageUrl} : {}),
+            ...(parsed.bottomBannerImagePosition ? {bottomBannerImagePosition: parsed.bottomBannerImagePosition} : {}),
+            ...(typeof parsed.bottomBannerCaption === 'string' ? {bottomBannerCaption: parsed.bottomBannerCaption} : {}),
+            ...(parsed.storagePlan ? {storagePlan: parsed.storagePlan} : {}),
+            ...(typeof parsed.storageDbLimitMB === 'number' ? {storageDbLimitMB: parsed.storageDbLimitMB} : {}),
+            ...(typeof parsed.storageBucketLimitMB === 'number' ? {storageBucketLimitMB: parsed.storageBucketLimitMB} : {}),
             ...(Array.isArray(parsed.quotes) ? {quotes: parsed.quotes} : {}),
           };
         }
@@ -709,7 +741,7 @@ const AppShell: React.FC = () => {
     }
   }, [sidebarCollapsed]);
 
-  // Persist pengaturan identitas, foto hero banner, galeri, rotasi, dan kutipan secara nyata
+  // Persist pengaturan identitas, foto hero banner (atas & bawah), galeri, rotasi, kutipan, dan preset kuota storage
   useEffect(() => {
     try {
       window.localStorage.setItem(
@@ -720,6 +752,14 @@ const AppShell: React.FC = () => {
           heroImageUrl: state.settings.heroImageUrl,
           heroImageGallery: state.settings.heroImageGallery,
           heroRotationMode: state.settings.heroRotationMode,
+          heroImagePosition: state.settings.heroImagePosition,
+          bottomBannerEnabled: state.settings.bottomBannerEnabled,
+          bottomBannerImageUrl: state.settings.bottomBannerImageUrl,
+          bottomBannerImagePosition: state.settings.bottomBannerImagePosition,
+          bottomBannerCaption: state.settings.bottomBannerCaption,
+          storagePlan: state.settings.storagePlan,
+          storageDbLimitMB: state.settings.storageDbLimitMB,
+          storageBucketLimitMB: state.settings.storageBucketLimitMB,
           quotes: state.quotes,
         })
       );
@@ -732,6 +772,14 @@ const AppShell: React.FC = () => {
     state.settings.heroImageUrl,
     state.settings.heroImageGallery,
     state.settings.heroRotationMode,
+    state.settings.heroImagePosition,
+    state.settings.bottomBannerEnabled,
+    state.settings.bottomBannerImageUrl,
+    state.settings.bottomBannerImagePosition,
+    state.settings.bottomBannerCaption,
+    state.settings.storagePlan,
+    state.settings.storageDbLimitMB,
+    state.settings.storageBucketLimitMB,
     state.quotes,
   ]);
 
