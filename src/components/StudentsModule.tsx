@@ -500,7 +500,7 @@ export const SantriPage: React.FC<ModuleProps> = ({
         </PageFilterBar>
       }
       desktopFilterBar={
-        <div className="bento-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="layer-filter rounded-2xl p-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1 max-w-md">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
             <input
@@ -1263,7 +1263,7 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       }
       desktopFilterBar={
         tab === 'daftar' ? (
-          <div className="bento-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="layer-filter rounded-2xl p-2.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative flex-1 max-w-md">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--text-muted)]" />
               <input
