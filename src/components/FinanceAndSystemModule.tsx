@@ -2249,6 +2249,7 @@ export const BackupResetPage: React.FC<ModuleProps> = ({state, user, onUpdate}) 
       title="Backup & Arsip Data"
       description="Simpan cadangan data secara berkala dan lakukan pengarsipan terkendali dengan persetujuan berjenjang."
       lockedScroll={false}
+      mobileScrollPaddingClass="pb-6"
       stats={[
         {label: 'Backup Terverifikasi', value: verifiedBackups.length, tone: 'mint', icon: <CheckCircle2 className="h-4 w-4" />},
         {label: 'Arsip Baca-Saja', value: state.archives.length, tone: 'plum', icon: <Archive className="h-4 w-4" />},
@@ -2992,6 +2993,7 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
       title="Pengaturan & Identitas"
       description="Sesuaikan mode tampilan, identitas pesantren, serta foto dan kutipan inspirasi pada halaman utama."
       lockedScroll={false}
+      mobileScrollPaddingClass="pb-6"
     >
       <ScrollSpySubmenuBar
         ariaLabel="Navigasi bagian Pengaturan"
@@ -3569,6 +3571,7 @@ export const ProfilPage: React.FC<
       title="Profil Saya"
       description="Informasi akun yang sedang aktif pada perangkat ini beserta pilihan mode tampilan pribadi Anda."
       lockedScroll={false}
+      mobileScrollPaddingClass="pb-6"
     >
       <div className="bento-card p-5 space-y-5 text-sm">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
