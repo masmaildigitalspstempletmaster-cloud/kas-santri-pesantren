@@ -1566,7 +1566,7 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
           tone: 'mint',
         },
       ]}
-      mobileScrollPaddingClass="pb-36"
+      mobileScrollPaddingClass="pb-24"
       contentKey={tab}
       mobileSubmenu={
         <SubmenuDropdownBar
@@ -6173,6 +6173,7 @@ export const PembayaranPage: React.FC<ModuleProps> = ({
       title="Catat Pembayaran"
       description="Pilih santri, alokasikan tagihan satuan atau multi-bulan, gunakan saldo deposit bila tersedia, lalu terbitkan kwitansi resmi."
       lockedScroll={false}
+      mobileScrollPaddingClass="pb-6"
       stats={[
         {
           label: 'Total Transaksi Sah',
