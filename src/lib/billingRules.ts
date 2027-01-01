@@ -6,6 +6,7 @@ export interface SimpleValidationResult<F extends string = string> {
   message?: string;
 }
 
+
 /**
  * Validasi formulir Tambah Tagihan Satuan:
  * - Semua kolom wajib diisi kecuali catatan (opsional).
