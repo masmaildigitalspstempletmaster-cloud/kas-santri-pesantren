@@ -527,10 +527,10 @@ export const SantriPage: React.FC<ModuleProps> = ({
       {/* Tabel Interaktif (Klik baris -> BottomSheet Detail 4 Tab) */}
       <SmoothHeight>
         <div key={statusFilter} className="bento-card overflow-hidden content-swap-enter">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          <div className="app-table-wrap">
+            <table className="app-table">
             <thead>
-              <tr className="border-b border-[var(--border)] text-xs text-[var(--text-muted)]">
+              <tr>
                 <th className="py-3.5 px-4 font-medium">Santri</th>
                 <th className="py-3.5 px-4 font-medium hidden md:table-cell">NIK</th>
                 <th className="py-3.5 px-4 font-medium">Kelas / Kamar</th>
@@ -654,6 +654,15 @@ export const SantriPage: React.FC<ModuleProps> = ({
         onClose={() => setFormOpen(false)}
         title={editing ? 'Edit Data Santri' : 'Tambah Santri Baru'}
         subtitle="Format NIS otomatis: 3 huruf kode lembaga + YYMM + 4 digit urut"
+        isDirty={Boolean(
+          !editing
+            ? formName.trim() || formNik.trim() || formAddress.trim() || formGuardian.trim() || formPhone.trim()
+            : formName.trim() !== editing.fullName ||
+              formNik.trim() !== editing.nik ||
+              formAddress.trim() !== editing.address ||
+              formGuardian.trim() !== editing.guardianName ||
+              formPhone.trim() !== editing.guardianPhone
+        )}
       >
         <form onSubmit={handleSave} className="space-y-3.5 text-sm">
           {formError && (
@@ -913,6 +922,11 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
   const activeClasses = useMemo(() => state.classes.filter((c) => c.isActive), [state.classes]);
   const [fromCls, setFromCls] = useState(activeClasses[0]?.id ?? '');
   const [toCls, setToCls] = useState(activeClasses[1]?.id ?? activeClasses[0]?.id ?? '');
+  const [excludedPromoteIds, setExcludedPromoteIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setExcludedPromoteIds([]);
+  }, [fromCls]);
 
   useEffect(() => {
     if ((!fromCls || !activeClasses.some((c) => c.id === fromCls)) && activeClasses[0]) {
@@ -1097,6 +1111,19 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
     setDetailTarget(null);
   };
 
+  const promoteCandidates = useMemo(
+    () =>
+      state.students
+        .filter((s) => s.status === 'aktif' && s.classId === fromCls)
+        .sort((a, b) => a.fullName.localeCompare(b.fullName, 'id')),
+    [state.students, fromCls]
+  );
+
+  const selectedPromoteIds = useMemo(
+    () => new Set(promoteCandidates.filter((s) => !excludedPromoteIds.includes(s.id)).map((s) => s.id)),
+    [promoteCandidates, excludedPromoteIds]
+  );
+
   const promoteClass = () => {
     if (!isAdmin) return;
     if (!fromCls || !toCls) {
@@ -1107,17 +1134,18 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
       notify('Kelas asal dan kelas tujuan tidak boleh sama. Pilih kelas tujuan yang berbeda.', 'error');
       return;
     }
-    const movingCount = state.students.filter((s) => s.status === 'aktif' && s.classId === fromCls).length;
+    const movingCount = selectedPromoteIds.size;
     if (movingCount === 0) {
-      notify('Tidak ada santri aktif di kelas asal yang dipilih.', 'info');
+      notify('Tidak ada santri terpilih untuk dipindahkan ke kelas tujuan.', 'info');
       return;
     }
+    const idsToMove = new Set(selectedPromoteIds);
+    const skippedCount = promoteCandidates.length - movingCount;
     onUpdate((prev) => {
-      const count = prev.students.filter((s) => s.status === 'aktif' && s.classId === fromCls).length;
       return {
         ...prev,
         students: prev.students.map((s) =>
-          s.status === 'aktif' && s.classId === fromCls ? {...s, classId: toCls} : s
+          idsToMove.has(s.id) ? {...s, classId: toCls} : s
         ),
         auditLogs: [
           {
@@ -1126,13 +1154,16 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             actorRole: user.role,
             action: 'KENAIKAN_KELAS_MASSAL',
             entityTable: 'students',
-            summary: `Memindahkan ${count} santri aktif ke kelas tujuan (tagihan lama tetap pada sasaran awal)`,
+            summary: `Memindahkan ${movingCount} santri aktif ke kelas tujuan${
+              skippedCount > 0 ? ` (${skippedCount} santri dikecualikan / tinggal kelas)` : ''
+            } — tagihan lama tetap pada sasaran awal.`,
             createdAt: new Date().toISOString(),
           },
           ...prev.auditLogs,
         ],
       };
-    }, 'Kenaikan kelas massal selesai; tagihan lama tidak berubah.');
+    }, `Kenaikan kelas selesai: ${movingCount} santri dipindahkan.`);
+    setExcludedPromoteIds([]);
   };
 
   const activeRowCount = allRows.filter((r) => r.isActive).length;
@@ -1338,33 +1369,94 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
             </div>
           </div>
           {isAdmin ? (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-              <Field label="Kelas Asal">
-                <select value={fromCls} onChange={(e) => setFromCls(e.target.value)} className="input-pill">
-                  {activeClasses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri)
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Kelas Tujuan">
-                <select value={toCls} onChange={(e) => setToCls(e.target.value)} className="input-pill">
-                  {activeClasses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <MagneticButton
-                variant="primary"
-                disabled={activeClasses.length < 2 || fromCls === toCls}
-                onClick={promoteClass}
-                className="justify-center h-[42px]"
-              >
-                <GraduationCap className="h-4 w-4" /> Proses Kenaikan
-              </MagneticButton>
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <Field label="Kelas Asal">
+                  <select value={fromCls} onChange={(e) => setFromCls(e.target.value)} className="input-pill">
+                    {activeClasses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({state.students.filter((s) => s.classId === c.id && s.status === 'aktif').length} santri)
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Kelas Tujuan">
+                  <select value={toCls} onChange={(e) => setToCls(e.target.value)} className="input-pill">
+                    {activeClasses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <MagneticButton
+                  variant="primary"
+                  disabled={activeClasses.length < 2 || fromCls === toCls || selectedPromoteIds.size === 0}
+                  onClick={promoteClass}
+                  className="justify-center h-[42px]"
+                >
+                  <GraduationCap className="h-4 w-4" /> Naikkan ({selectedPromoteIds.size} Santri)
+                </MagneticButton>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Pratinjau Santri yang Akan Naik ({selectedPromoteIds.size}/{promoteCandidates.length})
+                  </span>
+                  {promoteCandidates.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExcludedPromoteIds((prev) =>
+                          prev.length > 0 ? [] : promoteCandidates.map((s) => s.id)
+                        )
+                      }
+                      className="text-[11px] font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
+                    >
+                      {excludedPromoteIds.length > 0 ? 'Centang semua' : 'Lepas semua'}
+                    </button>
+                  )}
+                </div>
+                {promoteCandidates.length === 0 ? (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Tidak ada santri aktif pada kelas asal ini.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-0.5">
+                    {promoteCandidates.map((s) => {
+                      const checked = selectedPromoteIds.has(s.id);
+                      return (
+                        <label
+                          key={s.id}
+                          className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary-soft)]/50 text-[var(--text-primary)]'
+                              : 'border-[var(--border)] bg-[var(--surface-solid)] text-[var(--text-muted)] opacity-75'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setExcludedPromoteIds((prev) =>
+                                prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                              )
+                            }
+                            className="h-4 w-4 accent-[var(--accent-primary)] rounded cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold truncate">{s.fullName}</div>
+                            <div className="font-mono text-[10px] text-[var(--text-muted)] truncate">
+                              {s.nis} {!checked ? '· Tinggal kelas' : ''}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             <div className="rounded-xl bg-[var(--surface-muted)] p-4 text-xs text-[var(--text-muted)] flex items-center gap-2">
@@ -1428,6 +1520,7 @@ export const KelasKamarPage: React.FC<ModuleProps> = ({state, user, onUpdate}) =
         title={addModalKind === 'kelas' ? 'Tambah Kelas Baru' : 'Tambah Kamar Baru'}
         subtitle="Nama harus unik dan langsung tersedia pada formulir pendaftaran santri baru"
         maxWidthClass="max-w-lg"
+        isDirty={Boolean(newName.trim() || newCode.trim())}
       >
         <form onSubmit={handleSaveGroup} className="space-y-4 text-sm">
           {formError && (
