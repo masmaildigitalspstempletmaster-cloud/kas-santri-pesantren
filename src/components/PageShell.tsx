@@ -717,7 +717,7 @@ export const AppPageShell: React.FC<AppPageShellProps> = ({
   mobileFilterBar,
   desktopFilterBar,
   contentKey,
-  mobileScrollPaddingClass = 'pb-24',
+  mobileScrollPaddingClass = 'pb-20',
   lockedScroll = true,
   children,
 }) => {
