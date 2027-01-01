@@ -277,3 +277,130 @@ export function isCatalogPublishedOrAutomated(
       (!studentId || b.studentId === studentId)
   );
 }
+
+export type BillDisplayStatusKey =
+  | 'belum_lunas'
+  | 'sebagian'
+  | 'dipotong_sebagian'
+  | 'tunggakan'
+  | 'dibebaskan'
+  | 'lunas'
+  | 'batal';
+
+export interface BillDisplayStatusInfo {
+  key: BillDisplayStatusKey;
+  label: string;
+  isWaived: boolean;
+  isPartiallyDiscounted: boolean;
+  tone: 'mint' | 'amber' | 'danger' | 'plum' | 'default';
+}
+
+/**
+ * Menentukan status tampilan konsisten untuk setiap tagihan:
+ * - Jika concessionAmount >= latestAmount dan belum ada kas masuk -> "Dibebaskan"
+ * - Jika ada potongan sebagian (> 0 namun < latestAmount) -> menandai isPartiallyDiscounted = true
+ *   dan bila belum lunas/sebagian/tunggakan -> menampilkan "Dipotong Sebagian".
+ */
+export function getBillDisplayStatus(
+  bill: Pick<Bill, 'latestAmount' | 'concessionAmount' | 'paidAmount' | 'status' | 'dueDate'>,
+  todayISO?: string
+): BillDisplayStatusInfo {
+  if (bill.status === 'batal') {
+    return {key: 'batal', label: 'Dibatalkan', isWaived: false, isPartiallyDiscounted: false, tone: 'default'};
+  }
+  const latest = Math.max(bill.latestAmount || 0, 0);
+  const concession = Math.max(bill.concessionAmount || 0, 0);
+  const paid = Math.max(bill.paidAmount || 0, 0);
+  const net = Math.max(latest - concession, 0);
+  const remaining = Math.max(net - paid, 0);
+  const isWaived = latest > 0 && concession >= latest && paid === 0;
+  const isPartiallyDiscounted = concession > 0 && !isWaived;
+
+  if (isWaived) {
+    return {key: 'dibebaskan', label: 'Dibebaskan', isWaived: true, isPartiallyDiscounted: false, tone: 'plum'};
+  }
+  if (remaining === 0 || bill.status === 'lunas') {
+    return {key: 'lunas', label: 'Lunas', isWaived: false, isPartiallyDiscounted, tone: 'mint'};
+  }
+  const today = todayISO ?? new Date().toISOString().slice(0, 10);
+  if (bill.dueDate < today) {
+    return {key: 'tunggakan', label: 'Tunggakan', isWaived: false, isPartiallyDiscounted, tone: 'danger'};
+  }
+  if (bill.status === 'sebagian' || paid > 0) {
+    return {key: 'sebagian', label: 'Sebagian', isWaived: false, isPartiallyDiscounted, tone: 'amber'};
+  }
+  if (isPartiallyDiscounted) {
+    return {
+      key: 'dipotong_sebagian',
+      label: 'Dipotong Sebagian',
+      isWaived: false,
+      isPartiallyDiscounted: true,
+      tone: 'plum',
+    };
+  }
+  return {key: 'belum_lunas', label: 'Belum Lunas', isWaived: false, isPartiallyDiscounted: false, tone: 'amber'};
+}
+
+/**
+ * Menghitung potongan, nominal bersih, dan status tersimpan pada baris bill
+ * agar kompatibel penuh dengan constraint status DB (`belum_lunas`/`sebagian`/`lunas`).
+ */
+export function computeBillConcessionUpdate(
+  bill: Pick<Bill, 'latestAmount' | 'paidAmount' | 'status'>,
+  mode: 'bebaskan' | 'potong_sebagian',
+  discountType: 'persentase' | 'nominal',
+  value: number
+): {concessionAmount: number; netAmount: number; nextStatus: Bill['status']; isFullWaiver: boolean} {
+  const latest = Math.max(bill.latestAmount || 0, 0);
+  const paid = Math.max(bill.paidAmount || 0, 0);
+  if (bill.status === 'batal') {
+    return {concessionAmount: 0, netAmount: 0, nextStatus: 'batal', isFullWaiver: false};
+  }
+  const maxAllowed = Math.max(latest - paid, 0);
+  let concessionAmount = 0;
+  if (mode === 'bebaskan') {
+    concessionAmount = paid === 0 ? latest : maxAllowed;
+  } else {
+    const raw =
+      discountType === 'persentase'
+        ? Math.round(latest * (Math.min(Math.max(value, 0), 100) / 100))
+        : Math.max(Math.round(value), 0);
+    concessionAmount = Math.min(raw, maxAllowed);
+  }
+  const netAmount = Math.max(latest - concessionAmount, 0);
+  const remaining = Math.max(netAmount - paid, 0);
+  const isFullWaiver = latest > 0 && concessionAmount >= latest && paid === 0;
+  const nextStatus: Bill['status'] =
+    remaining === 0 ? 'lunas' : paid > 0 ? 'sebagian' : 'belum_lunas';
+  return {concessionAmount, netAmount, nextStatus, isFullWaiver};
+}
+
+export function validateArrearsWaiverForm(params: {
+  studentId: string;
+  selectedBillCount: number;
+  mode: 'bebaskan' | 'potong_sebagian';
+  discountType: 'persentase' | 'nominal';
+  valueRaw: string;
+  notes: string;
+}): SimpleValidationResult<'student' | 'bills' | 'value' | 'notes'> {
+  if (!params.studentId.trim()) {
+    return {valid: false, field: 'student', message: 'Pilih santri terlebih dahulu.'};
+  }
+  if (params.selectedBillCount <= 0) {
+    return {valid: false, field: 'bills', message: 'Centang minimal satu tagihan atau tunggakan yang akan diproses.'};
+  }
+  if (params.mode === 'potong_sebagian') {
+    const num = Number(params.valueRaw);
+    if (!params.valueRaw.trim() || !Number.isFinite(num) || num <= 0) {
+      return {valid: false, field: 'value', message: 'Nilai potongan wajib diisi lebih dari 0.'};
+    }
+    if (params.discountType === 'persentase' && num > 100) {
+      return {valid: false, field: 'value', message: 'Persentase potongan maksimal 100%.'};
+    }
+  }
+  if (!params.notes.trim()) {
+    return {valid: false, field: 'notes', message: 'Alasan keringanan / pembebasan wajib diisi.'};
+  }
+  return {valid: true};
+}
+
