@@ -43,7 +43,8 @@ import {
   isBillOverdue,
 } from '../lib/format';
 import {DepositAmanahIcon, MagneticButton, ParallaxSurface} from './MotionUI';
-import {HeroMotivationBanner} from './HeroMotivationBanner';
+import {HeroMotivationBanner, resolveHeroBgUrl} from './HeroMotivationBanner';
+import {getImageObjectPositionClass} from '../lib/storageMetrics';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {SmoothHeight} from './SmoothMotion';
 
@@ -360,6 +361,7 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
       {/* PREMIUM MOTIVATIONAL HERO BANNER — paling atas dashboard */}
       <HeroMotivationBanner
         imageUrl={state.settings.heroImageUrl}
+        imagePosition={state.settings.heroImagePosition}
         institutionName={state.settings.institutionName}
         quotes={state.quotes}
         rotationMode={state.settings.heroRotationMode}
@@ -1004,6 +1006,51 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
 
       </div>
       </SmoothHeight>
+
+      {state.settings.bottomBannerEnabled && (
+        <section
+          aria-label="Foto bagian bawah dashboard"
+          className="relative overflow-hidden rounded-[1.5rem] border border-[var(--border-strong)] shadow-[var(--shadow-card)] min-h-[150px] sm:min-h-[190px] flex items-end p-4 sm:p-6"
+        >
+          <img
+            src={resolveHeroBgUrl(state.settings.bottomBannerImageUrl || state.settings.heroImageUrl)}
+            alt={state.settings.bottomBannerCaption || state.settings.institutionName}
+            className={`absolute inset-0 h-full w-full object-cover ${getImageObjectPositionClass(
+              state.settings.bottomBannerImagePosition
+            )} transition-all duration-300`}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(20, 8, 22, 0.08) 0%, rgba(20, 8, 22, 0.72) 100%)',
+            }}
+          />
+          <div className="relative z-10 flex w-full flex-wrap items-end justify-between gap-2">
+            <div className="min-w-0">
+              {state.settings.bottomBannerCaption ? (
+                <p className="font-display text-sm sm:text-base font-bold text-white drop-shadow">
+                  {state.settings.bottomBannerCaption}
+                </p>
+              ) : (
+                <p className="font-display text-sm font-semibold text-white/90 drop-shadow">
+                  {state.settings.institutionName}
+                </p>
+              )}
+            </div>
+            {user.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => onNavigate('pengaturan')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm cursor-pointer"
+              >
+                Atur Foto
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       <RowDetailModal detail={detailRow} onClose={() => setDetailRow(null)} />
     </div>
