@@ -358,6 +358,14 @@ export async function loadStateFromSupabase(
     heroImageUrl: string;
     heroImageGallery: InstitutionSettings['heroImageGallery'];
     heroRotationMode: InstitutionSettings['heroRotationMode'];
+    heroImagePosition: InstitutionSettings['heroImagePosition'];
+    bottomBannerEnabled: boolean;
+    bottomBannerImageUrl: string;
+    bottomBannerImagePosition: InstitutionSettings['bottomBannerImagePosition'];
+    bottomBannerCaption: string;
+    storagePlan: InstitutionSettings['storagePlan'];
+    storageDbLimitMB: number;
+    storageBucketLimitMB: number;
     quotes: MotivationQuote[];
   }>
 ): Promise<AppStateSnapshot> {
@@ -531,6 +539,24 @@ export async function loadStateFromSupabase(
       : {}),
     ...(localHeroOverrides?.heroImageGallery ? {heroImageGallery: localHeroOverrides.heroImageGallery} : {}),
     ...(localHeroOverrides?.heroRotationMode ? {heroRotationMode: localHeroOverrides.heroRotationMode} : {}),
+    ...(localHeroOverrides?.heroImagePosition ? {heroImagePosition: localHeroOverrides.heroImagePosition} : {}),
+    ...(typeof localHeroOverrides?.bottomBannerEnabled === 'boolean'
+      ? {bottomBannerEnabled: localHeroOverrides.bottomBannerEnabled}
+      : {}),
+    ...(localHeroOverrides?.bottomBannerImageUrl ? {bottomBannerImageUrl: localHeroOverrides.bottomBannerImageUrl} : {}),
+    ...(localHeroOverrides?.bottomBannerImagePosition
+      ? {bottomBannerImagePosition: localHeroOverrides.bottomBannerImagePosition}
+      : {}),
+    ...(typeof localHeroOverrides?.bottomBannerCaption === 'string'
+      ? {bottomBannerCaption: localHeroOverrides.bottomBannerCaption}
+      : {}),
+    ...(localHeroOverrides?.storagePlan ? {storagePlan: localHeroOverrides.storagePlan} : {}),
+    ...(typeof localHeroOverrides?.storageDbLimitMB === 'number'
+      ? {storageDbLimitMB: localHeroOverrides.storageDbLimitMB}
+      : {}),
+    ...(typeof localHeroOverrides?.storageBucketLimitMB === 'number'
+      ? {storageBucketLimitMB: localHeroOverrides.storageBucketLimitMB}
+      : {}),
   };
 
   // Pastikan pengguna aktif selalu ada dalam daftar users
