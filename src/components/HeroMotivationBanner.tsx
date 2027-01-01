@@ -1,7 +1,8 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {ChevronLeft, ChevronRight, ImagePlus, Quote, Shuffle} from 'lucide-react';
-import type {HeroRotationMode, MotivationQuote, UserRole} from '../types';
+import type {HeroRotationMode, ImageFocusPosition, MotivationQuote, UserRole} from '../types';
 import {supabase, isSupabaseConfigured} from '../lib/supabase';
+import {getImageObjectPositionClass} from '../lib/storageMetrics';
 import defaultHeroBgAsset from '../assets/images/pesantren_hero_bg_1798382703384.jpg';
 
 export const DEFAULT_HERO_BG = defaultHeroBgAsset;
@@ -83,6 +84,7 @@ export async function uploadHeroBannerFile(file: File): Promise<string> {
 
 interface HeroMotivationBannerProps {
   imageUrl?: string;
+  imagePosition?: ImageFocusPosition;
   institutionName: string;
   quotes: MotivationQuote[];
   rotationMode?: HeroRotationMode;
@@ -93,6 +95,7 @@ interface HeroMotivationBannerProps {
 
 export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
   imageUrl,
+  imagePosition = 'center',
   institutionName,
   quotes,
   rotationMode = 'sequential',
@@ -171,7 +174,7 @@ export const HeroMotivationBanner: React.FC<HeroMotivationBannerProps> = ({
       <img
         src={bgSrc}
         alt={institutionName}
-        className="absolute inset-0 h-full w-full object-cover object-center scale-[1.02]"
+        className={`absolute inset-0 h-full w-full object-cover ${getImageObjectPositionClass(imagePosition)} scale-[1.02] transition-all duration-300`}
       />
       {/* Overlay gradasi gelap agar tipografi selalu terbaca tajam di tema Terang/Redup/Gelap */}
       <div
