@@ -34,6 +34,7 @@ import {
 import {AppPageShell, CompactFilterSelect} from './PageShell';
 import {BottomSheet, SegmentedControl} from './MotionUI';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
+import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 import {StudentIdCardBack, StudentIdCardFront} from './StudentIdCard';
 
 const CARD_DESIGN_STORAGE_KEY = 'kassantri_idcard_design_v1';
@@ -109,6 +110,7 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
   onConsumePreselectedStudent,
 }) => {
   const {notify} = useActionFeedback();
+  const {openScanner} = useQrScanner();
 
   const [activeTab, setActiveTab] = useState<'kartu' | 'stiker' | 'a4'>('kartu');
   const [design, setDesign] = useState<SavedCardDesign>(loadSavedDesign);
@@ -299,7 +301,7 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
 
   return (
     <>
-      <div className="no-print">
+      <div className="no-print flex flex-col flex-1 min-h-0 h-full md:block md:h-auto">
         <AppPageShell
           icon={<IdCard className="h-6 w-6" />}
           title="Cetak Kartu"
@@ -464,7 +466,22 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Cari nama, NIS, atau alamat..."
-                    className="input-pill pl-9 min-h-[38px] text-xs"
+                    className="input-pill pl-9 pr-10 min-h-[38px] text-xs"
+                  />
+                  <QrScanIconButton
+                    onClick={() =>
+                      openScanner({
+                        title: 'Scan QR Pilih Kartu Santri',
+                        subtitle: 'Arahkan kamera ke kode QR kartu/stiker untuk memilih santri otomatis.',
+                        onDetected: (student) => {
+                          setSelectedStudentId(student.id);
+                          setSearch(student.nis);
+                          setStatusFilter('all');
+                          setClassFilter('all');
+                        },
+                      })
+                    }
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2"
                   />
                 </div>
 
