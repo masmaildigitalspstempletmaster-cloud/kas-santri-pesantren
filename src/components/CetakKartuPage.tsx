@@ -22,7 +22,6 @@ import {
   CARD_WIDTH_MM,
   DEFAULT_BLEED_MM,
   STICKER_SIZE_PRESETS,
-  buildCustomCardPalette,
   computeA4Grid,
   computeProportionalHeightMm,
   exportA4SheetPdf,
@@ -31,53 +30,17 @@ import {
   type A4SheetMode,
   type CardColorPalette,
 } from '../lib/studentCardPdf';
+import {
+  loadSavedCardDesign,
+  resolveCardPaletteFromDesign,
+  saveCardDesign,
+  type SavedCardDesign,
+} from '../lib/cardDesignPrefs';
 import {AppPageShell, CompactFilterSelect} from './PageShell';
 import {BottomSheet, SegmentedControl} from './MotionUI';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 import {StudentIdCardBack, StudentIdCardFront} from './StudentIdCard';
-
-const CARD_DESIGN_STORAGE_KEY = 'kassantri_idcard_design_v1';
-
-interface SavedCardDesign {
-  presetId: string;
-  customPrimary?: string;
-  customGold?: string;
-  includeBleed: boolean;
-  stickerWidthMm: number;
-}
-
-function loadSavedDesign(): SavedCardDesign {
-  try {
-    const raw = window.localStorage.getItem(CARD_DESIGN_STORAGE_KEY);
-    if (!raw) {
-      return {
-        presetId: CARD_PALETTES[0].id,
-        includeBleed: false,
-        stickerWidthMm: CARD_WIDTH_MM,
-      };
-    }
-    const parsed = JSON.parse(raw) as Partial<SavedCardDesign>;
-    return {
-      presetId: CARD_PALETTES.some((p) => p.id === parsed.presetId)
-        ? String(parsed.presetId)
-        : CARD_PALETTES[0].id,
-      customPrimary: parsed.customPrimary,
-      customGold: parsed.customGold,
-      includeBleed: Boolean(parsed.includeBleed),
-      stickerWidthMm:
-        typeof parsed.stickerWidthMm === 'number' && parsed.stickerWidthMm >= 40
-          ? Math.min(130, parsed.stickerWidthMm)
-          : CARD_WIDTH_MM,
-    };
-  } catch {
-    return {
-      presetId: CARD_PALETTES[0].id,
-      includeBleed: false,
-      stickerWidthMm: CARD_WIDTH_MM,
-    };
-  }
-}
 
 export interface CetakKartuPageProps {
   state: AppStateSnapshot;
@@ -113,7 +76,7 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
   const {openScanner} = useQrScanner();
 
   const [activeTab, setActiveTab] = useState<'kartu' | 'stiker' | 'a4'>('kartu');
-  const [design, setDesign] = useState<SavedCardDesign>(loadSavedDesign);
+  const [design, setDesign] = useState<SavedCardDesign>(loadSavedCardDesign);
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'lulus' | 'keluar' | 'arsip'>('aktif');
@@ -131,11 +94,7 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
   const [exportingA4, setExportingA4] = useState(false);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(CARD_DESIGN_STORAGE_KEY, JSON.stringify(design));
-    } catch {
-      // ignore
-    }
+    saveCardDesign(design);
   }, [design]);
 
   useEffect(() => {
@@ -148,16 +107,10 @@ export const CetakKartuPage: React.FC<CetakKartuPageProps> = ({
     }
   }, [preselectedStudentId, state.students, onConsumePreselectedStudent]);
 
-  const activePalette: CardColorPalette = useMemo(() => {
-    const base = CARD_PALETTES.find((p) => p.id === design.presetId) ?? CARD_PALETTES[0];
-    if (design.customPrimary || design.customGold) {
-      return buildCustomCardPalette(base, {
-        primary: design.customPrimary,
-        gold: design.customGold,
-      });
-    }
-    return base;
-  }, [design.presetId, design.customPrimary, design.customGold]);
+  const activePalette: CardColorPalette = useMemo(
+    () => resolveCardPaletteFromDesign(design),
+    [design]
+  );
 
   const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
 
