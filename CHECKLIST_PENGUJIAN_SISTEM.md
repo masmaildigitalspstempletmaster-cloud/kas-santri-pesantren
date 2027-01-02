@@ -9,20 +9,20 @@ Dokumen ini digunakan untuk menguji seluruh fitur, hak akses peran (**Admin**, *
 ## 1. Persiapan & Cek Infrastruktur
 
 ### A. GitHub & Deploy
-- [ ] Push / update `package.json` (termasuk `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`) ke branch `main`.
-- [ ] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
-- [ ] GitHub Secrets sudah terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
-- [ ] Buka URL live di **HTTPS** (wajib agar kamera Scan QR & PWA bisa aktif di HP).
+- [✔️] Push / update `package.json` (termasuk `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`) ke branch `main`.
+- [✔️] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
+- [✔️] GitHub Secrets sudah terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
+- [✔️] Buka URL live di **HTTPS** (wajib agar kamera Scan QR & PWA bisa aktif di HP).
 
 ### B. Supabase (Database, Storage & Migrasi SQL)
 Pastikan seluruh skrip SQL di folder `supabase/` sudah dijalankan berurutan di **SQL Editor** Supabase:
-- [ ] `supabase/schema.sql` (skema awal)
-- [ ] `supabase/fix_rls_and_reconcile.sql` (kebijakan RLS & fungsi rekonsiliasi)
-- [ ] `supabase/migration_scheduled_tariff_and_multimonth.sql` (tarif terjadwal & bayar multi-bulan)
-- [ ] `supabase/migration_automation_and_emergency_edit.sql` (otomatisasi & edit darurat)
-- [ ] `supabase/migration_security_and_storage.sql` (hardening `anon`, `get_app_storage_metrics`, bucket privat)
-- [ ] `supabase/migration_handover_and_concession_rules.sql` (aturan setoran berjenjang & keringanan)
-- [ ] Bucket Storage `santri-private` berstatus **Private** (`public = false`).
+- [✔️] `supabase/schema.sql` (skema awal)
+- [✔️] `supabase/fix_rls_and_reconcile.sql` (kebijakan RLS & fungsi rekonsiliasi)
+- [✔️] `supabase/migration_scheduled_tariff_and_multimonth.sql` (tarif terjadwal & bayar multi-bulan)
+- [✔️] `supabase/migration_automation_and_emergency_edit.sql` (otomatisasi & edit darurat)
+- [✔️] `supabase/migration_security_and_storage.sql` (hardening `anon`, `get_app_storage_metrics`, bucket privat)
+- [✔️] `supabase/migration_handover_and_concession_rules.sql` (aturan setoran berjenjang & keringanan)
+- [✔️] Bucket Storage `santri-private` berstatus **Private** (`public = false`).
 
 ### C. Akun Uji
 Siapkan minimal 3 akun aktif di halaman **Pengguna**:
