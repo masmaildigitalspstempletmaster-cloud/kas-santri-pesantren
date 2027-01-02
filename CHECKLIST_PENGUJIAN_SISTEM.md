@@ -36,20 +36,20 @@ Apa saja yang **otomatis teruji** oleh perintah #1 (tanpa repot bikin data palsu
 ## 2. Cek Infrastruktur (GitHub & Supabase)
 
 ### A. GitHub & Deploy
-- [ ] Upload semua file terbaru (termasuk `package.json` yang memuat `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`).
-- [ ] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
-- [ ] Secrets terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
-- [ ] Buka aplikasi via **HTTPS** agar kamera Scan QR & PWA berfungsi di HP.
+- [✔️] Upload semua file terbaru (termasuk `package.json` yang memuat `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`).
+- [✔️] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
+- [✔️] Secrets terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
+- [✔️] Buka aplikasi via **HTTPS** agar kamera Scan QR & PWA berfungsi di HP.
 
 ### B. Supabase SQL Migrations
 Pastikan seluruh file di folder `supabase/` sudah dijalankan berurutan di **SQL Editor**:
-- [ ] `supabase/schema.sql`
-- [ ] `supabase/fix_rls_and_reconcile.sql`
-- [ ] `supabase/migration_scheduled_tariff_and_multimonth.sql`
-- [ ] `supabase/migration_automation_and_emergency_edit.sql`
-- [ ] `supabase/migration_security_and_storage.sql`
-- [ ] `supabase/migration_handover_and_concession_rules.sql`
-- [ ] Bucket `santri-private` berstatus **Private** (`public = false`).
+- [✔️] `supabase/schema.sql`
+- [✔️] `supabase/fix_rls_and_reconcile.sql`
+- [✔️] `supabase/migration_scheduled_tariff_and_multimonth.sql`
+- [✔️] `supabase/migration_automation_and_emergency_edit.sql`
+- [✔️] `supabase/migration_security_and_storage.sql`
+- [✔️] `supabase/migration_handover_and_concession_rules.sql`
+- [✔️] Bucket `santri-private` berstatus **Private** (`public = false`).
 
 ---
 
