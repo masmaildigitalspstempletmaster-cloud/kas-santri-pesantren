@@ -6,6 +6,7 @@ import {AppPageShell, CompactFilterSelect, PageFilterBar} from './PageShell';
 import {SegmentedControl} from './MotionUI';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {EntityNameWithEye, useQuickEntity} from './QuickEntityPopover';
+import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 
 type AuditCategoryFilter = 'all' | 'keringanan' | 'tagihan' | 'pembayaran' | 'santri' | 'kas_setoran';
 
@@ -49,6 +50,23 @@ const CATEGORY_LABELS: Record<Exclude<AuditCategoryFilter, 'all'>, string> = {
   pembayaran: 'Pembayaran',
   santri: 'Santri',
   kas_setoran: 'Kas / Sistem',
+};
+
+const AuditQrButton: React.FC<{onFound: (fullName: string) => void}> = ({onFound}) => {
+  const {openScanner} = useQrScanner();
+  return (
+    <QrScanIconButton
+      title="Scan QR Cari Log Santri"
+      onClick={() =>
+        openScanner({
+          title: 'Scan QR Riwayat Audit',
+          subtitle: 'Scan kartu/stiker untuk menyaring log aktivitas terkait santri.',
+          onDetected: (student) => onFound(student.fullName),
+        })
+      }
+      className="absolute right-1.5 top-1/2 -translate-y-1/2"
+    />
+  );
 };
 
 export const AuditLogPanel: React.FC<{state: AppStateSnapshot}> = ({state}) => {
@@ -96,6 +114,7 @@ export const AuditLogPanel: React.FC<{state: AppStateSnapshot}> = ({state}) => {
           searchValue={search}
           onSearchChange={setSearch}
           searchPlaceholder="Cari admin, aksi, santri, atau alasan..."
+          qrMatchField="fullName"
           showReset={Boolean(search.trim() || category !== 'all')}
           onReset={() => {
             setSearch('');
@@ -119,8 +138,9 @@ export const AuditLogPanel: React.FC<{state: AppStateSnapshot}> = ({state}) => {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Cari nama admin, aksi, santri, atau alasan..."
-                className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-10 pr-4 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-10 pr-10 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
               />
+              <AuditQrButton onFound={(fullName) => setSearch(fullName)} />
             </div>
             <SegmentedControl
               ariaLabel="Filter kategori riwayat audit"
