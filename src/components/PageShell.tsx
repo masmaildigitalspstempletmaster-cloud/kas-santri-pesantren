@@ -1,7 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Check, ChevronDown, LayoutGrid, RotateCcw, Search, SlidersHorizontal, X} from 'lucide-react';
 import {BottomSheet, PageInfoCard, type PageStat} from './MotionUI';
+import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 import {registerBackOverlay} from '../lib/backNavigation';
+import type {Student} from '../types';
 
 /* --------------------------------------------------------------------------
    Helpers — Format nilai nominal ringkas khusus kartu KPI 1-baris di HP
@@ -471,6 +473,12 @@ interface PageFilterBarProps {
   advancedFilterTitle?: string;
   /** Mode 1 baris penuh untuk Desktop (Search + filters sejajar) */
   inlineDesktop?: boolean;
+  /** Tampilkan tombol Scan QR di dalam kolom pencarian (otomatis aktif jika placeholder menyebut santri/NIS) */
+  enableQrSearch?: boolean;
+  /** Field santri yang diisikan ke pencarian setelah scan QR */
+  qrMatchField?: 'nis' | 'fullName';
+  /** Callback tambahan saat QR berhasil dikenali */
+  onQrDetected?: (student: Student) => void;
 }
 
 export const PageFilterBar: React.FC<PageFilterBarProps> = ({
@@ -486,9 +494,15 @@ export const PageFilterBar: React.FC<PageFilterBarProps> = ({
   advancedFilterCount = 0,
   advancedFilterTitle = 'Filter Lanjutan',
   inlineDesktop = false,
+  enableQrSearch,
+  qrMatchField = 'nis',
+  onQrDetected,
 }) => {
   const hasSearch = onSearchChange !== undefined;
+  const showQrButton =
+    hasSearch && (enableQrSearch ?? /\bsantri\b|\bnis\b/i.test(searchPlaceholder));
   const [advOpen, setAdvOpen] = useState(false);
+  const {openScanner} = useQrScanner();
 
   const advTrigger = advancedFilters ? (
     <button
@@ -530,17 +544,37 @@ export const PageFilterBar: React.FC<PageFilterBarProps> = ({
                 value={searchValue ?? ''}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-9 pr-8 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+                className={`w-full h-9 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] pl-9 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-colors ${
+                  showQrButton ? (searchValue ? 'pr-16' : 'pr-10') : 'pr-8'
+                }`}
               />
               {searchValue && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Hapus pencarian"
-                  className="submenu-icon-btn absolute right-1.5 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  className={`submenu-icon-btn absolute top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer ${
+                    showQrButton ? 'right-9' : 'right-1.5'
+                  }`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
+              )}
+              {showQrButton && (
+                <QrScanIconButton
+                  title="Scan QR Kartu Santri"
+                  onClick={() =>
+                    openScanner({
+                      title: 'Scan QR Kartu Santri',
+                      subtitle: 'Scan kartu/stiker untuk langsung menampilkan data santri terkait.',
+                      onDetected: (student) => {
+                        onSearchChange(qrMatchField === 'fullName' ? student.fullName : student.nis);
+                        onQrDetected?.(student);
+                      },
+                    })
+                  }
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                />
               )}
             </div>
             {rightSlot && <div className="shrink-0">{rightSlot}</div>}
