@@ -71,6 +71,14 @@ import {
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {QuickEntityProvider} from './components/QuickEntityPopover';
 import {QrScannerProvider} from './components/QrScannerModal';
+import {QuickQrActionFab} from './components/QuickQrActionFab';
+import {ComfortPreferencesPicker} from './components/ComfortPreferencesPicker';
+import {
+  applyUiPrefsToDocument,
+  loadUiPrefs,
+  saveUiPrefs,
+  type UiPreferences,
+} from './lib/uiPreferences';
 import {
   AppearanceAmbiencePicker,
   ColorPalettePicker,
@@ -226,6 +234,9 @@ const AppShell: React.FC = () => {
   const [preselectedPaymentStudentId, setPreselectedPaymentStudentId] = useState<string | null>(null);
   const [preselectedConcessionStudentId, setPreselectedConcessionStudentId] = useState<string | null>(null);
   const [preselectedCardStudentId, setPreselectedCardStudentId] = useState<string | null>(null);
+  const [quickBillsNis, setQuickBillsNis] = useState<string | null>(null);
+  const [quickDepositNis, setQuickDepositNis] = useState<string | null>(null);
+  const [quickDetailStudentId, setQuickDetailStudentId] = useState<string | null>(null);
   const [focusPeriodList, setFocusPeriodList] = useState(false);
   const handledExpiredYearIdsRef = useRef<Set<string>>(new Set());
   const appBrandName = resolveAppBrandName(state.settings.appName);
@@ -719,14 +730,21 @@ const AppShell: React.FC = () => {
   const [ambience, setAmbience] = useState<AmbienceMode>(() => readUserAmbience(activeUser.id));
   // Preferensi Warna Dasar disimpan TERPISAH untuk masing-masing ROLE
   const [palette, setPalette] = useState<ColorPaletteId>(() => readRolePalette(activeUser.role));
+  // Preferensi Ukuran Teks & Kepadatan Baris disimpan INDIVIDUAL per pengguna
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences>(() => loadUiPrefs(activeUser.id));
 
   useEffect(() => {
     setAmbience(readUserAmbience(activeUser.id));
+    setUiPrefs(loadUiPrefs(activeUser.id));
   }, [activeUser.id]);
 
   useEffect(() => {
     setPalette(readRolePalette(activeUser.role));
   }, [activeUser.role]);
+
+  useEffect(() => {
+    applyUiPrefsToDocument(uiPrefs);
+  }, [uiPrefs]);
 
   const handleChangeAmbience = (next: AmbienceMode) => {
     setAmbience(next);
@@ -744,6 +762,11 @@ const AppShell: React.FC = () => {
     } catch {
       // ignore
     }
+  };
+
+  const handleChangeUiPrefs = (next: UiPreferences) => {
+    setUiPrefs(next);
+    saveUiPrefs(activeUser.id, next);
   };
 
   useEffect(() => {
@@ -1074,6 +1097,8 @@ const AppShell: React.FC = () => {
             onPayStudent={navigateToPaymentForStudent}
             onAddConcession={navigateToConcessionForStudent}
             onPrintCard={navigateToCardForStudent}
+            openStudentId={quickDetailStudentId}
+            onConsumeOpenStudent={() => setQuickDetailStudentId(null)}
           />
         );
       case 'cetak_kartu':
@@ -1098,7 +1123,15 @@ const AppShell: React.FC = () => {
           />
         );
       case 'tagihan':
-        return <TagihanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+        return (
+          <TagihanPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            initialSearchNis={quickBillsNis}
+            onConsumeInitialSearch={() => setQuickBillsNis(null)}
+          />
+        );
       case 'keringanan':
         return (
           <KeringananPage
@@ -1125,7 +1158,15 @@ const AppShell: React.FC = () => {
       case 'pembatalan':
         return <RiwayatPembatalanPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'deposit':
-        return <DepositPage state={state} user={activeUser} onUpdate={handleUpdate} />;
+        return (
+          <DepositPage
+            state={state}
+            user={activeUser}
+            onUpdate={handleUpdate}
+            initialSearchNis={quickDepositNis}
+            onConsumeInitialSearch={() => setQuickDepositNis(null)}
+          />
+        );
       case 'pemasukan':
       case 'pengeluaran':
         return <PemasukanPengeluaranPage state={state} user={activeUser} onUpdate={handleUpdate} />;
@@ -1159,6 +1200,8 @@ const AppShell: React.FC = () => {
             onChangeAmbience={handleChangeAmbience}
             palette={palette}
             onChangePalette={handleChangePalette}
+            uiPrefs={uiPrefs}
+            onChangeUiPrefs={handleChangeUiPrefs}
           />
         );
       case 'pemberitahuan':
@@ -1187,6 +1230,8 @@ const AppShell: React.FC = () => {
             onChangeAmbience={handleChangeAmbience}
             palette={palette}
             onChangePalette={handleChangePalette}
+            uiPrefs={uiPrefs}
+            onChangeUiPrefs={handleChangeUiPrefs}
             onLogout={handleLogout}
             onSwitchRole={
               !isSupabaseConfigured
@@ -1823,6 +1868,13 @@ const AppShell: React.FC = () => {
               onChange={handleChangePalette}
               compact
             />
+            <div className="pt-2.5 border-t border-[var(--border)]/70">
+              <ComfortPreferencesPicker
+                prefs={uiPrefs}
+                onChange={handleChangeUiPrefs}
+                compact
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap justify-center gap-2">
@@ -1892,6 +1944,28 @@ const AppShell: React.FC = () => {
           </div>
         </div>
       </BottomSheet>
+
+      {page === 'dashboard' && (
+        <QuickQrActionFab
+          state={state}
+          user={activeUser}
+          onPayStudent={navigateToPaymentForStudent}
+          onOpenBills={(student) => {
+            setQuickBillsNis(student.nis);
+            navigateTo('tagihan');
+          }}
+          onOpenDeposit={(student) => {
+            setQuickDepositNis(student.nis);
+            navigateTo('deposit');
+          }}
+          onOpenDetail={(student) => {
+            setQuickDetailStudentId(student.id);
+            navigateTo('santri');
+          }}
+          onAddConcession={role === 'admin' ? navigateToConcessionForStudent : undefined}
+          onPrintCard={role === 'admin' ? navigateToCardForStudent : undefined}
+        />
+      )}
 
       <OfflineIndicator />
     </div>
