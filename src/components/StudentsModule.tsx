@@ -140,6 +140,8 @@ interface ModuleProps {
   onPrintCard?: (studentId: string) => void;
   focusPeriodList?: boolean;
   onConsumeFocusPeriodList?: () => void;
+  openStudentId?: string | null;
+  onConsumeOpenStudent?: () => void;
 }
 
 const DesktopSantriQrButton: React.FC<{onFound: (nis: string) => void}> = ({onFound}) => {
@@ -170,6 +172,8 @@ export const SantriPage: React.FC<ModuleProps> = ({
   onPayStudent,
   onAddConcession,
   onPrintCard,
+  openStudentId,
+  onConsumeOpenStudent,
 }) => {
   const {notify} = useActionFeedback();
   const isAdmin = user.role === 'admin';
@@ -177,6 +181,17 @@ export const SantriPage: React.FC<ModuleProps> = ({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'arsip'>('all');
   const [selected, setSelected] = useState<Student | null>(null);
+
+  useEffect(() => {
+    if (!openStudentId) return;
+    const hit = state.students.find((s) => s.id === openStudentId);
+    if (hit) {
+      setSearch(hit.nis);
+      setStatusFilter('all');
+      setSelected(hit);
+    }
+    onConsumeOpenStudent?.();
+  }, [openStudentId, state.students, onConsumeOpenStudent]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
 
