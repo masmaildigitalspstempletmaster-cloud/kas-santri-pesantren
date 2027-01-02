@@ -204,6 +204,7 @@ interface BottomSheetProps {
   bodyClassName?: string;
   disableBackHandler?: boolean;
   isDirty?: boolean;
+  headerAction?: React.ReactNode;
 }
 
 export const BottomSheet: React.FC<BottomSheetProps> = ({
@@ -217,6 +218,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   bodyClassName,
   disableBackHandler = false,
   isDirty = false,
+  headerAction,
 }) => {
   const [mounted, setMounted] = useState(open);
   const [closing, setClosing] = useState(false);
@@ -238,14 +240,20 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   const requestCloseRef = useRef(requestClose);
   requestCloseRef.current = requestClose;
 
-  const lastContentRef = useRef<{title: string; subtitle?: string; children: React.ReactNode}>({
+  const lastContentRef = useRef<{
+    title: string;
+    subtitle?: string;
+    children: React.ReactNode;
+    headerAction?: React.ReactNode;
+  }>({
     title,
     subtitle,
     children,
+    headerAction,
   });
 
   if (open) {
-    lastContentRef.current = {title, subtitle, children};
+    lastContentRef.current = {title, subtitle, children, headerAction};
   }
 
   useEffect(() => {
@@ -285,7 +293,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
   }, [open, disableBackHandler]);
 
   if (!mounted || typeof document === 'undefined') return null;
-  const display = open ? {title, subtitle, children} : lastContentRef.current;
+  const display = open
+    ? {title, subtitle, children, headerAction}
+    : lastContentRef.current;
 
   return createPortal(
     <div
@@ -311,8 +321,8 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         <div className="flex justify-center pt-3 pb-1 lg:hidden shrink-0">
           <div className="h-1.5 w-11 rounded-full bg-[var(--border-strong)]" />
         </div>
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4 shrink-0">
-          <div className="min-w-0">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-3.5 lg:px-6 lg:py-4 shrink-0">
+          <div className="min-w-0 flex-1">
             <h2 className="font-display text-lg font-bold text-[var(--text-primary)] truncate">
               {display.title}
             </h2>
@@ -320,14 +330,17 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               <p className="mt-0.5 text-xs text-[var(--text-muted)] line-clamp-2">{display.subtitle}</p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            aria-label="Tutup panel"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {display.headerAction}
+            <button
+              type="button"
+              onClick={requestClose}
+              aria-label="Tutup panel"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
         {confirmDiscard && (
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--accent-amber)]/35 bg-[var(--accent-amber-soft)] px-5 py-2.5 text-xs text-[var(--text-primary)]">
