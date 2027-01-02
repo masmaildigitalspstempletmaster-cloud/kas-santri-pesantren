@@ -64,6 +64,8 @@ import {BottomSheet, DepositAmanahIcon, MagneticButton, PageInfoCard, SegmentedC
 import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
 import {AsyncButton, useActionFeedback} from './ActionFeedback';
 import {AppearanceAmbiencePicker, ColorPalettePicker} from './AppearanceAmbiencePicker';
+import {ComfortPreferencesPicker} from './ComfortPreferencesPicker';
+import type {UiPreferences} from '../lib/uiPreferences';
 import {DEFAULT_HERO_BG, uploadHeroBannerFile} from './HeroMotivationBanner';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {KasSetoranPanel} from './KasSetoranPanel';
@@ -87,12 +89,22 @@ interface ModuleProps {
   onChangeAmbience?: (a: AmbienceMode) => void;
   palette?: import('../types').ColorPaletteId;
   onChangePalette?: (p: import('../types').ColorPaletteId) => void;
+  uiPrefs?: UiPreferences;
+  onChangeUiPrefs?: (next: UiPreferences) => void;
+  initialSearchNis?: string | null;
+  onConsumeInitialSearch?: () => void;
 }
 
 /* ==========================================================================
    1. DEPOSIT SANTRI (Saldo + Buku Mutasi + Pengembalian Admin)
    ========================================================================== */
-export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+export const DepositPage: React.FC<ModuleProps> = ({
+  state,
+  user,
+  onUpdate,
+  initialSearchNis,
+  onConsumeInitialSearch,
+}) => {
   const isAdmin = user.role === 'admin';
   const {notify} = useActionFeedback();
   const {inspectStudent, inspectUser} = useQuickEntity();
@@ -116,6 +128,14 @@ export const DepositPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [actorFilter, setActorFilter] = useState<string>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+
+  useEffect(() => {
+    if (initialSearchNis) {
+      setSearch(initialSearchNis);
+      setStudentScope('all');
+      onConsumeInitialSearch?.();
+    }
+  }, [initialSearchNis, onConsumeInitialSearch]);
 
   const studentMap = useMemo(() => new Map(state.students.map((s) => [s.id, s])), [state.students]);
   const classMap = useMemo(() => new Map(state.classes.map((c) => [c.id, c.name])), [state.classes]);
@@ -2856,6 +2876,8 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
   onChangeAmbience,
   palette,
   onChangePalette,
+  uiPrefs,
+  onChangeUiPrefs,
 }) => {
   const {runAction, notify} = useActionFeedback();
   const [quoteText, setQuoteText] = useState('');
@@ -3038,6 +3060,11 @@ export const PengaturanPage: React.FC<ModuleProps> = ({
             <p className="mt-2 text-[11px] text-[var(--text-muted)]">
               Pilihan warna dasar disimpan khusus untuk peran <strong className="capitalize">{user.role}</strong> dan otomatis selaras dengan mode Terang, Redup, maupun Gelap.
             </p>
+          </div>
+        )}
+        {uiPrefs && onChangeUiPrefs && (
+          <div className="pt-4 border-t border-[var(--border)]">
+            <ComfortPreferencesPicker prefs={uiPrefs} onChange={onChangeUiPrefs} />
           </div>
         )}
       </div>
@@ -3571,6 +3598,8 @@ export const ProfilPage: React.FC<
   onChangeAmbience,
   palette,
   onChangePalette,
+  uiPrefs,
+  onChangeUiPrefs,
 }) => {
   const [switchingRole, setSwitchingRole] = useState<UserRole | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -3615,6 +3644,11 @@ export const ProfilPage: React.FC<
                   onChange={onChangePalette}
                   roleLabel={user.role}
                 />
+              </div>
+            )}
+            {uiPrefs && onChangeUiPrefs && (
+              <div className="pt-3 border-t border-[var(--border)]/70">
+                <ComfortPreferencesPicker prefs={uiPrefs} onChange={onChangeUiPrefs} />
               </div>
             )}
           </div>
