@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   Area,
   AreaChart,
@@ -14,6 +14,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Award,
@@ -22,6 +23,7 @@ import {
   CalendarDays,
   ChevronRight,
   CreditCard,
+  DatabaseBackup,
   Download,
   FileSpreadsheet,
   HandCoins,
@@ -44,7 +46,17 @@ import {
 } from '../lib/format';
 import {DepositAmanahIcon, MagneticButton, ParallaxSurface} from './MotionUI';
 import {HeroMotivationBanner, resolveHeroBgUrl} from './HeroMotivationBanner';
-import {getImageObjectPositionClass} from '../lib/storageMetrics';
+import {
+  estimateSnapshotBreakdown,
+  getImageObjectPositionClass,
+  resolveStorageLimits,
+} from '../lib/storageMetrics';
+import {
+  buildDashboardSystemAlerts,
+  evaluateBackupReminder,
+  evaluateStorageAlert,
+} from '../lib/dashboardAlerts';
+import {isSupabaseConfigured, supabase} from '../lib/supabase';
 import {RowDetailModal, type RowDetailData} from './RowDetailModal';
 import {SmoothHeight} from './SmoothMotion';
 
@@ -73,6 +85,51 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
   const [endDate, setEndDate] = useState('');
   const [preset, setPreset] = useState<DatePreset>('semua');
   const [detailRow, setDetailRow] = useState<RowDetailData | null>(null);
+  const [liveStorageBytes, setLiveStorageBytes] = useState<{db: number; bucket: number} | null>(null);
+
+  useEffect(() => {
+    if (user.role !== 'admin' || !isSupabaseConfigured || !supabase) return;
+    let cancelled = false;
+    const client = supabase;
+    void (async () => {
+      try {
+        const {data, error} = await client.rpc('get_app_storage_metrics');
+        if (cancelled || error || !data) return;
+        const row = data as Record<string, unknown>;
+        setLiveStorageBytes({
+          db: Number(row.db_size_bytes) || 0,
+          bucket: Number(row.bucket_size_bytes) || 0,
+        });
+      } catch {
+        // Biarkan fallback ke estimasi snapshot lokal jika RPC belum terpasang
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user.role]);
+
+  const systemAlerts = useMemo(() => {
+    if (user.role !== 'admin' && user.role !== 'pimpinan') return [];
+    const limits = resolveStorageLimits(state.settings);
+    const est = estimateSnapshotBreakdown(state);
+    const dbUsedBytes = liveStorageBytes ? liveStorageBytes.db : est.totalBytes;
+    const bucketUsedBytes = liveStorageBytes ? liveStorageBytes.bucket : 0;
+    const storageAlert = evaluateStorageAlert({
+      dbUsedBytes,
+      dbLimitBytes: limits.dbLimitBytes,
+      bucketUsedBytes,
+      bucketLimitBytes: limits.bucketLimitBytes,
+    });
+    const hasAnyData =
+      state.students.length > 0 || state.bills.length > 0 || state.payments.length > 0;
+    const backupReminder = evaluateBackupReminder({
+      backups: state.backups,
+      hasAnyData,
+      maxDays: 30,
+    });
+    return buildDashboardSystemAlerts({storage: storageAlert, backup: backupReminder});
+  }, [user.role, state, liveStorageBytes]);
 
   const applyPreset = (p: DatePreset) => {
     setPreset(p);
@@ -369,6 +426,59 @@ export const BentoDashboard: React.FC<BentoDashboardProps> = ({state, user, onNa
         userName={user.fullName}
         onManageBanner={() => onNavigate('pengaturan')}
       />
+
+      {/* Peringatan Otomatis Kapasitas Storage (≥80%) & Pengingat Backup (>30 Hari) */}
+      {systemAlerts.length > 0 && (
+        <div className="space-y-2" role="region" aria-label="Peringatan sistem">
+          {systemAlerts.map((alert) => {
+            const isDanger = alert.tone === 'danger';
+            return (
+              <div
+                key={alert.id}
+                className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-2xl border px-4 py-3 ${
+                  isDanger
+                    ? 'border-[var(--accent-danger)]/45 bg-[var(--accent-danger)]/10'
+                    : 'border-[var(--accent-amber)]/45 bg-[var(--accent-amber-soft)]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <span
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                      isDanger
+                        ? 'bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]'
+                        : 'bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]'
+                    }`}
+                  >
+                    {alert.id.includes('storage') ? (
+                      <AlertTriangle className="h-4 w-4" />
+                    ) : (
+                      <DatabaseBackup className="h-4 w-4" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--text-primary)]">{alert.title}</div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      {alert.body}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(alert.target)}
+                  className={`shrink-0 inline-flex h-8 items-center justify-center gap-1 rounded-xl px-3 text-[11px] font-bold cursor-pointer transition-opacity hover:opacity-90 ${
+                    isDanger
+                      ? 'bg-[#C9364C] text-white'
+                      : 'bg-[var(--accent-amber)] text-[#1a1206]'
+                  }`}
+                >
+                  <span>{alert.ctaLabel}</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Filter Tanggal Awal & Akhir (Berlaku untuk HP, Tablet, dan Desktop) */}
       {dateFilterBar}
