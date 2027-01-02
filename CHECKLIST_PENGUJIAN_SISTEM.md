@@ -201,7 +201,7 @@ Uji menggunakan: **(a) Kamera HP langsung**, **(b) Pilih/Foto gambar QR**, dan *
 
 | No | Bagian / Modul | Peran & Perangkat | Langkah Kejadian | Seharusnya | Yang Terjadi | Status |
 | -- | --- | --- | --- | --- | --- | --- |
-| 1 | | | | | | [ ] |
+| 1 |Icon Bayar di halaman dasbord |Peran Pimpinan |Masih ada di halaman dasbord pimpinan dan ketika di klik maka tetap di halaman dasbord dan kembali ke kartu yang paling atas |Seharusnya icon ini gak ada dan di ganti dengan icon yang lain yang sesuai untuk dasbord pimpinan, silahkan kamu kasih rekomendasi yaaa, kalo menurutku di ganti icon riwayat transaksi aja dan ketika di klik akan membuka halaman riwayat transaksi |Icon ini ketika di klik kembali ke kartu paling atas halaman dasbord | [ ] |
 | 2 | | | | | | [ ] |
 | 3 | | | | | | [ ] |
 | 4 | | | | | | [ ] |
