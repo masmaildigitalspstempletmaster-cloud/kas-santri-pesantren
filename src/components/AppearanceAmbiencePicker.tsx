@@ -271,7 +271,7 @@ export const ColorPalettePicker: React.FC<{
       <div
         role="radiogroup"
         aria-label="Pilih warna dasar aplikasi"
-        className={compact ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'}
+        className={compact ? 'grid grid-cols-2 sm:grid-cols-3 gap-2' : 'grid grid-cols-2 sm:grid-cols-3 gap-2.5'}
       >
         {COLOR_PALETTE_OPTIONS.map((opt) => {
           const active = palette === opt.id;
@@ -282,14 +282,14 @@ export const ColorPalettePicker: React.FC<{
               role="radio"
               aria-checked={active}
               onClick={() => onChange(opt.id)}
-              className={`group flex items-center gap-2.5 rounded-2xl border p-2.5 text-left cursor-pointer transition-all ${
+              className={`group flex items-center gap-2 rounded-2xl border p-2 text-left cursor-pointer transition-all ${
                 active
                   ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)] shadow-sm'
                   : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--border-strong)]'
               }`}
             >
               {/* Tri-color swatch badge */}
-              <span className="relative flex h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-black/15 shadow-inner">
+              <span className={`relative flex shrink-0 overflow-hidden rounded-xl border border-black/15 shadow-inner ${compact ? 'h-7 w-7' : 'h-9 w-9'}`}>
                 <span className="h-full w-1/2" style={{background: opt.swatchHero}} />
                 <span className="flex h-full w-1/2 flex-col">
                   <span className="h-1/2 w-full" style={{background: opt.swatchPrimary}} />
