@@ -1,46 +1,68 @@
-# Checklist Pengujian & Verifikasi Akhir — Sistem Pembayaran Santri (SPS)
+# Checklist Pengujian Lengkap & Uji Cepat Sistem — SPS Al-Huda
 
-Dokumen ini digunakan untuk menguji seluruh fitur, hak akses peran (**Admin**, **Petugas**, **Pimpinan**), aturan bisnis keuangan, keamanan Supabase, tampilan HP/Desktop, Scan QR, serta Cetak Kartu sebelum aplikasi dipakai secara penuh.
+Panduan ini mencakup **seluruh fitur, peran (`Admin`, `Pimpinan`, `Petugas`), aturan bisnis, notifikasi, QR Scan, Cetak Kartu, keamanan Supabase, tampilan HP/Desktop, dan 4 penyempurnaan terbaru** — lengkap dengan **perintah uji cepat berbasis kode** untuk fitur yang sulit dites manual (notifikasi, batas storage ≥80%, pengingat backup >30 hari, aturan keringanan, QR, dan PDF).
 
-> **Cara pakai:** Centang `[x]` jika hasil sesuai harapan. Jika ada yang tidak sesuai, catat nomor skenario dan detailnya di bagian **9. Log Temuan Bug** di paling bawah.
+> **Cara pakai:** Centang `[x]` jika sesuai harapan. Catat setiap kendala di bagian **11. Log Temuan Bug** di paling bawah.
 
 ---
 
-## 1. Persiapan & Cek Infrastruktur
+## 1. Uji Cepat Otomatis (Jalankan Kode — Selesai dalam 3 Detik!)
+
+Sebelum menguji manual di browser, jalankan perintah ini di terminal proyek (atau GitHub Codespaces/VS Code):
+
+```bash
+# 1. Jalankan seluruh unit test logika bisnis, QR, PDF kartu, storage, backup & UI prefs
+npx --yes tsx --test src/lib/*.test.ts
+
+# 2. Pastikan tidak ada error TypeScript
+npm run lint
+
+# 3. Pastikan build produksi sukses
+npm run build
+```
+
+Apa saja yang **otomatis teruji** oleh perintah #1 (tanpa repot bikin data palsu di UI):
+- [ ] **Otomatisasi Tagihan** (`automationHelpers.test.ts`): format judul bulan, penugasan santri baru, pencegahan duplikasi periode.
+- [ ] **Navigasi Kembali / Back Stack** (`backNavigation.test.ts`): tombol back HP menutup modal dulu sebelum pindah halaman.
+- [ ] **Aturan Bisnis Keringanan vs Pembebasan** (`billingRules.test.ts`): klasifikasi tagihan bulanan/nonbulanan/satuan, validasi form keringanan, aturan mulai/berakhir, kunci setelah lunas.
+- [ ] **Statistik & Pembayaran** (`billingStats.test.ts`, `paymentHelpers.test.ts`): perhitungan sisa, status *lunas/sebagian/belum_lunas/batal*, payload RPC atomik, routing kas tunai vs bank, validasi tahun ajaran aktif.
+- [ ] **Scan QR Universal** (`qrScanner.test.ts`): `SANTRI:<token>`, case-insensitive, fallback NIS/ID/nama unik, tolak nama kembar & QR tak dikenal.
+- [ ] **Desain Kartu & PDF Vektor** (`studentCardPdf.test.ts`): ukuran ISO ID-1 `85,60 × 53,98 mm`, bleed `3 mm`, grid A4 (8 kartu/halaman), QR EC-H, ekspor 3 PDF valid (`%PDF-`).
+- [ ] **Kapasitas Storage & Pengingat Backup** (`dashboardAlerts.test.ts`, `storageMetrics.test.ts`): ambang peringatan `≥80%`, kritis `≥95%`, backup kosong, belum backup, backup `>30 hari`.
+- [ ] **Preferensi Ukuran Teks & Kepadatan** (`uiPreferences.test.ts`): isolasi per user ID, validasi nilai aman.
+
+---
+
+## 2. Cek Infrastruktur (GitHub & Supabase)
 
 ### A. GitHub & Deploy
-- [✔️] Push / update `package.json` (termasuk `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`) ke branch `main`.
-- [✔️] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
-- [✔️] GitHub Secrets sudah terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
-- [✔️] Buka URL live di **HTTPS** (wajib agar kamera Scan QR & PWA bisa aktif di HP).
+- [ ] Upload semua file terbaru (termasuk `package.json` yang memuat `jsqr`, `jspdf`, `qrcode`, `@types/qrcode`).
+- [ ] Tab **Actions** → workflow `Deploy ke GitHub Pages` berstatus **Hijau (Success)**.
+- [ ] Secrets terisi: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_INSTITUTION_CODE`.
+- [ ] Buka aplikasi via **HTTPS** agar kamera Scan QR & PWA berfungsi di HP.
 
-### B. Supabase (Database, Storage & Migrasi SQL)
-Pastikan seluruh skrip SQL di folder `supabase/` sudah dijalankan berurutan di **SQL Editor** Supabase:
-- [✔️] `supabase/schema.sql` (skema awal)
-- [✔️] `supabase/fix_rls_and_reconcile.sql` (kebijakan RLS & fungsi rekonsiliasi)
-- [✔️] `supabase/migration_scheduled_tariff_and_multimonth.sql` (tarif terjadwal & bayar multi-bulan)
-- [✔️] `supabase/migration_automation_and_emergency_edit.sql` (otomatisasi & edit darurat)
-- [✔️] `supabase/migration_security_and_storage.sql` (hardening `anon`, `get_app_storage_metrics`, bucket privat)
-- [✔️] `supabase/migration_handover_and_concession_rules.sql` (aturan setoran berjenjang & keringanan)
-- [✔️] Bucket Storage `santri-private` berstatus **Private** (`public = false`).
-
-### C. Akun Uji
-Siapkan minimal 3 akun aktif di halaman **Pengguna**:
-- [ ] 1 akun **Admin** (uji seluruh fitur & konfigurasi)
-- [ ] 1 akun **Petugas** (uji pembayaran, deposit, setoran, batas akses)
-- [ ] 1 akun **Pimpinan** (uji monitoring, persetujuan, laporan, read-only)
+### B. Supabase SQL Migrations
+Pastikan seluruh file di folder `supabase/` sudah dijalankan berurutan di **SQL Editor**:
+- [ ] `supabase/schema.sql`
+- [ ] `supabase/fix_rls_and_reconcile.sql`
+- [ ] `supabase/migration_scheduled_tariff_and_multimonth.sql`
+- [ ] `supabase/migration_automation_and_emergency_edit.sql`
+- [ ] `supabase/migration_security_and_storage.sql`
+- [ ] `supabase/migration_handover_and_concession_rules.sql`
+- [ ] Bucket `santri-private` berstatus **Private** (`public = false`).
 
 ---
 
-## 2. Matriks Hak Akses per Peran (RBAC)
+## 3. Matriks Hak Akses per Peran (RBAC)
 
-Uji login satu per satu dan pastikan menu yang **tidak berhak** tidak muncul di Sidebar Desktop maupun `Menu Aplikasi` HP:
+Login bergantian sebagai **Admin**, **Petugas**, dan **Pimpinan**, lalu cek:
 
-| Menu / Fitur | Admin | Petugas | Pimpinan | Hasil Uji |
+| Menu / Fitur | Admin | Petugas | Pimpinan | Uji |
 | --- | :---: | :---: | :---: | :---: |
-| Dashboard | Ya | Ya | Ya | [ ] |
+| Dashboard (+ banner peringatan sistem) | Ya + Alert | Ya (tanpa alert storage) | Ya + Alert | [ ] |
+| Shortcut **Scan QR Cepat** (HP Dashboard) | Lengkap (6 aksi) | Bayar, Tagihan, Deposit, Detail | Tagihan, Deposit, Detail | [ ] |
 | Data Santri | Kelola penuh | **Hanya lihat** | **Hanya lihat** | [ ] |
-| Cetak Kartu | **Ya (Eksklusif)** | Tidak muncul | Tidak muncul | [ ] |
+| Cetak Kartu & Stiker | **Ya (Eksklusif)** | Tidak muncul | Tidak muncul | [ ] |
 | Kelas & Kamar | Ya | Tidak muncul | Tidak muncul | [ ] |
 | Tahun Ajaran | Ya | Tidak muncul | Tidak muncul | [ ] |
 | Tagihan | Kelola penuh | Lihat & cari | Lihat & cari | [ ] |
@@ -52,155 +74,159 @@ Uji login satu per satu dan pastikan menu yang **tidak berhak** tidak muncul di 
 | Kas & Setoran | Ya | Ya (setor tunai) | Lihat / konfirmasi | [ ] |
 | Laporan | Ya | Tidak muncul | Ya | [ ] |
 | Pusat Persetujuan | Ya | Sesuai peran | Ya | [ ] |
-| Pemberitahuan | Ya | Ya | Ya | [ ] |
+| Pemberitahuan (Notifikasi) | Ya | Ya | Ya | [ ] |
 | Pengguna | Ya | Tidak muncul | Tidak muncul | [ ] |
 | **Pengaturan** | **Ya (Eksklusif)** | **Tidak muncul** | **Tidak muncul** | [ ] |
 | Backup & Reset | Ya | Sesuai peran | Sesuai peran | [ ] |
 | Riwayat Audit | Ya | Tidak muncul | Ya | [ ] |
-| Profil (Mode & Warna) | Ya | Ya | Ya | [ ] |
-
-- [ ] Saat login sebagai **Petugas** atau **Pimpinan** di HP: menu **Pengaturan** tidak ada, tetapi penggantian **Mode Terang/Redup/Gelap** (3 ikon di kanan atas **Menu Aplikasi**) dan **Warna Dasar** tetap berfungsi.
-- [ ] Saat login sebagai **Petugas** atau **Pimpinan** di Desktop: penggantian mode cepat ada di header atas, dan pilihan **Warna Dasar** ada di halaman **Profil**.
-- [ ] Jika pengguna non-admin mencoba mengakses route terlarang (mis. `pengaturan` atau `cetak_kartu`), sistem otomatis menolak / mengarahkan kembali ke Dashboard.
+| **Profil** (Mode, Warna, Ukuran Teks, Kepadatan) | Ya | Ya | Ya | [ ] |
 
 ---
 
-## 3. Pengujian Tema, Tampilan & Responsivitas
+## 4. Uji 4 Penyempurnaan Terbaru
 
-### A. Warna Dasar per Role & 3 Mode Ambience
-- [ ] Ubah **Warna Dasar** saat login sebagai **Admin** (mis. `Emerald Al-Huda`) → ubah ke mode Terang, Redup, dan Gelap. Pastikan kontras teks terbaca jelas.
-- [ ] Beralih ke akun **Petugas** → ubah **Warna Dasar** ke warna berbeda (mis. `Samudra Sapphire`).
-- [ ] Kembali ke akun **Admin** → pastikan warna **Admin** tetap `Emerald Al-Huda` (tidak tertimpa warna Petugas).
+### A. Sinkronisasi Warna Kartu di Detail Santri
+- [ ] Buka **Cetak Kartu** (Admin) → ubah warna ke preset lain (mis. `Sapphire`) atau *Warna Utama / Emas* kustom.
+- [ ] Buka **Data Santri** → klik nama salah satu santri → tab **Profil**.
+- [ ] Pastikan kartu **Bagian Belakang** dan dropdown **Bagian Depan** langsung memakai warna yang sama seperti di **Cetak Kartu** tanpa perlu refresh!
 
-### B. Tampilan HP (`< 768px`)
-- [ ] **Halaman Cetak Kartu di HP** bisa di-scroll mulus dari atas sampai tombol paling bawah (tidak terkunci).
-- [ ] Di **Menu Aplikasi**, **3 ikon mode tampilan (Terang / Redup / Gelap)** berada di **kanan atas header** sebelah tombol tutup (`X`), dan kartu besar "Mode Tampilan" sudah hilang.
-- [ ] Scroll di halaman daftar/tabel (Santri, Tagihan, Keringanan, Riwayat, Deposit, Kas & Setoran, Pengguna, Audit) berhenti rapi **tepat di atas navigasi bawah HP** (baris paling bawah tidak tertutup).
-- [ ] Tombol **"Simpan & Terbitkan Bukti"** di halaman **Pembayaran** bisa di-scroll sampai terlihat penuh di atas navigasi bawah HP.
-- [ ] Filter di semua halaman tampil rapi **1 baris** (tanpa bertumpuk atau memotong layar).
+### B. Shortcut "Scan QR Cepat" di HP (`Dashboard`)
+- [ ] Buka Dashboard di HP (`< 768px`) → pastikan tombol mengambang **`Scan QR`** muncul rapi di kanan bawah **di atas navigasi bawah HP**.
+- [ ] Scan kartu/stiker santri → muncul sheet ringkasan santri (nama, NIS, kelas, jumlah belum lunas, saldo deposit) + tombol aksi sesuai peran.
+- [ ] Uji tombol **Bayar** → langsung membuka `Pembayaran` dengan santri terpilih.
+- [ ] Uji tombol **Lihat Tagihan** → langsung membuka `Tagihan` terfilter ke NIS santri.
+- [ ] Uji tombol **Deposit** → langsung membuka `Deposit` terfilter ke NIS santri.
+- [ ] Uji tombol **Detail Santri** → langsung membuka sheet **Detail Santri** santri tersebut.
+- [ ] Uji sebagai **Admin**: tombol **Keringanan** dan **Cetak Kartu** muncul & langsung memilih santri.
+- [ ] Uji sebagai **Pimpinan**: tombol **Bayar**, **Keringanan**, dan **Cetak Kartu** **tidak** muncul.
 
-### C. Tampilan Desktop (`≥ 1024px`)
-- [ ] Halaman tabel: header menu, submenu, dan bar filter tetap **diam**, hanya area tabel yang di-scroll.
-- [ ] Judul kolom tabel (`<th>`) menempel (sticky) saat di-scroll ke bawah dan tetap sejajar saat di-scroll ke kanan/kiri.
-- [ ] Halaman `Pengaturan` dan `Backup & Reset`: submenu horizontal *scroll-spy* mengikuti posisi kartu yang sedang di atas, dan wheel mouse di atas submenu menggeser submenu secara horizontal.
+### C. Peringatan Kapasitas Penyimpanan (≥80%) & Pengingat Backup (>30 Hari)
+- [ ] Saat ada data santri/tagihan/pembayaran dan belum pernah backup JSON terverifikasi → banner **`Belum Pernah Backup Data`** muncul di Dashboard untuk **Admin** dan **Pimpinan** (tidak muncul untuk Petugas).
+- [ ] Klik **Backup Sekarang** → membuka `Backup & Reset` → buat & unduh backup JSON terverifikasi → kembali ke Dashboard → banner **hilang otomatis**!
+- [ ] *(Uji cepat tanpa menunggu 30 hari — lihat bagian 8 di bawah.)*
 
----
-
-## 4. Pengujian Fitur Scan QR Universal
-
-Uji menggunakan: **(a) Kamera HP langsung**, **(b) Pilih/Foto gambar QR**, dan **(c) Ketik manual / Scanner USB** (`SANTRI:...` atau NIS).
-
-- [ ] **Data Santri** (HP & Desktop): scan QR langsung menampilkan santri sesuai NIS.
-- [ ] **Tagihan**: scan QR langsung menampilkan seluruh tagihan milik santri tersebut.
-- [ ] **Keringanan & Pembebasan**:
-  - [ ] Scan QR di bar pencarian filter menampilkan data keringanan/pembebasan santri tersebut.
-  - [ ] Scan QR di formulir (*Pilih Santri*) langsung memilih santri pada kartu **Santri yang Terpilih**.
-- [ ] **Pembayaran**: scan QR di pemilih santri langsung memilih santri & memunculkan daftar tagihan belum lunasnya.
-- [ ] **Riwayat Transaksi**: scan QR langsung menampilkan semua riwayat pembayaran santri tersebut.
-- [ ] **Deposit Santri**: scan QR di filter maupun di formulir tambah/tarik deposit langsung memilih/menampilkan santri.
-- [ ] **Riwayat Audit**: scan QR mencocokkan **nama lengkap** santri pada catatan log.
-- [ ] **Cetak Kartu (Admin)**: scan QR langsung memfokuskan kartu santri tersebut (termasuk jika santri berstatus lulus/arsip).
-- [ ] **Uji Negatif QR**:
-  - [ ] Scan QR acak / bukan kartu santri → muncul pesan kesalahan jelas, **tidak** crash, aplikasi tetap stabil.
-  - [ ] Tolak izin kamera → muncul panduan jelas dan fallback **Pilih / Foto Gambar QR** + **Input Manual** tetap berjalan normal.
-  - [ ] Tutup modal QR saat kamera menyala → lampu indikator kamera perangkat langsung mati (stream di-release).
-  - [ ] Tombol **Coba Lagi** saat kamera gagal benar-benar mencoba ulang membuka kamera.
-  - [ ] Pastikan scanner mendukung tombol **ganti kamera** (depan/belakang) dan **lampu flash** (pada HP yang mendukung).
+### D. Preferensi Ukuran Teks & Kepadatan Baris per Pengguna
+- [ ] Buka **Profil Saya** (semua peran), **Pengaturan** (Admin), atau **Menu Aplikasi** (HP).
+- [ ] Ubah **Ukuran Teks** ke **Kecil / Normal / Besar** → teks seluruh aplikasi berubah mulus tanpa merusak layout.
+- [ ] Ubah **Kepadatan Baris** ke **Ringkas** → baris tabel dan kartu menjadi lebih rapat sehingga muat lebih banyak data di layar.
+- [ ] Ganti akun ke peran lain → pastikan preferensi akun pertama **tidak tertimpa** akun kedua.
 
 ---
 
-## 5. Pengujian Desain & Cetak Kartu Identitas Santri (Admin)
+## 5. Uji Tema, Scroll & Navigasi HP / Desktop
 
-- [ ] Di **Detail Santri** (klik nama santri, bukan ikon mata): bagian **Belakang Kartu** (foto, QR, Nama, NIS, Alamat) tampil pertama; klik baris **Tampilkan Bagian Depan** membuka kartu depan dengan animasi mulus dan ikon panah berputar.
-- [ ] **Bagian Depan**: hanya menampilkan logo lembaga, nama *Pondok Pesantren*, judul *Sistem Pembayaran Santri*, slogan *"Mudah, Transparan, dan Terpercaya"*, ornamen Islami & siluet masjid. **Tidak ada** foto, data pribadi, atau QR code.
-- [ ] **Bagian Belakang**: foto persegi membulat di kiri atas, QR code asli (`SANTRI:<qrToken>`) di bawah foto, hanya **Nama**, **NIS**, **Alamat** di kanan, plus slogan *"Bersama Membangun Generasi Islami"*.
-- [ ] Coba ganti preset warna & color picker *Warna Utama* + *Warna Emas* → preview langsung berubah.
-- [ ] **PDF Kartu Dua Sisi**: ukuran presisi `85,60 × 53,98 mm` (+ `3 mm` bleed jika toggle aktif), teks dan QR tajam (vektor).
-- [ ] **PDF Stiker** (bagian belakang saja): uji preset `Mini`, `Sedang`, `Standar`, `Besar` dan slider lebar kustom.
-- [ ] **PDF Lembar Cetak A4**: pilih beberapa santri, cek susunan grid + tanda potong (*crop marks*) + pembalikan kolom horizontal otomatis untuk cetak bolak-balik (*duplex*).
-- [ ] **QR Scan Kartu Hasil Cetak**: cetak / tampilkan PDF di layar lain lalu scan dengan HP dari halaman **Pembayaran** → **harus langsung mengenali santri yang tepat!**
+- [ ] **Warna Dasar per Role**: ubah warna untuk Admin, Petugas, dan Pimpinan berbeda-beda; uji mode **Terang / Redup / Gelap** di masing-masing warna.
+- [ ] **Menu Aplikasi HP**: 3 ikon mode tampilan (**Terang / Redup / Gelap**) berada di **kanan atas header** sebelah `×`; kartu besar "Mode Tampilan" sudah hilang; **Warna Dasar** tampil 2 kolom terbaca jelas.
+- [ ] **Cetak Kartu di HP**: bisa di-scroll mulus dari atas sampai tombol PDF paling bawah.
+- [ ] **Scroll Mentok di Atas Navigasi HP**: baris tabel paling bawah di semua halaman & tombol **"Simpan & Terbitkan Bukti"** di `Pembayaran` tidak tertutup bottom nav HP.
+- [ ] **Desktop Tabel**: judul kolom (`<th>`) sticky saat di-scroll ke bawah dan tetap sinkron saat digeser kanan/kiri; header menu, submenu, dan filter tidak ikut ter-scroll.
+- [ ] **Pengaturan & Backup (Desktop)**: submenu horizontal *scroll-spy* mengikuti kartu aktif dan wheel mouse menggeser submenu secara horizontal.
 
 ---
 
-## 6. Pengujian Modul & Aturan Bisnis Keuangan
+## 6. Uji Scan QR Universal di Semua Halaman
 
-### A. Data Santri, Kelas & Tahun Ajaran
-- [ ] Tambah santri baru → NIS terbentuk sesuai format (`[KODE3][YY][MM][URUT]`), `qrToken` unik dibuat otomatis, dan foto (≤ 3 MB, JPG/PNG/WEBP) tersimpan.
-- [ ] Klik nama santri/petugas di tabel atau riwayat mana pun → popover/detail terbuka tanpa perlu ikon mata.
-- [ ] Tahun ajaran aktif hanya boleh 1; coba aktifkan tahun ajaran baru yang tidak valid → ditolak dengan pesan jelas.
-- [ ] Santri berstatus **lulus/keluar/arsip** tetap punya riwayat transaksi & kartu, tetapi tidak ikut tagihan otomatis santri aktif baru.
-
-### B. Katalog, Penargetan & Otomatisasi Tagihan
-- [ ] Buat katalog tagihan **bulanan** dan **non-bulanan** → **tidak** langsung menarget/menerbitkan tagihan saat pembuatan katalog.
-- [ ] **Penerbitan Tagihan** baru menarget kelas/kamar/santri yang dipilih.
-- [ ] Uji **Tambah Tagihan Satuan** → di bawah kolom pilih santri tampil kartu **Santri yang Terpilih** yang konsisten.
-- [ ] Uji tagihan otomatis: tidak menduplikasi tagihan untuk santri & periode bulan yang sama.
-
-### C. Aturan Ketat Keringanan vs Pembebasan (SANGAT PENTING!)
-- [ ] **Keringanan Bulanan**:
-  - [ ] Hanya berlaku untuk tagihan yang sudah terbit / terjadwal & **belum dibayar** (tagihan yang sudah lunas tidak muncul).
-  - [ ] Memiliki kolom **Tanggal Mulai** dan **Batas Akhir**.
-  - [ ] Bisa **dinonaktifkan** selama belum lunas; setelah dinonaktifkan **tidak bisa diaktifkan lagi** (harus buat baru).
-  - [ ] Jika sudah lewat bulan terakhir tetapi tagihan periode keringanan **masih menunggak**, keringanan **tetap melekat** sampai tagihan tersebut lunas.
-  - [ ] Jika seluruh tagihan periode keringanan sudah dibayar lunas, keringanan otomatis **nonaktif**.
-  - [ ] Santri yang sudah dapat keringanan dan belum jadi tunggakan bisa menerima keringanan baru.
-- [ ] **Keringanan Non-Bulanan / Satuan**:
-  - [ ] Kolom **Batas Akhir Keringanan** **disembunyikan** (tidak perlu diisi).
-  - [ ] Bisa dinonaktifkan sebelum dibayar; otomatis nonaktif & terkunci setelah dibayar.
-- [ ] **Pembebasan**:
-  - [ ] **Hanya** bisa diberikan untuk tagihan yang **sudah menunggak** (jatuh tempo).
-  - [ ] Jika tagihan sudah pernah mendapat keringanan lalu menunggak, **nominal yang dibebaskan** adalah sisa kewajiban **setelah keringanan** (bukan nominal penuh awal).
-  - [ ] **Pembebasan TIDAK bisa dinonaktifkan** setelah dibuat.
-
-### D. Pembayaran, Multi-Bulan & Deposit
-- [ ] Bayar **Tunai** dan **Transfer** (1 tagihan maupun banyak bulan sekaligus).
-- [ ] Uji bayar **sebagian / cicilan** → status tagihan berubah ke *sebagian*, sisa tagihan berkurang akurat.
-- [ ] Uji bayar **menggunakan saldo Deposit** → saldo deposit berkurang persis sebesar yang dipakai.
-- [ ] Uji **Kelebihan bayar** (jika diizinkan masuk deposit) → tercatat rapi di buku besar deposit (`student_deposit_ledger`).
-- [ ] Bukti pembayaran (no. bukti unik, rincian nominal, petugas) terbit dan tidak ganda jika tombol diklik cepat berkali-kali.
-- [ ] Saldo **Kas Tunai Petugas/Admin** (untuk Tunai) atau **Bank Pesantren** (untuk Transfer) bertambah tepat sebesar nominal masuk.
-
-### E. Riwayat Transaksi & Pembatalan
-- [ ] Batalkan 1 pembayaran uji (oleh Admin) dengan alasan jelas.
-- [ ] Pastikan: status tagihan kembali ke semula (*belum bayar / sebagian*), saldo kas berkurang balik, saldo deposit kembali jika sempat dipakai, dan catatan tercatat di **Riwayat Audit**.
-
-### F. Kas & Setoran Berjenjang + Pencocokan Kas
-- [ ] Di HP & Desktop, formulir input dibuka lewat tombol **`+` (FAB)** di kanan bawah.
-- [ ] Setoran **Petugas → Admin**: masukkan nominal melebihi saldo tunai petugas → harus **ditolak**.
-- [ ] Lampirkan bukti setoran / koordinat GPS (jika digunakan) → setelah dikonfirmasi penerima, saldo pengirim berkurang dan saldo penerima bertambah secara otomatis (tidak ganda).
-- [ ] Uji **Pencocokan Kas**: selisih kas fisik vs sistem tercatat rapi beserta petugas dan alasan.
-
-### G. Backup, Reset & Kapasitas Penyimpanan
-- [ ] Kartu **Kapasitas Penyimpanan** menampilkan pemakaian database & storage serta otomatis memperbarui batas saat preset paket Supabase diubah (mis. *Free* → *Pro*).
-- [ ] Uji **Unduh Backup** (JSON/Excel) → file bisa dibuka dan datanya lengkap.
-- [ ] Jika ada permintaan **Reset Data**, pastikan melewati alur persetujuan (tidak bisa terhapus langsung tanpa konfirmasi/persetujuan).
+Uji dengan **(1) Kamera langsung**, **(2) Pilih/Foto gambar QR**, dan **(3) Ketik manual / Scanner USB**:
+- [ ] **Data Santri** (HP & Desktop) → langsung memfilter santri.
+- [ ] **Tagihan** → menampilkan semua tagihan santri.
+- [ ] **Keringanan & Pembebasan** (filter & pemilih santri) → menyaring / langsung memilih santri.
+- [ ] **Pembayaran** → langsung memilih santri & tagihan belum lunasnya.
+- [ ] **Riwayat Transaksi** → menampilkan seluruh transaksi santri.
+- [ ] **Deposit Santri** → menampilkan saldo & mutasi santri.
+- [ ] **Riwayat Audit** → menyaring log berdasarkan **nama lengkap** santri.
+- [ ] **Cetak Kartu** → memfokuskan kartu santri (termasuk status lulus/arsip).
+- [ ] **Uji Negatif**: QR acak memunculkan pesan error jelas tanpa crash; izin kamera ditolak menampilkan panduan + fallback foto/manual; menutup modal mematikan lampu kamera; tombol **Coba Lagi** bekerja.
 
 ---
 
-## 7. Pengujian Keamanan Database (Supabase)
+## 7. Uji Notifikasi (Skenario Simpel + Uji Cepat Kode!)
 
-- [ ] **Uji Akses Anonim (`anon`)**: buka tab Incognito, coba akses REST endpoint tabel sensitif (`students`, `bills`, `payments`, `user_profiles`) hanya dengan `VITE_SUPABASE_ANON_KEY` **tanpa login** → harus ditolak (`401` / `403` / array kosong).
-- [ ] **Uji Bucket Privat**: coba buka URL objek di bucket `santri-private` tanpa signed token → harus ditolak.
-- [ ] **Uji Eskalasi Peran**: sebagai akun `petugas`, pastikan tidak dapat mengubah kolom `role` sendiri menjadi `admin` atau menghapus data santri/tagihan/audit log.
-- [ ] **Cek Konsol Browser (`F12`)**: tidak ada error merah berulang, tidak ada kebocoran `service_role` key atau password di kode front-end.
+### A. Uji Manual Cepat di UI
+- [ ] Cek ikon **lonceng (Pemberitahuan)** di header: badge angka menunjukkan jumlah notifikasi **belum dibaca** sesuai `role` aktif.
+- [ ] Tandai 1 notifikasi sebagai **dibaca** → angka badge berkurang `1`.
+- [ ] Klik **Tandai Semua Dibaca** → badge menjadi `0` / hilang.
+- [ ] Buat 1 aksi yang memicu notifikasi (contoh: **Admin** membuat permintaan *Reset Data* atau *Perubahan Otomatisasi*, atau **Petugas** mencatat *Setoran Tunai*) → cek notifikasi muncul di **Pimpinan / Admin** dengan tautan navigasi yang tepat.
+- [ ] Cek notifikasi **Masa Periode Berakhir**: bila `academicYear.isActive = true` dan `endDate < hari ini`, Admin otomatis menerima notifikasi `"Masa Periode Berakhir"` yang mengarahkan ke **Tahun Ajaran**.
+
+### B. Uji Cepat Notifikasi & Alert Lewat SQL Supabase *(Opsional — Khusus Akun Admin)*
+Jika ingin menguji tampilan & badge notifikasi **tanpa harus menjalankan skenario panjang**, jalankan query uji ini di **Supabase SQL Editor**, lalu **hapus kembali** setelah dicek:
+
+```sql
+-- 1. Sisipkan 1 notifikasi uji untuk peran admin (ganti 'admin' ke 'petugas'/'pimpinan' untuk uji peran lain)
+INSERT INTO public.notifications (role_target, title, body, link_page, is_read)
+VALUES (
+  'admin',
+  '[UJI] Notifikasi Tes Sistem',
+  'Ini notifikasi percobaan untuk mengecek badge lonceng, filter peran, dan tautan halaman.',
+  'backup_reset',
+  false
+);
+
+-- 2. Setelah selesai menguji di aplikasi, bersihkan notifikasi uji:
+DELETE FROM public.notifications WHERE title = '[UJI] Notifikasi Tes Sistem';
+```
 
 ---
 
-## 8. Skenario Uji Anti-Salah-Data (Edge Cases)
+## 8. Uji Cepat Fitur "Ribet" via Console Browser (`F12`)
 
-- [ ] **Double-Click Submit**: klik cepat 2–3× tombol *Simpan Pembayaran* / *Simpan Setoran* → hanya **1 transaksi** yang masuk.
-- [ ] **Koneksi Offline / Lambat**: matikan jaringan sesaat → indikator offline muncul; tidak ada data korup atau hilang diam-diam.
-- [ ] **Input Nominal Nol / Negatif / Huruf**: form pembayaran, deposit, setoran, dan pengeluaran menolak angka `<= 0`.
-- [ ] **Angka Total Konsisten**: bandingkan total penerimaan di **Dashboard**, **Riwayat Transaksi**, **Kas & Setoran**, dan **Laporan** pada periode yang sama → semua angka harus **cocok 100%**.
-- [ ] **Santri Kembar (Nama Sama)**: scan QR atau cari dengan NIS tetap memilih santri yang tepat (pencocokan nama kembar via input manual QR otomatis ditolak agar tidak salah orang).
-- [ ] **Hapus / Reset Filter**: setelah scan QR lalu menekan ikon `X` / *Reset Filter*, seluruh data kembali tampil normal.
+Tempel potongan kecil ini di tab **Console** browser (`F12`) untuk menguji fitur yang biasanya memakan waktu:
+
+### A. Uji Simulasi Warna Kartu & Preferensi Teks (Tanpa Klik Berulang)
+```js
+// Cek key penyimpanan preferensi yang tersimpan di perangkat ini
+Object.keys(localStorage)
+  .filter(k => k.startsWith('kassantri_'))
+  .forEach(k => console.log(k, '=>', localStorage.getItem(k)));
+```
+
+### B. Uji Keamanan Akses `anon` Supabase (Harus Ditolak!)
+Buka tab **Incognito**, tekan `F12` → **Console**, ganti URL & ANON KEY sesuai `.env`:
+```js
+// Uji baca tabel sensitif TANPA login (harus status 401/403 atau array kosong [])
+fetch('https://PROJECT_REF.supabase.co/rest/v1/students?select=*', {
+  headers: {
+    apikey: 'SUPABASE_ANON_KEY',
+    Authorization: 'Bearer SUPABASE_ANON_KEY'
+  }
+}).then(async r => console.log('Status:', r.status, 'Body:', await r.text()));
+```
+
+### C. Uji Simulasi Alert Storage ≥80% & Backup >30 Hari di Mode Kode
+```bash
+# Sudah langsung teruji otomatis di file unit test!
+npx --yes tsx --test src/lib/dashboardAlerts.test.ts src/lib/storageMetrics.test.ts
+```
 
 ---
 
-## 9. Log Temuan Bug (Isi Saat Pengujian)
+## 9. Uji Aturan Bisnis Kritis (Anti-Salah-Data)
 
-| No | Bagian / Modul | Peran & Perangkat | Langkah Kejadian | Seharusnya | Yang Terjadi | Status |
-| -- | --- | --- | --- | --- | --- | --- |
+- [ ] **Katalog vs Penerbitan**: buat katalog bulanan/nonbulanan → **tidak** langsung menarget/membuat tagihan santri; penargetan hanya saat **Penerbitan Tagihan**.
+- [ ] **Keringanan Bulanan**: hanya untuk tagihan belum lunas; punya *Tanggal Mulai* & *Batas Akhir*; bisa dinonaktifkan sebelum lunas dan **tidak bisa diaktifkan ulang**; jika periode lewat tapi masih menunggak → keringanan tetap melekat sampai lunas; jika semua lunas → otomatis nonaktif.
+- [ ] **Keringanan Non-Bulanan / Satuan**: kolom **Batas Akhir** disembunyikan; bisa dinonaktifkan sebelum dibayar; otomatis nonaktif & terkunci setelah dibayar.
+- [ ] **Pembebasan**: **hanya** untuk tagihan **menunggak**; jika santri sudah punya keringanan → nominal yang dibebaskan adalah sisa wajib **setelah keringanan**; **tidak bisa dinonaktifkan**.
+- [ ] **Pembayaran & Multi-Bulan**: tunai/transfer/deposit; cicilan sebagian; kelebihan bayar masuk deposit; klik cepat tombol simpan **tidak** menggandakan transaksi.
+- [ ] **Pembatalan Pembayaran**: status tagihan balik semula, saldo kas berkurang balik, deposit kembali jika sempat dipakai, tercatat di **Riwayat Audit**.
+- [ ] **Kas & Setoran Berjenjang**: setor melebihi saldo ditolak; bukti & GPS tersimpan; konfirmasi memindahkan saldo pengirim → penerima tanpa dobel; pencocokan kas mencatat selisih & alasan.
+- [ ] **Cetak Kartu PDF**: QR hasil cetak PDF *Kartu Dua Sisi*, *Stiker*, dan *Lembar A4* terbaca akurat saat di-scan HP.
+
+---
+
+## 10. Uji Konsistensi Angka & Keamanan Akhir
+
+- [ ] Total penerimaan periode sama cocok 100% di **Dashboard**, **Riwayat Transaksi**, **Kas & Setoran**, dan **Laporan**.
+- [ ] Nominal `<= 0` atau huruf ditolak di semua formulir pembayaran, deposit, setoran, dan pengeluaran.
+- [ ] Role **Petugas** tidak bisa mengubah `role` sendiri jadi `admin` atau menghapus data santri/tagihan/audit.
+- [ ] Bucket `santri-private` tidak bisa dibuka lewat URL publik tanpa signed URL.
+- [ ] Konsol browser (`F12`) bebas error merah berulang.
+
+---
+
+## 11. Log Temuan Bug (Isi Saat Pengujian)
+
+| No | Modul / Fitur | Peran & Perangkat | Langkah Kejadian | Seharusnya | Yang Terjadi | Status |
+| -- | --- | --- | --- | --- | --- | :---: |
 | 1 |Icon Bayar di halaman dasbord |Peran Pimpinan |Masih ada di halaman dasbord pimpinan dan ketika di klik maka tetap di halaman dasbord dan kembali ke kartu yang paling atas |Seharusnya icon ini gak ada dan di ganti dengan icon yang lain yang sesuai untuk dasbord pimpinan, silahkan kamu kasih rekomendasi yaaa, kalo menurutku di ganti icon riwayat transaksi aja dan ketika di klik akan membuka halaman riwayat transaksi |Icon ini ketika di klik kembali ke kartu paling atas halaman dasbord | [ ] |
 | 2 |Halaman Dasbord mode desketop | perangkat mode dasbord dan peran admin, pimpinan, dan petugas|Ketika di secrolll ke atas atau kebawah bagian navigasi dalam keadaan tertutup dan hanya menampilkan icon nya saja, yang terletak di samping mode dasbord, ikut bergerak keatas dan ke bawah|Seharusnya bgian navigasi dasbord ketika mode desketop, ketika di secroll maka gak ikut bergerak naik atau turun, yang bergerak hannya bagian isi nya saja|Yang terjadi malah ikut gerak ketika di secroll ke atas dan bawah| [ ] |
 | 3 |Icon profile petugas yang ada di atas ketika mode desketop|perangkat mode desketop dan peran admin, pimpinan, dan petugas|Aku klik icon itu maka tampil halaman detail profile pengguna aplikasi seperti admin, pimpinan, dan petugas|Seharusnya ketika dalam terbuka halaman detail profile pengguna lalu aku klik lagi icon profile pengguna maka akan menutup halaman detail profile pengguna dan akan kembali ke halaman yang terbuka sebelum membuka halaman detail profile pengguna|Yang terjadi ketika di klik lagi icon profile pengguna halaman detail profile pengguna tidak tertutup| [ ] |
