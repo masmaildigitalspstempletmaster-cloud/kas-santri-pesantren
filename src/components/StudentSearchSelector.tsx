@@ -2,6 +2,7 @@ import React, {useMemo, useState} from 'react';
 import {CheckCircle2, Search, X} from 'lucide-react';
 import type {AppStateSnapshot, Student} from '../types';
 import {formatIDR, getBillRemaining} from '../lib/format';
+import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 
 interface StudentSearchSelectorProps {
   state: AppStateSnapshot;
@@ -40,6 +41,7 @@ export const StudentSearchSelector: React.FC<StudentSearchSelectorProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const {openScanner} = useQrScanner();
 
   const classMap = useMemo(
     () => new Map(state.classes.map((c) => [c.id, c.name])),
@@ -97,7 +99,22 @@ export const StudentSearchSelector: React.FC<StudentSearchSelectorProps> = ({
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
             placeholder={hideSearchChrome ? '' : 'Cari nama, NIK, atau NIS santri'}
-            className={`input-pill ${hideSearchChrome ? 'pl-4' : 'pl-10'}`}
+            className={`input-pill pr-11 ${hideSearchChrome ? 'pl-4' : 'pl-10'}`}
+          />
+          <QrScanIconButton
+            title="Scan QR untuk pilih santri"
+            size="md"
+            onClick={() =>
+              openScanner({
+                title: 'Scan QR Pilih Santri',
+                subtitle: 'Arahkan kamera ke kartu atau stiker santri untuk memilih otomatis.',
+                onDetected: (student) => {
+                  onSelect(student.id);
+                  setQuery(student.nis);
+                },
+              })
+            }
+            className="absolute right-1.5 top-1/2 -translate-y-1/2"
           />
         </div>
 
