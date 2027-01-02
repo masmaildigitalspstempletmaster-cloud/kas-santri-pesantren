@@ -59,57 +59,57 @@ Login bergantian sebagai **Admin**, **Petugas**, dan **Pimpinan**, lalu cek:
 
 | Menu / Fitur | Admin | Petugas | Pimpinan | Uji |
 | --- | :---: | :---: | :---: | :---: |
-| Dashboard (+ banner peringatan sistem) | Ya + Alert | Ya (tanpa alert storage) | Ya + Alert | [ ] |
-| Shortcut **Scan QR Cepat** (HP Dashboard) | Lengkap (6 aksi) | Bayar, Tagihan, Deposit, Detail | Tagihan, Deposit, Detail | [ ] |
-| Data Santri | Kelola penuh | **Hanya lihat** | **Hanya lihat** | [ ] |
-| Cetak Kartu & Stiker | **Ya (Eksklusif)** | Tidak muncul | Tidak muncul | [ ] |
-| Kelas & Kamar | Ya | Tidak muncul | Tidak muncul | [ ] |
-| Tahun Ajaran | Ya | Tidak muncul | Tidak muncul | [ ] |
-| Tagihan | Kelola penuh | Lihat & cari | Lihat & cari | [ ] |
-| Keringanan & Pembebasan | Ya | Tidak muncul | Tidak muncul | [ ] |
-| Pembayaran | Ya | Ya | Tidak muncul | [ ] |
-| Riwayat Transaksi | Ya (+ batal/edit) | Ya | Ya (lihat) | [ ] |
+| Dashboard (+ banner peringatan sistem) | Ya + Alert | Ya (tanpa alert storage) | Ya + Alert | [✔️] |
+| Shortcut **Scan QR Cepat** (HP Dashboard) | Lengkap (6 aksi) | Bayar, Tagihan, Deposit, Detail | Tagihan, Deposit, Detail | [✔️] |
+| Data Santri | Kelola penuh | **Hanya lihat** | **Hanya lihat** | [✔️] |
+| Cetak Kartu & Stiker | **Ya (Eksklusif)** | Tidak muncul | Tidak muncul | [✔️] |
+| Kelas & Kamar | Ya | Tidak muncul | Tidak muncul | [✔️] |
+| Tahun Ajaran | Ya | Tidak muncul | Tidak muncul | [✔️] |
+| Tagihan | Kelola penuh | Lihat & cari | Lihat & cari | [✔️] |
+| Keringanan & Pembebasan | Ya | Tidak muncul | Tidak muncul | [✔️] |
+| Pembayaran | Ya | Ya | Tidak muncul | [✔️] |
+| Riwayat Transaksi | Ya (+ batal/edit) | Ya | Ya (lihat) | [✔️] |
 | Deposit Santri | Ya | Ya | Lihat | [ ] |
-| Kas Lain & Biaya | Ya | Tidak muncul | Lihat | [ ] |
-| Kas & Setoran | Ya | Ya (setor tunai) | Lihat / konfirmasi | [ ] |
-| Laporan | Ya | Tidak muncul | Ya | [ ] |
-| Pusat Persetujuan | Ya | Sesuai peran | Ya | [ ] |
-| Pemberitahuan (Notifikasi) | Ya | Ya | Ya | [ ] |
-| Pengguna | Ya | Tidak muncul | Tidak muncul | [ ] |
-| **Pengaturan** | **Ya (Eksklusif)** | **Tidak muncul** | **Tidak muncul** | [ ] |
-| Backup & Reset | Ya | Sesuai peran | Sesuai peran | [ ] |
-| Riwayat Audit | Ya | Tidak muncul | Ya | [ ] |
-| **Profil** (Mode, Warna, Ukuran Teks, Kepadatan) | Ya | Ya | Ya | [ ] |
+| Kas Lain & Biaya | Ya | Tidak muncul | Lihat | [✔️] |
+| Kas & Setoran | Ya | Ya (setor tunai) | Lihat / konfirmasi | [✔️] |
+| Laporan | Ya | Tidak muncul | Ya | [✔️] |
+| Pusat Persetujuan | Ya | Sesuai peran | Ya | [✔️] |
+| Pemberitahuan (Notifikasi) | Ya | Ya | Ya | [✔️] |
+| Pengguna | Ya | Tidak muncul | Tidak muncul | [✔️] |
+| **Pengaturan** | **Ya (Eksklusif)** | **Tidak muncul** | **Tidak muncul** | [✔️] |
+| Backup & Reset | Ya | Sesuai peran | Sesuai peran | [✔️] |
+| Riwayat Audit | Ya | Tidak muncul | Ya | [✔️] |
+| **Profil** (Mode, Warna, Ukuran Teks, Kepadatan) | Ya | Ya | Ya | [✔️] |
 
 ---
 
 ## 4. Uji 4 Penyempurnaan Terbaru
 
 ### A. Sinkronisasi Warna Kartu di Detail Santri
-- [ ] Buka **Cetak Kartu** (Admin) → ubah warna ke preset lain (mis. `Sapphire`) atau *Warna Utama / Emas* kustom.
-- [ ] Buka **Data Santri** → klik nama salah satu santri → tab **Profil**.
-- [ ] Pastikan kartu **Bagian Belakang** dan dropdown **Bagian Depan** langsung memakai warna yang sama seperti di **Cetak Kartu** tanpa perlu refresh!
+- [✔️] Buka **Cetak Kartu** (Admin) → ubah warna ke preset lain (mis. `Sapphire`) atau *Warna Utama / Emas* kustom.
+- [✔️] Buka **Data Santri** → klik nama salah satu santri → tab **Profil**.
+- [✔️] Pastikan kartu **Bagian Belakang** dan dropdown **Bagian Depan** langsung memakai warna yang sama seperti di **Cetak Kartu** tanpa perlu refresh!
 
 ### B. Shortcut "Scan QR Cepat" di HP (`Dashboard`)
-- [ ] Buka Dashboard di HP (`< 768px`) → pastikan tombol mengambang **`Scan QR`** muncul rapi di kanan bawah **di atas navigasi bawah HP**.
-- [ ] Scan kartu/stiker santri → muncul sheet ringkasan santri (nama, NIS, kelas, jumlah belum lunas, saldo deposit) + tombol aksi sesuai peran.
-- [ ] Uji tombol **Bayar** → langsung membuka `Pembayaran` dengan santri terpilih.
-- [ ] Uji tombol **Lihat Tagihan** → langsung membuka `Tagihan` terfilter ke NIS santri.
-- [ ] Uji tombol **Deposit** → langsung membuka `Deposit` terfilter ke NIS santri.
-- [ ] Uji tombol **Detail Santri** → langsung membuka sheet **Detail Santri** santri tersebut.
-- [ ] Uji sebagai **Admin**: tombol **Keringanan** dan **Cetak Kartu** muncul & langsung memilih santri.
-- [ ] Uji sebagai **Pimpinan**: tombol **Bayar**, **Keringanan**, dan **Cetak Kartu** **tidak** muncul.
+- [✔️] Buka Dashboard di HP (`< 768px`) → pastikan tombol mengambang **`Scan QR`** muncul rapi di kanan bawah **di atas navigasi bawah HP**.
+- [✔️] Scan kartu/stiker santri → muncul sheet ringkasan santri (nama, NIS, kelas, jumlah belum lunas, saldo deposit) + tombol aksi sesuai peran.
+- [✔️] Uji tombol **Bayar** → langsung membuka `Pembayaran` dengan santri terpilih.
+- [✔️] Uji tombol **Lihat Tagihan** → langsung membuka `Tagihan` terfilter ke NIS santri.
+- [✔️] Uji tombol **Deposit** → langsung membuka `Deposit` terfilter ke NIS santri.
+- [✔️] Uji tombol **Detail Santri** → langsung membuka sheet **Detail Santri** santri tersebut.
+- [✔️] Uji sebagai **Admin**: tombol **Keringanan** dan **Cetak Kartu** muncul & langsung memilih santri.
+- [✔️] Uji sebagai **Pimpinan**: tombol **Bayar**, **Keringanan**, dan **Cetak Kartu** **tidak** muncul.
 
 ### C. Peringatan Kapasitas Penyimpanan (≥80%) & Pengingat Backup (>30 Hari)
-- [ ] Saat ada data santri/tagihan/pembayaran dan belum pernah backup JSON terverifikasi → banner **`Belum Pernah Backup Data`** muncul di Dashboard untuk **Admin** dan **Pimpinan** (tidak muncul untuk Petugas).
-- [ ] Klik **Backup Sekarang** → membuka `Backup & Reset` → buat & unduh backup JSON terverifikasi → kembali ke Dashboard → banner **hilang otomatis**!
+- [✔️] Saat ada data santri/tagihan/pembayaran dan belum pernah backup JSON terverifikasi → banner **`Belum Pernah Backup Data`** muncul di Dashboard untuk **Admin** dan **Pimpinan** (tidak muncul untuk Petugas).
+- [✔️] Klik **Backup Sekarang** → membuka `Backup & Reset` → buat & unduh backup JSON terverifikasi → kembali ke Dashboard → banner **hilang otomatis**!
 - [ ] *(Uji cepat tanpa menunggu 30 hari — lihat bagian 8 di bawah.)*
 
 ### D. Preferensi Ukuran Teks & Kepadatan Baris per Pengguna
-- [ ] Buka **Profil Saya** (semua peran), **Pengaturan** (Admin), atau **Menu Aplikasi** (HP).
-- [ ] Ubah **Ukuran Teks** ke **Kecil / Normal / Besar** → teks seluruh aplikasi berubah mulus tanpa merusak layout.
-- [ ] Ubah **Kepadatan Baris** ke **Ringkas** → baris tabel dan kartu menjadi lebih rapat sehingga muat lebih banyak data di layar.
-- [ ] Ganti akun ke peran lain → pastikan preferensi akun pertama **tidak tertimpa** akun kedua.
+- [✔️] Buka **Profil Saya** (semua peran), **Pengaturan** (Admin), atau **Menu Aplikasi** (HP).
+- [✔️] Ubah **Ukuran Teks** ke **Kecil / Normal / Besar** → teks seluruh aplikasi berubah mulus tanpa merusak layout.
+- [✔️] Ubah **Kepadatan Baris** ke **Ringkas** → baris tabel dan kartu menjadi lebih rapat sehingga muat lebih banyak data di layar.
+- [✔️] Ganti akun ke peran lain → pastikan preferensi akun pertama **tidak tertimpa** akun kedua.
 
 ---
 
@@ -231,4 +231,6 @@ npx --yes tsx --test src/lib/dashboardAlerts.test.ts src/lib/storageMetrics.test
 | 2 |Halaman Dasbord mode desketop | perangkat mode dasbord dan peran admin, pimpinan, dan petugas|Ketika di secrolll ke atas atau kebawah bagian navigasi dalam keadaan tertutup dan hanya menampilkan icon nya saja, yang terletak di samping mode dasbord, ikut bergerak keatas dan ke bawah|Seharusnya bgian navigasi dasbord ketika mode desketop, ketika di secroll maka gak ikut bergerak naik atau turun, yang bergerak hannya bagian isi nya saja|Yang terjadi malah ikut gerak ketika di secroll ke atas dan bawah| [ ] |
 | 3 |Icon profile petugas yang ada di atas ketika mode desketop|perangkat mode desketop dan peran admin, pimpinan, dan petugas|Aku klik icon itu maka tampil halaman detail profile pengguna aplikasi seperti admin, pimpinan, dan petugas|Seharusnya ketika dalam terbuka halaman detail profile pengguna lalu aku klik lagi icon profile pengguna maka akan menutup halaman detail profile pengguna dan akan kembali ke halaman yang terbuka sebelum membuka halaman detail profile pengguna|Yang terjadi ketika di klik lagi icon profile pengguna halaman detail profile pengguna tidak tertutup| [ ] |
 | 4 |Icon notifikasi di bagian atas|peran sebagai admin, pimpinan, dan petugas.Perangkat desketop, tablet, dan HP|Ketika aku sedang membuka halaman notifikasi aku meng klik icon notifikasi|Seharusnya ketika icon notifikasi di klik lagi ketika halaman notifikasi sedang di buka maka halaman notifikasi tertutup dan kembali ke halaman  yang terbuka sebelum membuka halaman notifikasi | | [ ] |
+| 5 |Pengembalian Deposit|Peran Petugas|Akses untuk petugas untuk mengembalikan deposit tidak ada, icon + gak ada di ekses petugas|Seharus nya petugas bisa mengembalikan Deposit santri|Yang terjadi sekarang Petugas gak punya akses untuk mengembalikan deposit| [ ] |
+| 6 |Secroll di halaman dasbord|Peran Admin|Aku login sebagai petugas, kemudian aku coba secroll bagian dasbord, beberapa kali gak bisa di secroll|Seharusnya yaa normal bisa di secroll|Yang terjadi sekarang beberapa kali gak bisa di secroll ke atas atau kebawah , coba kamu cekkk yaaaa| [ ] |
 | 5 | | | | | | [ ] |
