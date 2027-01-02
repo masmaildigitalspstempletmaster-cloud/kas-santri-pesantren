@@ -149,12 +149,20 @@ interface ModuleProps {
   onPayStudent?: (studentId: string) => void;
   preselectedConcessionStudentId?: string | null;
   onConsumePreselectedConcessionStudent?: () => void;
+  initialSearchNis?: string | null;
+  onConsumeInitialSearch?: () => void;
 }
 
 /* ==========================================================================
    HALAMAN TAGIHAN (Bulanan, Katalog, Penugasan OR/AND, Perubahan Nominal)
    ========================================================================== */
-export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
+export const TagihanPage: React.FC<ModuleProps> = ({
+  state,
+  user,
+  onUpdate,
+  initialSearchNis,
+  onConsumeInitialSearch,
+}) => {
   const {notify} = useActionFeedback();
   const {inspectStudent} = useQuickEntity();
   const isAdmin = user.role === 'admin';
@@ -168,6 +176,16 @@ export const TagihanPage: React.FC<ModuleProps> = ({state, user, onUpdate}) => {
   const [billSearch, setBillSearch] = useState('');
   const [billStatusFilter, setBillStatusFilter] = useState<'all' | 'belum_lunas' | 'sebagian' | 'tunggakan' | 'dibebaskan' | 'lunas' | 'terkunci' | 'arsip'>('all');
   const [billKindFilter, setBillKindFilter] = useState<BillKindFilter>('all');
+
+  useEffect(() => {
+    if (initialSearchNis) {
+      setTab('daftar');
+      setBillSearch(initialSearchNis);
+      setBillStatusFilter('all');
+      setBillKindFilter('all');
+      onConsumeInitialSearch?.();
+    }
+  }, [initialSearchNis, onConsumeInitialSearch]);
 
   // Form tagihan satuan manual & semua modal aksi dari tombol + kanan bawah
   const [fabOpen, setFabOpen] = useState(false);
