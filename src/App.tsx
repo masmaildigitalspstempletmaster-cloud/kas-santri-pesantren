@@ -70,6 +70,7 @@ import {
 } from './components/MotionUI';
 import {ActionFeedbackProvider, useActionFeedback} from './components/ActionFeedback';
 import {QuickEntityProvider} from './components/QuickEntityPopover';
+import {QrScannerProvider} from './components/QrScannerModal';
 import {
   AppearanceAmbiencePicker,
   ColorPalettePicker,
@@ -125,7 +126,7 @@ const ALL_MENUS: MenuEntry[] = [
   {id: 'pusat_persetujuan', label: 'Persetujuan', group: 'Sistem', icon: <ShieldCheck className="h-[18px] w-[18px]" />, roles: ['admin', 'pimpinan', 'petugas']},
   {id: 'pemberitahuan', label: 'Pemberitahuan', group: 'Sistem', icon: <Bell className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
   {id: 'pengguna', label: 'Pengguna', group: 'Sistem', icon: <UserCheck className="h-[18px] w-[18px]" />, roles: ['admin']},
-  {id: 'pengaturan', label: 'Pengaturan', group: 'Sistem', icon: <Settings className="h-[18px] w-[18px]" />, roles: ['admin', 'pimpinan', 'petugas']},
+  {id: 'pengaturan', label: 'Pengaturan', group: 'Sistem', icon: <Settings className="h-[18px] w-[18px]" />, roles: ['admin']},
   {id: 'backup_reset', label: 'Backup & Reset', group: 'Sistem', icon: <DatabaseBackup className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
   {id: 'audit', label: 'Riwayat Audit', group: 'Sistem', icon: <History className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin']},
   {id: 'profil', label: 'Profil', group: 'Sistem', icon: <UserCheck className="h-[18px] w-[18px]" />, roles: ['pimpinan', 'admin', 'petugas']},
@@ -1140,6 +1141,15 @@ const AppShell: React.FC = () => {
       case 'pengguna':
         return <PenggunaPage state={state} user={activeUser} onUpdate={handleUpdate} />;
       case 'pengaturan':
+        if (role !== 'admin') {
+          return (
+            <BentoDashboard
+              state={state}
+              user={activeUser}
+              onNavigate={navigateTo}
+            />
+          );
+        }
         return (
           <PengaturanPage
             state={state}
@@ -1351,6 +1361,7 @@ const AppShell: React.FC = () => {
     page !== 'profil';
 
   return (
+    <QrScannerProvider students={state.students} notify={notify}>
     <QuickEntityProvider state={state}>
     <div
       className={
@@ -1735,6 +1746,9 @@ const AppShell: React.FC = () => {
         onClose={() => setMenuSheetOpen(false)}
         title="Menu Aplikasi"
         subtitle={`${activeUser.fullName} · Peran ${role} · ${activeYearLabel}`}
+        headerAction={
+          <AppearanceAmbiencePicker mode={ambience} onChange={handleChangeAmbience} compact />
+        }
       >
         <div className="space-y-5">
 
@@ -1795,26 +1809,20 @@ const AppShell: React.FC = () => {
             </div>
           ))}
 
-          <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
-            <div className="text-xs font-semibold text-[var(--text-secondary)]">Mode Tampilan</div>
-            <AppearanceAmbiencePicker
-              mode={ambience}
-              onChange={handleChangeAmbience}
-              palette={palette}
-              compact={false}
-            />
-            <div className="pt-2.5 border-t border-[var(--border)]/70">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                  Warna Dasar ({role})
-                </span>
-              </div>
-              <ColorPalettePicker
-                palette={palette}
-                onChange={handleChangePalette}
-                compact
-              />
+          <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Warna Dasar ({role})
+              </span>
+              <span className="text-[10px] text-[var(--text-muted)]">
+                Mode tampilan di kanan atas
+              </span>
             </div>
+            <ColorPalettePicker
+              palette={palette}
+              onChange={handleChangePalette}
+              compact
+            />
           </div>
 
           <div className="flex flex-wrap justify-center gap-2">
@@ -1888,6 +1896,7 @@ const AppShell: React.FC = () => {
       <OfflineIndicator />
     </div>
     </QuickEntityProvider>
+    </QrScannerProvider>
   );
 };
 
