@@ -23,6 +23,12 @@ import {getBillDisplayStatus} from '../lib/billingRules';
 import {BillStatusBadge} from './BillStatusBadge';
 import {StudentIdCardBack, StudentIdCardFront} from './StudentIdCard';
 import {
+  CARD_DESIGN_STORAGE_KEY,
+  CARD_DESIGN_UPDATED_EVENT,
+  loadSavedCardDesign,
+  resolveCardPaletteFromDesign,
+} from '../lib/cardDesignPrefs';
+import {
   BottomSheet,
   DepositAmanahIcon,
   MagneticButton,
@@ -81,11 +87,28 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
 }) => {
   const [detailTab, setDetailTab] = useState<'profil' | 'transaksi' | 'keringanan' | 'deposit'>('profil');
   const [frontCardOpen, setFrontCardOpen] = useState(false);
+  const [cardPalette, setCardPalette] = useState(() =>
+    resolveCardPaletteFromDesign(loadSavedCardDesign())
+  );
+
+  useEffect(() => {
+    const syncPalette = () => setCardPalette(resolveCardPaletteFromDesign(loadSavedCardDesign()));
+    window.addEventListener(CARD_DESIGN_UPDATED_EVENT, syncPalette);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CARD_DESIGN_STORAGE_KEY) syncPalette();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(CARD_DESIGN_UPDATED_EVENT, syncPalette);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (student) {
       setDetailTab('profil');
       setFrontCardOpen(false);
+      setCardPalette(resolveCardPaletteFromDesign(loadSavedCardDesign()));
     }
   }, [student?.id]);
 
@@ -239,7 +262,7 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
 
                   {/* Sisi Belakang / Dalam — Langsung tampil utama dengan QR asli */}
                   <div className="mx-auto w-full max-w-[390px]">
-                    <StudentIdCardBack student={student} />
+                    <StudentIdCardBack student={student} palette={cardPalette} />
                   </div>
 
                   {/* Toggle Buka/Tutup Sisi Depan di Bawah (tanda panah di kanan) */}
@@ -262,7 +285,7 @@ export const StudentDetailSheet: React.FC<StudentDetailSheetProps> = ({
                   <div className="detail-collapse" data-open={frontCardOpen ? 'true' : 'false'}>
                     <div className="detail-collapse-inner">
                       <div className="pt-1 mx-auto w-full max-w-[390px]">
-                        <StudentIdCardFront settings={state.settings} />
+                        <StudentIdCardFront settings={state.settings} palette={cardPalette} />
                       </div>
                     </div>
                   </div>
