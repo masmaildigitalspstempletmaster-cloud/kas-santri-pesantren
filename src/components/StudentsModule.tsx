@@ -65,6 +65,7 @@ import {
 } from '../lib/automationHelpers';
 import {SmoothHeight} from './SmoothMotion';
 import {AppPageShell, CompactFilterSelect, PageFilterBar, SubmenuDropdownBar} from './PageShell';
+import {QrScanIconButton, useQrScanner} from './QrScannerModal';
 
 const STUDENT_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -140,6 +141,23 @@ interface ModuleProps {
   focusPeriodList?: boolean;
   onConsumeFocusPeriodList?: () => void;
 }
+
+const DesktopSantriQrButton: React.FC<{onFound: (nis: string) => void}> = ({onFound}) => {
+  const {openScanner} = useQrScanner();
+  return (
+    <QrScanIconButton
+      title="Scan QR Kartu Santri"
+      onClick={() =>
+        openScanner({
+          title: 'Scan QR Cari Santri',
+          subtitle: 'Scan kartu/stiker untuk langsung menemukan data santri.',
+          onDetected: (student) => onFound(student.nis),
+        })
+      }
+      className="absolute right-2 top-1/2 -translate-y-1/2"
+    />
+  );
+};
 
 /* ==========================================================================
    HALAMAN DATA SANTRI (Petugas STRICTLY READ-ONLY!) + Detail 4 Tab
@@ -509,8 +527,9 @@ export const SantriPage: React.FC<ModuleProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nama, NIS, NIK, kelas, atau kamar..."
-              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
+              className="w-full rounded-full border border-[var(--border)] bg-[var(--surface-muted)] py-2.5 pl-10 pr-11 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
             />
+            <DesktopSantriQrButton onFound={(nis) => setSearch(nis)} />
           </div>
           <SegmentedControl
             ariaLabel="Filter status santri"
